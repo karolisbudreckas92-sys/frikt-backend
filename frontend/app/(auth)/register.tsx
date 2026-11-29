@@ -81,7 +81,10 @@ export default function Register() {
 
             <SocialSignInButtons
               mode="register"
-              onSuccess={() => router.replace('/onboarding')}
+              onSuccess={(signedInUser) =>
+                // Apple/Google may sign in an account that already exists: skip onboarding then
+                router.replace(signedInUser?.onboarding_completed ? '/(tabs)/home' : '/onboarding')
+              }
             />
 
             <View style={styles.inputContainer}>

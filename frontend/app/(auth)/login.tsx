@@ -131,7 +131,12 @@ export default function Login() {
 
             <SocialSignInButtons
               mode="login"
-              onSuccess={async () => {
+              onSuccess={async (signedInUser) => {
+                // Apple/Google on the login screen can also create a new account
+                if (signedInUser && signedInUser.onboarding_completed === false) {
+                  router.replace('/onboarding');
+                  return;
+                }
                 await AsyncStorage.setItem('onboarding_complete', 'true');
                 router.replace('/(tabs)/home');
               }}

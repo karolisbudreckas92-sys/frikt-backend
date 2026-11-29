@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Platform, ActivityIndicator, Alert } from 'react-native';
+import { Link } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import Constants from 'expo-constants';
@@ -20,8 +21,21 @@ const IOS_CLIENT_ID =
   (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID as string | undefined) ||
   '';
 
+// Google needs the web client id, and on iOS also the iOS client id (plus the matching
+// iosUrlScheme in app.json). Until then the button is hidden instead of failing.
+const GOOGLE_CONFIGURED = !!WEB_CLIENT_ID && (Platform.OS !== 'ios' || !!IOS_CLIENT_ID);
+
+// The server returns {detail: "..."} or, for validation errors, {detail: [{msg}]}
+const errorText = (err: any, fallback: string): string => {
+  const detail = err?.response?.data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail) && detail[0]?.msg) return String(detail[0].msg);
+  return fallback;
+};
+
 interface Props {
-  onSuccess?: () => void;
+  // Receives the signed-in user so the caller can decide where to go (e.g. onboarding)
+  onSuccess?: (user: any) => void;
   mode?: 'login' | 'register';
 }
 
@@ -36,7 +50,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
   }, []);
 
   useEffect(() => {
-    if (!WEB_CLIENT_ID) return;
+    if (!GOOGLE_CONFIGURED) return;
     try {
       GoogleSignin.configure({
         webClientId: WEB_CLIENT_ID,
@@ -60,11 +74,10 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
       }
       const response = await api.appleAuth(credential.identityToken);
       await applyAuthResponse(response);
-      onSuccess?.();
+      onSuccess?.(response.user);
     } catch (err: any) {
       if (err?.code === 'ERR_REQUEST_CANCELED') return; // user cancelled → silent
-      const detail = err?.response?.data?.detail;
-      Alert.alert('Sign in', String(detail || err?.message || 'Could not sign in with Apple.'));
+      Alert.alert('Sign in', errorText(err, 'Could not sign in with Apple. Please try again.'));
     } finally {
       setBusy(null);
     }
@@ -72,14 +85,13 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
 
   const handleGoogle = async () => {
     if (busy) return;
-    if (!WEB_CLIENT_ID) {
-      Alert.alert('Not configured', 'Google sign-in is not configured yet.');
-      return;
-    }
+    if (!GOOGLE_CONFIGURED) return;
     setBusy('google');
     try {
       await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true }).catch(() => {});
       const result: any = await GoogleSignin.signIn();
+      // v13+ doesn't throw when the user closes the Google window: it returns {type: 'cancelled'}
+      if (result?.type === 'cancelled') return;
       // Both legacy and new return shapes
       const idToken: string | undefined = result?.idToken || result?.data?.idToken;
       if (!idToken) {
@@ -88,19 +100,18 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
       }
       const response = await api.googleAuth(idToken);
       await applyAuthResponse(response);
-      onSuccess?.();
+      onSuccess?.(response.user);
     } catch (err: any) {
       const code = err?.code;
       if (code === statusCodes.SIGN_IN_CANCELLED || code === statusCodes.IN_PROGRESS) return; // silent
-      const detail = err?.response?.data?.detail;
-      Alert.alert('Sign in', String(detail || err?.message || 'Could not sign in with Google.'));
+      Alert.alert('Sign in', errorText(err, 'Could not sign in with Google. Please try again.'));
     } finally {
       setBusy(null);
     }
   };
 
   const showApple = Platform.OS === 'ios' && appleAvailable;
-  const showGoogle = true;
+  const showGoogle = GOOGLE_CONFIGURED;
 
   if (!showApple && !showGoogle) return null;
 
@@ -141,6 +152,12 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
         </TouchableOpacity>
       )}
 
+      <Text style={styles.consent}>
+        By continuing, you agree to our{' '}
+        <Link href="/terms" style={styles.consentLink}>Terms</Link> and{' '}
+        <Link href="/privacy-policy" style={styles.consentLink}>Privacy Policy</Link>.
+      </Text>
+
       <View style={styles.divider} data-testid="or-divider">
         <View style={styles.dividerLine} />
         <Text style={styles.dividerText}>or continue with email</Text>
@@ -159,6 +176,8 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: '#DADCE0', borderRadius: radius.md,
   },
   googleText: { fontSize: 15, color: '#111', fontFamily: fonts.semibold },
+  consent: { marginTop: 10, fontSize: 11, lineHeight: 16, color: colors.textMuted, textAlign: 'center' },
+  consentLink: { color: colors.text, textDecorationLine: 'underline' },
   divider: { flexDirection: 'row', alignItems: 'center', marginTop: 18 },
   dividerLine: { flex: 1, height: 1, backgroundColor: colors.border },
   dividerText: { marginHorizontal: 10, fontSize: 12, color: colors.textMuted },
