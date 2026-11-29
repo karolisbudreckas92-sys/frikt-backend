@@ -306,8 +306,10 @@ class UserBase(BaseModel):
     email: EmailStr
     name: str
 
-class UserCreate(UserBase):
+class UserCreate(BaseModel):
+    email: EmailStr
     password: str
+    name: Optional[str] = None  # optional: everyone gets a public nickname
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -1457,16 +1459,16 @@ async def register(request: Request, user_data: UserCreate):
     role = "admin" if email_lower in ADMIN_EMAILS else "user"
     
     # Create user with normalized email
+    # Public name starts as a generated nickname (e.g. "Willow482"); a name typed at
+    # sign-up (optional now) stays private. Users can change the nickname in their profile.
+    nickname = await generate_guest_name()
     user = User(
         email=email_lower,
-        name=user_data.name,
+        name=(user_data.name or "").strip() or nickname,
         role=role,
     )
     user_dict = user.dict()
     user_dict["password_hash"] = hash_password(user_data.password)
-    # Public name starts as a generated nickname (e.g. "Willow482"); the name typed at
-    # sign-up stays private. Users can change the nickname in their profile.
-    nickname = await generate_guest_name()
     user_dict["displayName"] = nickname
     user_dict["normalizedDisplayName"] = nickname.lower()
     
@@ -1490,6 +1492,9 @@ async def login(request: Request, credentials: UserLogin):
     # Normalize email to lowercase for case-insensitive lookup
     email_lower = credentials.email.lower().strip()
     user = await db.users.find_one({"email": email_lower})
+    if user and not user.get("password_hash"):
+        provider = {"apple": "Apple", "google": "Google"}.get(user.get("auth_provider"), "Apple or Google")
+        raise HTTPException(status_code=401, detail=f"This account uses {provider} sign-in. Use the {provider} button.")
     if not user or not verify_password(credentials.password, user.get("password_hash", "")):
         raise HTTPException(status_code=401, detail="Invalid email or password")
     
@@ -1513,6 +1518,155 @@ async def login(request: Request, credentials: UserLogin):
 @api_router.get("/auth/me", response_model=UserResponse)
 async def get_me(user: dict = Depends(require_auth)):
     return UserResponse(**user)
+
+# ===================== SIGN IN WITH APPLE / GOOGLE =====================
+#
+# The app gets an ID token from Apple or Google and sends it here. We verify its signature
+# against the provider's public keys (JWKS), its issuer, audience (our app ids) and expiry,
+# then sign the user in: by the provider's user id, else by the verified email (linking it
+# to an existing account), else by creating a new account with a generated nickname.
+
+APPLE_ISSUER = "https://appleid.apple.com"
+APPLE_JWKS_URL = "https://appleid.apple.com/auth/keys"
+GOOGLE_ISSUERS = ("https://accounts.google.com", "accounts.google.com")
+GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+# Comma-separated audiences our app uses. Apple: the iOS bundle id. Google: the OAuth client
+# ids (iOS, Android and web) created in Google Cloud.
+APPLE_AUDIENCES = [a.strip() for a in os.environ.get("APPLE_AUDIENCES", "com.frikt.app").split(",") if a.strip()]
+GOOGLE_AUDIENCES = [a.strip() for a in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if a.strip()]
+JWKS_CACHE_SECONDS = 3600
+_jwks_cache: dict = {}
+
+
+async def fetch_jwks(url: str) -> dict:
+    """Provider public keys, cached for an hour."""
+    cached = _jwks_cache.get(url)
+    if cached and (datetime.utcnow() - cached[0]).total_seconds() < JWKS_CACHE_SECONDS:
+        return cached[1]
+    async with httpx.AsyncClient(timeout=10) as http:
+        resp = await http.get(url)
+        resp.raise_for_status()
+        keys = resp.json()
+    _jwks_cache[url] = (datetime.utcnow(), keys)
+    return keys
+
+
+async def verify_provider_token(token: str, jwks_url: str, issuers, audiences: List[str]) -> dict:
+    """Verify an Apple/Google ID token and return its claims, or raise 401."""
+    if not audiences:
+        raise HTTPException(status_code=503, detail="This sign-in method is not configured yet")
+    try:
+        header = jwt.get_unverified_header(token)
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid sign-in token")
+    if header.get("alg") != "RS256":
+        raise HTTPException(status_code=401, detail="Invalid sign-in token")
+    try:
+        jwks = await fetch_jwks(jwks_url)
+    except Exception as e:
+        logger.error(f"Could not fetch sign-in keys from {jwks_url}: {e}")
+        raise HTTPException(status_code=503, detail="Sign-in is temporarily unavailable. Please try again.")
+    key_data = next((k for k in jwks.get("keys", []) if k.get("kid") == header.get("kid")), None)
+    if not key_data:
+        # Keys rotate: refresh once before giving up
+        _jwks_cache.pop(jwks_url, None)
+        try:
+            jwks = await fetch_jwks(jwks_url)
+        except Exception:
+            jwks = {"keys": []}
+        key_data = next((k for k in jwks.get("keys", []) if k.get("kid") == header.get("kid")), None)
+    if not key_data:
+        raise HTTPException(status_code=401, detail="Invalid sign-in token")
+    try:
+        public_key = jwt.PyJWK(key_data).key
+        claims = jwt.decode(
+            token, public_key, algorithms=["RS256"], audience=audiences,
+            options={"require": ["exp", "iat", "iss", "sub", "aud"]}, leeway=60,
+        )
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Invalid sign-in token")
+    if claims.get("iss") not in issuers:
+        raise HTTPException(status_code=401, detail="Invalid sign-in token")
+    return claims
+
+
+def _claim_true(value) -> bool:
+    # Apple sends booleans as strings ("true"), Google as real booleans
+    return value is True or str(value).lower() == "true"
+
+
+async def sign_in_with_provider(provider: str, subject: str, email: Optional[str], email_verified: bool) -> dict:
+    """Find or create the user for a verified provider identity. Returns the user document."""
+    field = f"{provider}_sub"
+    user = await db.users.find_one({field: subject})
+    email_lower = (email or "").lower().strip() or None
+
+    if not user and email_lower and email_verified:
+        # Same verified email as an existing account: link it (no duplicate accounts)
+        user = await db.users.find_one({"email": email_lower})
+        if user:
+            if user.get("is_guest"):
+                user = None
+            else:
+                await db.users.update_one({"id": user["id"]}, {"$set": {field: subject}})
+                user[field] = subject
+                logger.info(f"Linked {provider} sign-in to existing user {user['id']}")
+
+    if not user:
+        if not email_lower or not email_verified:
+            raise HTTPException(status_code=400, detail="We couldn't get a verified email from your account. Please use email sign-up.")
+        nickname = await generate_guest_name()
+        role = "admin" if email_lower in ADMIN_EMAILS else "user"
+        new_user = User(email=email_lower, name=nickname, role=role)
+        doc = new_user.dict()
+        doc.update({
+            "displayName": nickname,
+            "normalizedDisplayName": nickname.lower(),
+            field: subject,
+            "auth_provider": provider,
+        })
+        await db.users.insert_one(dict(doc))
+        user = doc
+        logger.info(f"New user {user['id']} signed up with {provider}")
+
+    if user.get("status") == "banned":
+        raise HTTPException(status_code=403, detail="Your account has been suspended")
+    if email_lower in ADMIN_EMAILS and user.get("role") != "admin" and email_verified:
+        await db.users.update_one({"id": user["id"]}, {"$set": {"role": "admin"}})
+        user["role"] = "admin"
+    return user
+
+
+class AppleSignInRequest(BaseModel):
+    identity_token: str = Field(..., min_length=20, max_length=5000)
+
+
+class GoogleSignInRequest(BaseModel):
+    id_token: str = Field(..., min_length=20, max_length=5000)
+
+
+def _token_response(user: dict) -> TokenResponse:
+    user = {k: v for k, v in user.items() if k != "_id"}
+    return TokenResponse(access_token=create_access_token({"sub": user["id"]}), user=UserResponse(**user))
+
+
+@api_router.post("/auth/apple", response_model=TokenResponse)
+@limiter.limit("10/minute;60/hour")
+async def sign_in_with_apple(request: Request, data: AppleSignInRequest):
+    """Sign in or sign up with Apple (identityToken from expo-apple-authentication)."""
+    claims = await verify_provider_token(data.identity_token, APPLE_JWKS_URL, (APPLE_ISSUER,), APPLE_AUDIENCES)
+    user = await sign_in_with_provider("apple", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")))
+    return _token_response(user)
+
+
+@api_router.post("/auth/google", response_model=TokenResponse)
+@limiter.limit("10/minute;60/hour")
+async def sign_in_with_google(request: Request, data: GoogleSignInRequest):
+    """Sign in or sign up with Google (idToken from Google Sign-In)."""
+    claims = await verify_provider_token(data.id_token, GOOGLE_JWKS_URL, GOOGLE_ISSUERS, GOOGLE_AUDIENCES)
+    user = await sign_in_with_provider("google", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")))
+    return _token_response(user)
+
 
 # ===================== PASSWORD RESET ROUTES =====================
 
@@ -3649,6 +3803,8 @@ async def change_password(request: ChangePasswordRequest, user: dict = Depends(r
     if not db_user:
         raise HTTPException(status_code=404, detail="User not found")
     
+    if not db_user.get("password_hash"):
+        raise HTTPException(status_code=400, detail="Your account uses Apple or Google sign-in, so it has no password to change.")
     if not verify_password(request.current_password, db_user["password_hash"]):
         raise HTTPException(status_code=400, detail="Current password is incorrect")
     
