@@ -69,7 +69,8 @@ interface AuthContextType {
   isLoading: boolean;
   isAdmin: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string) => Promise<void>;
+  register: (email: string, password: string) => Promise<void>;
+  applyAuthResponse: (response: { access_token: string; user: any }) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -119,32 +120,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const login = async (email: string, password: string) => {
-    const response = await api.login(email, password);
+  const applyAuthResponse = async (response: { access_token: string; user: any }) => {
     const { access_token, user: userData } = response;
-    
-    // Store token securely, user data in AsyncStorage
     await setSecureToken(access_token);
     await AsyncStorage.setItem('auth_user', JSON.stringify(userData));
-    
     api.setToken(access_token);
     setToken(access_token);
     setUser(userData);
     Sentry.setUser({ id: userData.id, username: userData.displayName || userData.name });
   };
 
-  const register = async (name: string, email: string, password: string) => {
-    const response = await api.register(name, email, password);
-    const { access_token, user: userData } = response;
-    
-    // Store token securely, user data in AsyncStorage
-    await setSecureToken(access_token);
-    await AsyncStorage.setItem('auth_user', JSON.stringify(userData));
-    
-    api.setToken(access_token);
-    setToken(access_token);
-    setUser(userData);
-    Sentry.setUser({ id: userData.id, username: userData.displayName || userData.name });
+  const login = async (email: string, password: string) => {
+    const response = await api.login(email, password);
+    await applyAuthResponse(response);
+  };
+
+  const register = async (email: string, password: string) => {
+    const response = await api.register(email, password);
+    await applyAuthResponse(response);
   };
 
   const logout = async () => {
@@ -174,7 +167,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, isAdmin, login, register, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, isLoading, isAdmin, login, register, applyAuthResponse, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );
