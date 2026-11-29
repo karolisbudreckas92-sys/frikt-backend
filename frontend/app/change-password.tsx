@@ -61,7 +61,19 @@ export default function ChangePassword() {
         );
       }
     } catch (err: any) {
-      const message = err.response?.data?.detail || 'Failed to change password';
+      const status = err.response?.status;
+      const detail = err.response?.data?.detail;
+      let message = detail || 'Failed to change password';
+      // Social-login accounts have no password. Backend returns 400 with a message
+      // containing "Apple or Google sign-in" per docs/SOCIAL_LOGIN.md.
+      const isSocialOnly =
+        status === 400 && typeof detail === 'string' &&
+        /apple or google sign-in|sign\s*in with apple|sign\s*in with google/i.test(detail);
+      if (isSocialOnly) {
+        message =
+          "This account uses Apple or Google sign-in, so it doesn't have a password. " +
+          'Sign in with the same provider you used to create the account.';
+      }
       setError(message);
     } finally {
       setIsLoading(false);

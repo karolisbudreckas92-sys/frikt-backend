@@ -65,3 +65,17 @@ In **console.cloud.google.com** (a project for Frikt):
 **Profile:** the name can already be changed in *Edit profile*. Optionally, the first time, show a hint: "Your name is Willow482. You can change it here."
 
 **Account without a password** (Apple/Google): on the "Change password" screen, if the backend returns 400 with "uses Apple or Google sign-in", show that message.
+
+---
+
+## 4. Turning on Google in the app (once the Google ids exist)
+
+The Google button **only shows up when it's configured**. Until then the app only shows Apple (iOS) and email, and there's no risk of the app closing.
+
+To turn it on:
+1. In `frontend/app.json`, replace `com.googleusercontent.apps.REPLACE_WITH_REVERSED_IOS_CLIENT_ID` with the **"iOS URL scheme"** that Google Cloud shows for the iOS client.
+2. In **expo.dev → Frikt project → Environment variables** (for the `production` environment), add:
+   - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` = the Web client id
+   - `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` = the iOS client id
+3. In Railway, `GOOGLE_CLIENT_IDS` = `<web client id>,<ios client id>` (step 2).
+4. New EAS build (these are native settings: an OTA update isn't enough).

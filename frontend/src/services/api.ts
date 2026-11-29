@@ -57,8 +57,18 @@ class ApiService {
     return response.data;
   }
 
-  async register(name: string, email: string, password: string) {
-    const response = await this.client.post('/auth/register', { email, name, password });
+  async register(email: string, password: string) {
+    const response = await this.client.post('/auth/register', { email, password });
+    return response.data;
+  }
+
+  async appleAuth(identityToken: string) {
+    const response = await this.client.post('/auth/apple', { identity_token: identityToken });
+    return response.data;
+  }
+
+  async googleAuth(idToken: string) {
+    const response = await this.client.post('/auth/google', { id_token: idToken });
     return response.data;
   }
 

@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, fonts} from '@/src/theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import SocialSignInButtons from '@/src/components/SocialSignInButtons';
 
 // Custom Logo Mark Component - exact brand specs from SVG
 // SVG proportions: top=358, middle=336 (94%), bottom=214 (60%), dot r=50
@@ -127,6 +128,19 @@ export default function Login() {
           <View style={styles.form}>
             <Text style={styles.title}>Welcome back</Text>
             <Text style={styles.subtitle}>Sign in to continue sharing problems</Text>
+
+            <SocialSignInButtons
+              mode="login"
+              onSuccess={async (signedInUser) => {
+                // Apple/Google on the login screen can also create a new account
+                if (signedInUser && signedInUser.onboarding_completed === false) {
+                  router.replace('/onboarding');
+                  return;
+                }
+                await AsyncStorage.setItem('onboarding_complete', 'true');
+                router.replace('/(tabs)/home');
+              }}
+            />
 
             <View style={styles.inputContainer}>
               <Ionicons name="mail-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
