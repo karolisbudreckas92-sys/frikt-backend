@@ -12,6 +12,7 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.frikt.app",
       "buildNumber": "1.0.25",
+      "usesAppleSignIn": true,
       "infoPlist": {
         "NSCameraUsageDescription": "Take photos for your profile",
         "NSPhotoLibraryUsageDescription": "Upload a profile photo",
@@ -85,12 +86,19 @@
         }
       ],
       "expo-web-browser",
+      "expo-apple-authentication",
       [
         "@sentry/react-native",
         {
           "organization": "frikt",
           "project": "react-native",
           "url": "https://sentry.io/"
+        }
+      ],
+      [
+        "@react-native-google-signin/google-signin",
+        {
+          "iosUrlScheme": "com.googleusercontent.apps.REPLACE_WITH_REVERSED_IOS_CLIENT_ID"
         }
       ]
     ],
