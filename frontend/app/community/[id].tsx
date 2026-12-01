@@ -308,6 +308,7 @@ export default function CommunityDetail() {
                 problem={item}
                 onPress={() => router.push(`/problem/${item.id}`)}
                 onRelate={() => handleRelate(item.id, item.user_has_related)}
+                hideCommunityTag
               />
             ))
           ) : (

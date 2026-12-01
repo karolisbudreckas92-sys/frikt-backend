@@ -12,7 +12,7 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
@@ -129,10 +129,13 @@ export default function Home() {
     }
   }, [feed]);
 
-  // Load communities on mount
-  useEffect(() => {
-    loadCommData();
-  }, [loadCommData]);
+  // Load communities every time Home comes back into view, so a community just created,
+  // joined or removed shows up without restarting the app
+  useFocusEffect(
+    useCallback(() => {
+      loadCommData();
+    }, [loadCommData])
+  );
 
   // Load problems for Global feed when tab is active
   useEffect(() => {
@@ -419,7 +422,14 @@ export default function Home() {
                 </View>
               )}
               <View style={styles.commInfo}>
-                <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
+                <View style={styles.commNameRow}>
+                  <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
+                  {(c.has_access || myCommunities.some((m: any) => m.id === c.id)) && (
+                    <View style={styles.ownerBadge}>
+                      <Text style={styles.ownerBadgeText}>Joined</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.commMeta} numberOfLines={1}>
                   frikt.com/{c.slug} · {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
                 </Text>
