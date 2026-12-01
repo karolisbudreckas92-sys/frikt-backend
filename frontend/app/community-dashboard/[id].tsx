@@ -26,7 +26,12 @@ const PERIODS: { label: string; days: number }[] = [
 const fmtDate = (iso?: string | null) => {
   if (!iso) return '';
   try {
-    const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+    // Day buckets come as "YYYY-MM-DD": build a local date (appending "Z" made them invalid)
+    const dayOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    const d = dayOnly
+      ? new Date(Number(dayOnly[1]), Number(dayOnly[2]) - 1, Number(dayOnly[3]))
+      : new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z');
+    if (isNaN(d.getTime())) return '';
     return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
   } catch { return ''; }
 };
@@ -112,6 +117,7 @@ export default function CommunityDashboard() {
               <View style={styles.bars}>
                 {[...(data?.frikts_by_date || [])].reverse().map((row: any) => (
                   <View key={row.date} style={styles.barCol}>
+                    <Text style={styles.barCount}>{row.count}</Text>
                     <View style={[styles.bar, { height: Math.max(4, (row.count / peakCount) * 110) }]} />
                     <Text style={styles.barLabel}>{fmtDate(row.date)}</Text>
                   </View>
@@ -183,8 +189,10 @@ const styles = StyleSheet.create({
 
   sectionTitle: { fontSize: 15, color: colors.text, fontFamily: fonts.bold, marginTop: 20, marginBottom: 8 },
   chartCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 12 },
-  bars: { flexDirection: 'row', alignItems: 'flex-end', gap: 4, minHeight: 140 },
-  barCol: { flex: 1, alignItems: 'center' },
+  bars: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 4, minHeight: 140 },
+  // maxWidth: with only a few days the bars shouldn't stretch across the whole card
+  barCol: { flex: 1, maxWidth: 44, alignItems: 'center' },
+  barCount: { fontSize: 11, color: colors.textMuted, marginBottom: 2 },
   bar: { width: '100%', backgroundColor: CORAL, borderTopLeftRadius: 3, borderTopRightRadius: 3, minWidth: 4 },
   barLabel: { fontSize: 9, color: colors.textMuted, marginTop: 4 },
 

@@ -49,7 +49,7 @@ export default function MyCommunities() {
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton} data-testid="back-btn">
           <Ionicons name="arrow-back" size={24} color={colors.text} />
         </TouchableOpacity>
-        <Text style={styles.headerTitle}>My communities</Text>
+        <Text style={styles.headerTitle}>Communities I manage</Text>
         <View style={{ width: 32 }} />
       </View>
 

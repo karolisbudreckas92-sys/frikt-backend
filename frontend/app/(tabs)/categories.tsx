@@ -36,7 +36,8 @@ export default function Categories() {
     
     try {
       const data = await api.getCategories();
-      setCategories(data);
+      // "Local" became Communities (Comm tab): it's not a browsable category anymore
+      setCategories((Array.isArray(data) ? data : []).filter((c: any) => c.id !== 'local'));
     } catch (error) {
       console.error('Error loading categories:', error);
     } finally {

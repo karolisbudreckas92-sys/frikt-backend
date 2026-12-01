@@ -303,21 +303,6 @@ export default function Search() {
             Users
           </Text>
         </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.segmentButton, searchType === 'communities' && { backgroundColor: '#E85D3A' }]}
-          onPress={() => handleSearchTypeChange('communities')}
-          activeOpacity={0.7}
-          data-testid="search-tab-communities"
-        >
-          <Ionicons 
-            name="location-outline" 
-            size={18} 
-            color={searchType === 'communities' ? colors.white : colors.textSecondary} 
-          />
-          <Text style={[styles.segmentText, searchType === 'communities' && styles.segmentTextActive]}>
-            Communities
-          </Text>
-        </TouchableOpacity>
       </View>
 
       <View style={styles.searchContainer}>

@@ -23,9 +23,11 @@ interface ProblemCardProps {
   problem: Problem;
   onPress: () => void;
   onRelate: () => void;
+  // Inside a community screen the tag is redundant (you already know where you are)
+  hideCommunityTag?: boolean;
 }
 
-export default function ProblemCard({ problem, onPress, onRelate }: ProblemCardProps) {
+export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false }: ProblemCardProps) {
   const timeAgo = formatTimeAgo(problem.created_at);
   const snippet = problem.when_happens && problem.when_happens.length > 80 
     ? problem.when_happens.substring(0, 80) + '...' 
@@ -44,10 +46,10 @@ export default function ProblemCard({ problem, onPress, onRelate }: ProblemCardP
             </Text>
           </View>
         ) : null}
-        {problem.is_local && (
+        {problem.is_local && !hideCommunityTag && (
           <View style={styles.localTag} data-testid={`local-tag-${problem.id}`}>
-            <Ionicons name="location" size={11} color="#E85D3A" />
-            <Text style={styles.localTagText}>Local</Text>
+            <Ionicons name="people" size={11} color="#E85D3A" />
+            <Text style={styles.localTagText}>Community</Text>
           </View>
         )}
       </View>

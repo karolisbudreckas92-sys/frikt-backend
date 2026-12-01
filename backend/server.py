@@ -1892,6 +1892,8 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
         problem_data.what_tried
     )
     
+    await reject_duplicate_post(user["id"], title_stripped)
+    
     # Check rate limit (max 10 posts/day - generous for MVP)
     today = datetime.utcnow().strftime("%Y-%m-%d")
     if user.get("last_post_date") == today and user.get("posts_today", 0) >= 10:
@@ -2479,6 +2481,24 @@ async def relate_to_problem(problem_id: str, user: dict = Depends(require_auth))
         raise HTTPException(status_code=400, detail="Already related to this problem")
     
     return await record_relate(problem, user)
+
+
+DUPLICATE_POST_WINDOW_DAYS = 30
+
+
+def _normalize_post_text(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+async def reject_duplicate_post(user_id: str, title: str):
+    """Raise 409 if this user already posted the same text recently (any category/community)."""
+    since = datetime.utcnow() - timedelta(days=DUPLICATE_POST_WINDOW_DAYS)
+    normalized = _normalize_post_text(title)
+    async for p in db.problems.find(
+        {"user_id": user_id, "created_at": {"$gte": since}}, {"_id": 0, "title": 1}
+    ):
+        if _normalize_post_text(p.get("title", "")) == normalized:
+            raise HTTPException(status_code=409, detail="You already posted this Frikt.")
 
 
 async def record_relate(problem: dict, user: dict) -> dict:
@@ -5253,6 +5273,8 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
             return
 
         truncated_title = problem_title if len(problem_title) <= 80 else problem_title[:77] + "..."
+        community = await db.communities.find_one({"id": community_id}, {"_id": 0, "name": 1})
+        community_name = (community or {}).get("name") or "your community"
 
         # Insert in-app notifications so the bell shows them and badge increments
         in_app_notifs = [
@@ -5261,7 +5283,7 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
                 "user_id": uid,
                 "type": "local_new_frikt",
                 "problem_id": problem_id,
-                "message": f"{author_name} posted a new local Frikt: {truncated_title}",
+                "message": f"{author_name} posted in {community_name}: {truncated_title}",
                 "is_read": False,
                 "created_at": datetime.utcnow(),
             }
@@ -5277,7 +5299,7 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
             try:
                 await send_notification_to_user(
                     uid,
-                    "New local Frikt",
+                    f"New in {community_name}",
                     f"{author_name}: {truncated_title}",
                     {"type": "local_new_frikt", "problemId": problem_id}
                 )
@@ -6456,6 +6478,7 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
     check_profanity(title)
 
     guest, new_token = await get_or_create_guest(credentials)
+    await reject_duplicate_post(guest["id"], title)
 
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     posted_today = await db.problems.count_documents({"user_id": guest["id"], "created_at": {"$gte": today_start}})
