@@ -337,6 +337,7 @@ class UserResponse(BaseModel):
     email: str
     name: str
     displayName: Optional[str] = None
+    generated_name: Optional[str] = None  # the nickname we generated at sign-up
     avatarUrl: Optional[str] = None
     bio: Optional[str] = None
     city: Optional[str] = None
@@ -613,6 +614,8 @@ class Community(BaseModel):
     # Who can read the frikts: "everyone" in the community, or "owner" only (suggestion box:
     # people post, only the owner reads them)
     read_mode: str = "everyone"
+    # Custom question shown on the web page and the invite card ("What's bugging you about X?")
+    prompt: Optional[str] = None
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -1474,6 +1477,7 @@ async def register(request: Request, user_data: UserCreate):
     user_dict["password_hash"] = hash_password(user_data.password)
     user_dict["displayName"] = nickname
     user_dict["normalizedDisplayName"] = nickname.lower()
+    user_dict["generated_name"] = nickname
     
     await db.users.insert_one(dict(user_dict))
     
@@ -1625,6 +1629,7 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
         doc.update({
             "displayName": nickname,
             "normalizedDisplayName": nickname.lower(),
+            "generated_name": nickname,
             field: subject,
             "auth_provider": provider,
         })
@@ -1926,7 +1931,10 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
             if not membership:
                 raise HTTPException(status_code=403, detail="You must join a community to post locally")
             local_community_id = membership["community_id"]
-        category_id = "local"  # Force category to local
+        # Community frikts keep their category (it feeds the owner's insights); without a
+        # real one (older apps) they're simply "local"
+        if category_id not in CATEGORY_IDS:
+            category_id = "local"
     
     category = next((c for c in CATEGORIES if c["id"] == category_id), CATEGORIES[-1])
     
@@ -5899,6 +5907,7 @@ class CommunityCreate(BaseModel):
     slug: Optional[str] = Field(None, max_length=40)  # generated from the name when empty
     visibility: str = "public"
     read_mode: str = "everyone"  # "everyone" | "owner" (suggestion box)
+    prompt: Optional[str] = Field(None, max_length=90)
     access_code: Optional[str] = Field(None, max_length=32)  # private only; generated if empty
     owner_email: Optional[EmailStr] = None  # contact email; defaults to the account email
 
@@ -5909,6 +5918,7 @@ class CommunityUpdate(BaseModel):
     slug: Optional[str] = Field(None, min_length=3, max_length=40)
     visibility: Optional[str] = None
     read_mode: Optional[str] = None
+    prompt: Optional[str] = Field(None, max_length=90)
     access_code: Optional[str] = Field(None, max_length=32)
     owner_email: Optional[EmailStr] = None
 
@@ -6053,7 +6063,8 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
 
     name = data.name.strip()
     description = (data.description or "").strip() or None
-    check_profanity(name, description)
+    prompt = (data.prompt or "").strip() or None
+    check_profanity(name, description, prompt)
     if len(name) < 3:
         raise HTTPException(status_code=400, detail="Name must be at least 3 characters")
 
@@ -6097,6 +6108,7 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         owner_user_id=user["id"],
         owner_email=owner_email,
         read_mode=read_mode,
+        prompt=prompt,
     )
     doc = community.dict()
     try:
@@ -6154,6 +6166,10 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
             await ensure_codes_available([code], exclude_community_id=community_id)
             updates["active_code"] = code
             updates["access_codes"] = [code]
+    if data.prompt is not None:
+        prompt = data.prompt.strip()
+        check_profanity(prompt)
+        updates["prompt"] = prompt or None
     if data.read_mode is not None:
         read_mode = data.read_mode.strip().lower()
         if read_mode not in READ_MODES:
@@ -6258,7 +6274,7 @@ async def community_dashboard(community_id: str, days: int = 90, limit: int = 50
 
     all_frikts = await db.problems.find(
         base, {"_id": 0, "id": 1, "title": 1, "created_at": 1, "relates_count": 1, "comments_count": 1,
-               "user_id": 1, "user_name": 1, "source": 1}
+               "user_id": 1, "user_name": 1, "source": 1, "category_id": 1}
     ).to_list(100000)
     total_frikts = len(all_frikts)
     total_relates = sum((p.get("relates_count") or 0) for p in all_frikts)
@@ -6291,6 +6307,13 @@ async def community_dashboard(community_id: str, days: int = 90, limit: int = 50
         }
 
     top = sorted(in_period, key=lambda p: (-(p.get("relates_count") or 0), -(p.get("comments_count") or 0)))
+    cat_counts: dict = {}
+    for p in in_period:
+        cat_counts[p.get("category_id") or "local"] = cat_counts.get(p.get("category_id") or "local", 0) + 1
+    by_category = [
+        {"id": cid, "name": "Uncategorized" if cid == "local" else CATEGORY_NAMES.get(cid, cid.title()), "count": n}
+        for cid, n in sorted(cat_counts.items(), key=lambda x: -x[1])
+    ]
     recent = sorted(all_frikts, key=lambda p: p.get("created_at") or datetime.min, reverse=True)
 
     return {
@@ -6307,6 +6330,7 @@ async def community_dashboard(community_id: str, days: int = 90, limit: int = 50
                       "relates": count_between(relates, two_weeks_ago, week_ago)},
         "top_frikts": [item(p) for p in top[:5] if (p.get("relates_count") or 0) > 0 or (p.get("comments_count") or 0) > 0],
         "top_words": top_words([p["title"] for p in in_period]),
+        "by_category": by_category,
         "frikts_by_date": [{"date": d, "count": per_day[d]} for d in sorted(per_day, reverse=True)],
         "frikts": [item(p) for p in recent[skip:skip + limit]],
     }
@@ -6565,6 +6589,7 @@ async def web_get_community(slug: str, request: Request):
         "description": community.get("description"),
         "visibility": community.get("visibility") or "private",
         "read_mode": community.get("read_mode") or "everyone",
+        "prompt": community.get("prompt"),
         "frikt_count": community["frikt_count"],
     }
 
