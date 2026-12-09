@@ -99,6 +99,11 @@ class ApiService {
     return response.data;
   }
 
+  async refreshToken(): Promise<string | null> {
+    const response = await this.client.post('/auth/refresh');
+    return response.data?.access_token || null;
+  }
+
   // Profile
   async updateProfile(data: {
     displayName: string;
