@@ -12,6 +12,8 @@ import sentry_sdk
 import os
 import logging
 import asyncio
+import hashlib
+import time
 import re
 from better_profanity import profanity
 from pathlib import Path
@@ -1525,6 +1527,14 @@ async def login(request: Request, credentials: UserLogin):
 @api_router.get("/auth/me", response_model=UserResponse)
 async def get_me(user: dict = Depends(require_auth)):
     return UserResponse(**user)
+
+
+@api_router.post("/auth/refresh")
+@limiter.limit("20/hour")
+async def refresh_token(request: Request, user: dict = Depends(require_auth)):
+    """A fresh 30-day session token, so people who keep using the app stay signed in.
+    Only works with a still-valid token (an expired one has to sign in again)."""
+    return {"access_token": create_access_token({"sub": user["id"]})}
 
 # ===================== SIGN IN WITH APPLE / GOOGLE =====================
 #
@@ -5677,6 +5687,28 @@ def validate_slug(slug: str) -> Optional[str]:
     return None
 
 
+async def slug_in_use(slug: str, exclude_community_id: Optional[str] = None) -> bool:
+    """A link is in use if a community has it now, had it before a rename, or had it before
+    being deleted. Old links stay reserved so printed QR codes never lead to someone else."""
+    q = {"$or": [{"slug": slug}, {"previous_slugs": slug}]}
+    if exclude_community_id:
+        q["id"] = {"$ne": exclude_community_id}
+    if await db.communities.find_one(q, {"_id": 1}):
+        return True
+    return bool(await db.deleted_communities.find_one({"$or": [{"slug": slug}, {"previous_slugs": slug}]}, {"_id": 1}))
+
+
+async def find_community_by_slug(slug: str) -> Optional[dict]:
+    """Community for a link, including links it used before a rename."""
+    slug = (slug or "").strip().lower()
+    if not slug:
+        return None
+    community = await db.communities.find_one({"slug": slug}, {"_id": 0})
+    if not community:
+        community = await db.communities.find_one({"previous_slugs": slug}, {"_id": 0})
+    return community
+
+
 async def unique_slug_from(text: str) -> str:
     """Generate an unused, valid slug from a community name (used for migrations/admin)."""
     base = normalize_slug(text)
@@ -5687,7 +5719,7 @@ async def unique_slug_from(text: str) -> str:
     base = base[:34].strip('-')
     candidate = base
     n = 2
-    while await db.communities.find_one({"slug": candidate}, {"_id": 1}):
+    while await slug_in_use(candidate):
         candidate = f"{base}-{n}"
         n += 1
     return candidate
@@ -6022,7 +6054,7 @@ async def slug_available(slug: str, user: dict = Depends(require_auth)):
     """Check whether a community link (frikt.com/<slug>) can be used."""
     normalized = normalize_slug(slug)
     error = validate_slug(normalized)
-    if not error and await db.communities.find_one({"slug": normalized}, {"_id": 1}):
+    if not error and await slug_in_use(normalized):
         error = "This link is already taken"
     return {"slug": normalized, "available": error is None, "reason": error}
 
@@ -6031,7 +6063,7 @@ async def slug_available(slug: str, user: dict = Depends(require_auth)):
 async def get_community_by_slug(slug: str, user: dict = Depends(get_current_user)):
     """Open a community from its link. Private communities only reveal their name until
     the user has access."""
-    community = await db.communities.find_one({"slug": slug.strip().lower()}, {"_id": 0})
+    community = await find_community_by_slug(slug)
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
     has_access = await user_has_community_access(user, community)
@@ -6082,7 +6114,7 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         if error:
             raise HTTPException(status_code=400, detail=error)
         check_profanity(slug.replace("-", " "))
-        if await db.communities.find_one({"slug": slug}, {"_id": 1}):
+        if await slug_in_use(slug):
             raise HTTPException(status_code=409, detail="This link is already taken")
     else:
         # Quick create: just a name, the link is generated (and made unique)
@@ -6145,9 +6177,16 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
             if error:
                 raise HTTPException(status_code=400, detail=error)
             check_profanity(slug.replace("-", " "))
-            if await db.communities.find_one({"slug": slug, "id": {"$ne": community_id}}, {"_id": 1}):
+            if await slug_in_use(slug, exclude_community_id=community_id):
                 raise HTTPException(status_code=409, detail="This link is already taken")
             updates["slug"] = slug
+            # Keep the old link working (it may be printed on a QR code)
+            old_slug = community.get("slug")
+            if old_slug:
+                previous = [x for x in (community.get("previous_slugs") or []) if x != slug]
+                if old_slug not in previous:
+                    previous.append(old_slug)
+                updates["previous_slugs"] = previous[-10:]
     new_visibility = community.get("visibility") or "private"
     if data.visibility is not None:
         new_visibility = data.visibility.strip().lower()
@@ -6504,23 +6543,54 @@ async def get_guest_from_credentials(credentials: Optional[HTTPAuthorizationCred
     return guest
 
 
-async def get_or_create_guest(credentials: Optional[HTTPAuthorizationCredentials]) -> tuple:
+# New web guest identities per IP per hour. Stops one person from clearing their browser
+# over and over to relate many times (or dodge the daily post limit), while still letting
+# a group on the same Wi-Fi (a gym, an office) take part. Kept in memory only: the IP is
+# never stored.
+GUEST_CREATIONS_PER_IP_PER_HOUR = int(os.environ.get("GUEST_CREATIONS_PER_IP_PER_HOUR", "15"))
+_guest_creations: dict = {}
+
+
+def allow_new_guest(ip: str) -> bool:
+    now = time.time()
+    if len(_guest_creations) > 50000:
+        for key in [k for k, v in _guest_creations.items() if not v or now - v[-1] > 3600]:
+            _guest_creations.pop(key, None)
+    recent = [t for t in _guest_creations.get(ip, []) if now - t < 3600]
+    if len(recent) >= GUEST_CREATIONS_PER_IP_PER_HOUR:
+        _guest_creations[ip] = recent
+        return False
+    recent.append(now)
+    _guest_creations[ip] = recent
+    return True
+
+
+async def get_or_create_guest(credentials: Optional[HTTPAuthorizationCredentials],
+                              request: Optional[Request] = None) -> tuple:
     """(guest, new_token_or_None). Creates a guest if the request has no valid guest token."""
     guest = await get_guest_from_credentials(credentials)
     if guest:
         if guest.get("status") == "banned":
             raise HTTPException(status_code=403, detail="You can't post in Frikt communities anymore")
         return guest, None
+    if request is not None and not allow_new_guest(get_real_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many new visitors from this network. Try again later.")
     guest = await create_guest_user()
     return guest, create_guest_token(guest["id"])
 
 
-def create_community_access_token(community_id: str) -> str:
+def _code_fingerprint(code: str) -> str:
+    return hashlib.sha256(f"{SECRET_KEY}:{code}".encode()).hexdigest()[:16]
+
+
+def create_community_access_token(community_id: str, code: str) -> str:
     expire = datetime.utcnow() + timedelta(days=COMMUNITY_ACCESS_TOKEN_EXPIRE_DAYS)
-    return jwt.encode({"cid": community_id, "type": "community_access", "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    # The token remembers which code opened it: if the owner changes the code, it stops working
+    return jwt.encode({"cid": community_id, "type": "community_access", "ch": _code_fingerprint(code), "exp": expire},
+                      SECRET_KEY, algorithm=ALGORITHM)
 
 
-def has_valid_community_access_token(request: Request, community_id: str) -> bool:
+def has_valid_community_access_token(request: Request, community: dict) -> bool:
     token = request.headers.get("x-community-access")
     if not token:
         return False
@@ -6528,18 +6598,21 @@ def has_valid_community_access_token(request: Request, community_id: str) -> boo
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.PyJWTError:
         return False
-    return payload.get("type") == "community_access" and payload.get("cid") == community_id
+    if payload.get("type") != "community_access" or payload.get("cid") != community["id"]:
+        return False
+    codes = community.get("access_codes") or [community.get("active_code")]
+    return payload.get("ch") in {_code_fingerprint(c) for c in codes if c}
 
 
 async def get_web_community(slug: str) -> dict:
-    community = await db.communities.find_one({"slug": (slug or "").strip().lower()}, {"_id": 0})
+    community = await find_community_by_slug(slug)
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
     return community
 
 
 def web_can_read(request: Request, community: dict) -> bool:
-    return not community_requires_code(community) or has_valid_community_access_token(request, community["id"])
+    return not community_requires_code(community) or has_valid_community_access_token(request, community)
 
 
 def require_web_access(request: Request, community: dict):
@@ -6605,7 +6678,7 @@ async def web_unlock_community(slug: str, data: WebUnlockRequest, request: Reque
     codes = community.get("access_codes") or [community.get("active_code")]
     if code not in codes:
         raise HTTPException(status_code=403, detail="Invalid access code")
-    return {"access_token": create_community_access_token(community["id"]), "unlocked": True}
+    return {"access_token": create_community_access_token(community["id"], code), "unlocked": True}
 
 
 @api_router.get("/web/communities/{slug}/frikts")
@@ -6620,13 +6693,15 @@ async def web_list_frikts(slug: str, request: Request, sort: str = "new", limit:
 
     query = {"community_id": community["id"], "is_local": True, "is_hidden": False, "status": "active"}
     if is_owner_only(community):
-        # Suggestion box: visitors only see what they posted themselves
+        # Suggestion box: visitors only see what they posted themselves.
+        # (Set last on purpose: nothing below may widen this filter.)
         if not guest:
             return []
         query["user_id"] = guest["id"]
-    shadowbanned = [uid for uid in await get_shadowbanned_user_ids() if not guest or uid != guest["id"]]
-    if shadowbanned:
-        query["user_id"] = {"$nin": shadowbanned}
+    else:
+        shadowbanned = [uid for uid in await get_shadowbanned_user_ids() if not guest or uid != guest["id"]]
+        if shadowbanned:
+            query["user_id"] = {"$nin": shadowbanned}
 
     sort_spec = [("relates_count", -1), ("created_at", -1)] if sort == "top" else [("created_at", -1)]
     problems = await db.problems.find(query, {"_id": 0}).sort(sort_spec).skip(skip).limit(limit).to_list(limit)
@@ -6655,7 +6730,7 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
         raise HTTPException(status_code=400, detail="Please write at least 10 characters")
     check_profanity(title)
 
-    guest, new_token = await get_or_create_guest(credentials)
+    guest, new_token = await get_or_create_guest(credentials, request)
     await reject_duplicate_post(guest["id"], title)
 
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -6715,7 +6790,7 @@ async def web_relate(problem_id: str, request: Request,
                      credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Relate from the web (one relate per guest per frikt)."""
     problem = await get_web_frikt_for_relate(problem_id, request)
-    guest, new_token = await get_or_create_guest(credentials)
+    guest, new_token = await get_or_create_guest(credentials, request)
     if problem["user_id"] == guest["id"]:
         raise HTTPException(status_code=400, detail="You can't relate to your own Frikt")
     if await db.relates.find_one({"problem_id": problem_id, "user_id": guest["id"]}, {"_id": 1}):
@@ -6775,7 +6850,7 @@ async def admin_create_community(data: AdminCommunityCreate, admin: dict = Depen
         error = validate_slug(slug)
         if error:
             raise HTTPException(status_code=400, detail=error)
-        if await db.communities.find_one({"slug": slug}, {"_id": 1}):
+        if await slug_in_use(slug):
             raise HTTPException(status_code=409, detail="This link is already taken")
     else:
         slug = await unique_slug_from(data.name)
