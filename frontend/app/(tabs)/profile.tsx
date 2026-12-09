@@ -11,13 +11,14 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { BadgeSection } from '@/src/components/BadgeSection';
 import { ErrorBoundary } from '@/src/components/ErrorBoundary';
+import CommunityAvatar from '@/src/components/CommunityAvatar';
 
 export default function Profile() {
   const router = useRouter();
@@ -143,6 +144,13 @@ export default function Profile() {
     }
   };
 
+  const [myCommunities, setMyCommunities] = useState<any[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      api.getCommunitiesMine().then((l: any) => setMyCommunities(Array.isArray(l) ? l : [])).catch(() => {});
+    }, [])
+  );
+
   const getDisplayName = () => {
     return user?.displayName || user?.name || 'User';
   };
@@ -165,83 +173,95 @@ export default function Profile() {
     <ErrorBoundary screenName="Profile">
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Profile Header */}
-        <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.avatarContainer}
-            onPress={() => router.push('/edit-profile')}
-          >
-            {user.avatarUrl ? (
-              <Image source={{ uri: user.avatarUrl }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatarPlaceholder}>
-                <Text style={styles.avatarText}>{getInitial()}</Text>
+        <Text style={styles.screenTitle}>Profile</Text>
+
+        {/* Profile card: avatar, name, city, edit + stats */}
+        <View style={styles.profileCard}>
+          <View style={styles.profileRow}>
+            <TouchableOpacity onPress={() => router.push('/edit-profile')} activeOpacity={0.8}>
+              {user.avatarUrl ? (
+                <Image source={{ uri: user.avatarUrl }} style={styles.profileAvatar} />
+              ) : (
+                <View style={[styles.profileAvatar, styles.profileAvatarPlaceholder]}>
+                  <Text style={styles.profileAvatarText}>{getInitial()}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.profileName} numberOfLines={1}>{getDisplayName()}</Text>
+              {user.showCity && user.city ? (
+                <View style={styles.locationRow}>
+                  <Ionicons name="location-outline" size={14} color={colors.textMuted} />
+                  <Text style={styles.location}>{user.city}</Text>
+                </View>
+              ) : null}
+              {user.bio ? <Text style={styles.profileBio} numberOfLines={2}>{user.bio}</Text> : null}
+            </View>
+            <TouchableOpacity style={styles.profileEditBtn} onPress={() => router.push('/edit-profile')} data-testid="edit-profile-btn">
+              <Text style={styles.profileEditText}>Edit</Text>
+            </TouchableOpacity>
+          </View>
+          <View style={styles.statTiles}>
+            {[
+              { label: 'Frikts', value: stats?.posts_count || 0 },
+              { label: 'Comments', value: stats?.comments_count || 0 },
+              { label: 'Relates', value: stats?.relates_count || 0 },
+            ].map((t) => (
+              <View key={t.label} style={styles.statTile}>
+                <Text style={styles.statTileValue}>{t.value}</Text>
+                <Text style={styles.statTileLabel}>{t.label}</Text>
               </View>
-            )}
-          </TouchableOpacity>
-          
-          <Text style={styles.name}>{getDisplayName()}</Text>
-          
-          {user.bio && (
-            <Text style={styles.bio}>{user.bio}</Text>
-          )}
-          
-          {user.showCity && user.city && (
-            <View style={styles.locationRow}>
-              <Ionicons name="location-outline" size={14} color={colors.textMuted} />
-              <Text style={styles.location}>{user.city}</Text>
-            </View>
-          )}
-
-          {/* Edit Profile Button */}
-          <TouchableOpacity 
-            style={styles.editProfileButton}
-            onPress={() => router.push('/edit-profile')}
-          >
-            <Text style={styles.editProfileText}>Edit profile</Text>
-          </TouchableOpacity>
-
-          {stats?.rocket10_completed && (
-            <View style={styles.badge}>
-              <Ionicons name="rocket" size={14} color={colors.accent} />
-              <Text style={styles.badgeText}>Rocket 10 Finisher</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Stats */}
-        <View style={styles.statsContainer}>
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{stats?.posts_count || 0}</Text>
-            <Text style={styles.statLabel}>Frikts</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{stats?.comments_count || 0}</Text>
-            <Text style={styles.statLabel}>Comments</Text>
-          </View>
-          <View style={styles.statDivider} />
-          <View style={styles.statItem}>
-            <Text style={styles.statValue}>{stats?.relates_count || 0}</Text>
-            <Text style={styles.statLabel}>Relates</Text>
+            ))}
           </View>
         </View>
 
-        {/* Community Section */}
-
-        {/* Badges Section */}
-        <BadgeSection />
-
-        {/* Streak Card */}
+        {/* Streak */}
         {stats?.streak_days > 0 && (
           <View style={styles.streakCard}>
             <Ionicons name="flame" size={24} color="#E85D3A" />
             <View style={styles.streakInfo}>
-              <Text style={styles.streakTitle}>{stats.streak_days} day streak!</Text>
-              <Text style={styles.streakText}>Keep contributing to maintain it</Text>
+              <Text style={styles.streakTitle}>{stats.streak_days} day streak</Text>
+              <Text style={styles.streakText}>Post or comment today to keep it</Text>
             </View>
           </View>
         )}
+
+        {/* Communities summary */}
+        <TouchableOpacity
+          style={styles.commCard}
+          onPress={() => router.push({ pathname: '/(tabs)/home', params: { view: 'comm' } })}
+          activeOpacity={0.8}
+          data-testid="profile-communities-card"
+        >
+          {myCommunities.length > 0 ? (
+            <View style={styles.commStack}>
+              {myCommunities.slice(0, 3).map((c: any, i: number) => (
+                <CommunityAvatar key={c.id} name={c.name} avatarUrl={c.avatar_url} size={40} style={{ marginLeft: i === 0 ? 0 : -10, borderWidth: 2, borderColor: colors.surface }} />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.commEmptyIcon}>
+              <Ionicons name="people-outline" size={22} color="#E85D3A" />
+            </View>
+          )}
+          <View style={{ flex: 1 }}>
+            <Text style={styles.commCardTitle}>
+              {myCommunities.length === 0
+                ? 'No communities yet'
+                : `${myCommunities.length} ${myCommunities.length === 1 ? 'community' : 'communities'}`}
+            </Text>
+            <Text style={styles.commCardSub} numberOfLines={1}>
+              {myCommunities.length === 0
+                ? 'Create one or join with a link'
+                : myCommunities.slice(0, 2).map((c: any) => c.name).join(', ') + (myCommunities.length > 2 ? ` +${myCommunities.length - 2}` : '')}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+        </TouchableOpacity>
+
+        {/* Badges Section */}
+        <BadgeSection />
+
 
         {/* Admin Section */}
         {isAdmin && (
@@ -501,6 +521,31 @@ const styles = StyleSheet.create({
     width: 1,
     backgroundColor: colors.border,
   },
+  screenTitle: { fontSize: 30, fontFamily: fonts.bold, color: colors.text, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 12 },
+  profileCard: {
+    marginHorizontal: 16, padding: 16, borderRadius: 24, backgroundColor: colors.surface,
+    borderWidth: 1, borderColor: colors.border,
+  },
+  profileRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  profileAvatar: { width: 64, height: 64, borderRadius: 32 },
+  profileAvatarPlaceholder: { backgroundColor: '#E85D3A', alignItems: 'center', justifyContent: 'center' },
+  profileAvatarText: { fontSize: 28, color: '#fff', fontFamily: fonts.bold },
+  profileName: { fontSize: 22, color: colors.text, fontFamily: fonts.bold },
+  profileBio: { fontSize: 13, color: colors.textSecondary, marginTop: 4 },
+  profileEditBtn: { paddingHorizontal: 16, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: colors.border },
+  profileEditText: { fontSize: 14, color: colors.text, fontFamily: fonts.bold },
+  statTiles: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  statTile: { flex: 1, padding: 12, borderRadius: 16, backgroundColor: colors.background },
+  statTileValue: { fontSize: 24, color: colors.text, fontFamily: fonts.bold },
+  statTileLabel: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
+  commCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 12, padding: 14,
+    borderRadius: 22, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
+  },
+  commStack: { flexDirection: 'row' },
+  commEmptyIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#E85D3A1F', alignItems: 'center', justifyContent: 'center' },
+  commCardTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold },
+  commCardSub: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   streakCard: {
     flexDirection: 'row',
     alignItems: 'center',

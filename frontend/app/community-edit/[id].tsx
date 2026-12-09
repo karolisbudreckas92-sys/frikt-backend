@@ -65,6 +65,7 @@ export default function CommunityEdit() {
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean | null; reason?: string }>({ checking: false, available: null });
   const [visibility, setVisibility] = useState<Visibility>('public');
   const [readMode, setReadMode] = useState<ReadMode>('everyone');
+  const [prompt, setPrompt] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [accessCode, setAccessCode] = useState('');
@@ -83,6 +84,7 @@ export default function CommunityEdit() {
       setOriginalSlug(data.slug || '');
       setVisibility((data.visibility as Visibility) || 'public');
       setReadMode((data.read_mode as ReadMode) || 'everyone');
+      setPrompt(data.prompt || '');
       setAccessCode(data.access_code || '');
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
@@ -161,6 +163,7 @@ export default function CommunityEdit() {
     }
     if (visibility !== community.visibility) payload.visibility = visibility;
     if (readMode !== (community.read_mode || 'everyone')) payload.read_mode = readMode;
+    if (prompt.trim() !== (community.prompt || '')) payload.prompt = prompt.trim();
     if ((accessCode || '') !== (community.access_code || '') && visibility === 'private' && accessCode.trim()) {
       payload.access_code = accessCode.trim();
     }
@@ -273,43 +276,48 @@ export default function CommunityEdit() {
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 
-          {/* Link + actions */}
-          <View style={styles.linkCard}>
-            <Text style={styles.linkLabel}>Public link</Text>
-            <Text style={styles.linkValue} numberOfLines={1}>{publicUrl}</Text>
-            <View style={styles.actionsRow}>
-              <TouchableOpacity style={styles.actionBtn} onPress={handleCopyLink} data-testid="copy-link-btn">
-                <Ionicons name="copy-outline" size={16} color={CORAL} />
-                <Text style={styles.actionBtnText}>Copy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.actionBtn} onPress={handleShareLink} data-testid="share-link-btn">
-                <Ionicons name="share-outline" size={16} color={CORAL} />
-                <Text style={styles.actionBtnText}>Share</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={styles.actionBtn} onPress={() => setShowQR((s) => !s)} data-testid="toggle-qr-btn">
-                <Ionicons name="qr-code-outline" size={16} color={CORAL} />
-                <Text style={styles.actionBtnText}>QR</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.actionBtn}
-                onPress={() => router.push(`/community-dashboard/${community.id}`)}
-                data-testid="dashboard-btn"
-              >
-                <Ionicons name="stats-chart-outline" size={16} color={CORAL} />
-                <Text style={styles.actionBtnText}>Dashboard</Text>
-              </TouchableOpacity>
-            </View>
-
-            {showQR && (
-              <View style={styles.qrWrap}>
-                <QRCode value={publicUrl} size={180} backgroundColor="#fff" color="#111" getRef={(c: any) => (qrRef.current = c)} />
-                <TouchableOpacity style={styles.qrShareBtn} onPress={handleShareQR} data-testid="share-qr-btn">
-                  <Ionicons name="download-outline" size={16} color="#fff" />
-                  <Text style={styles.qrShareBtnText}>Download / Share QR</Text>
-                </TouchableOpacity>
+          {/* Invite people */}
+          <View style={styles.inviteCard}>
+            <Text style={styles.inviteLabel}>INVITE PEOPLE</Text>
+            <Text style={styles.inviteUrl} numberOfLines={1} selectable>{publicUrl.replace('https://', '')}</Text>
+            {community?.requires_code && community?.access_code ? (
+              <View style={styles.codeRow}>
+                <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+                <Text style={styles.codeLabel}>Access code</Text>
+                <Text style={styles.codeValue} selectable>{community.access_code}</Text>
               </View>
-            )}
+            ) : null}
+            <View style={styles.tiles}>
+              {[
+                { key: 'copy', icon: 'copy-outline', label: 'Copy', onPress: handleCopyLink },
+                { key: 'share', icon: 'share-outline', label: 'Share', onPress: handleShareLink },
+                { key: 'card', icon: 'qr-code-outline', label: 'Invite card', onPress: () => router.push(`/community-invite/${community.id}`) },
+              ].map((t) => (
+                <TouchableOpacity key={t.key} style={styles.tile} onPress={t.onPress} data-testid={`manage-${t.key}`}>
+                  <Ionicons name={t.icon as any} size={22} color={CORAL} />
+                  <Text style={styles.tileText}>{t.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
           </View>
+
+          {/* Insights */}
+          <TouchableOpacity
+            style={styles.insightsRow}
+            onPress={() => router.push(`/community-dashboard/${community.id}`)}
+            data-testid="dashboard-btn"
+          >
+            <View style={styles.insightsIcon}>
+              <Ionicons name="stats-chart" size={20} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.insightsTitle}>Insights</Text>
+              <Text style={styles.insightsMeta}>
+                {community?.frikt_count || 0} frikts · {community?.member_count || 0} members
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+          </TouchableOpacity>
 
           {/* Edit form */}
           <Text style={styles.label}>Name</Text>
@@ -356,6 +364,18 @@ export default function CommunityEdit() {
           {slugStatus.available === false && slugStatus.reason ? (
             <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
           ) : null}
+
+          <Text style={styles.label}>Question (optional)</Text>
+          <TextInput
+            style={styles.input}
+            value={prompt}
+            onChangeText={setPrompt}
+            placeholder={`What's bugging you about ${community?.name || 'it'}?`}
+            placeholderTextColor={colors.textMuted}
+            maxLength={90}
+            data-testid="prompt-input"
+          />
+          <Text style={styles.hint}>Shown on your web page and invite card.</Text>
 
           <Text style={styles.label}>Who can read the frikts?</Text>
           {renderReadModeOption('everyone', 'Everyone', 'People see each other\'s frikts and can Relate.')}
@@ -452,6 +472,28 @@ const styles = StyleSheet.create({
   headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontFamily: fonts.semibold },
   scroll: { padding: 16, paddingBottom: 120 },
 
+  inviteCard: {
+    backgroundColor: colors.surface, borderRadius: 22, padding: 16,
+    borderWidth: 1, borderColor: colors.border, marginBottom: 12,
+  },
+  inviteLabel: { fontSize: 12, color: colors.textMuted, fontFamily: fonts.bold, letterSpacing: 1 },
+  inviteUrl: { fontSize: 19, color: colors.text, marginTop: 6, fontFamily: fonts.bold },
+  codeRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingHorizontal: 14, paddingVertical: 12,
+    backgroundColor: colors.background, borderRadius: 14,
+  },
+  codeLabel: { flex: 1, fontSize: 15, color: colors.textSecondary, fontFamily: fonts.semibold },
+  codeValue: { fontSize: 18, color: colors.text, fontFamily: fonts.bold, letterSpacing: 3 },
+  tiles: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  tile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: 16, backgroundColor: CORAL + '1F' },
+  tileText: { fontSize: 13, color: CORAL, fontFamily: fonts.bold },
+  insightsRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 22,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginBottom: 8,
+  },
+  insightsIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#1F1F1F', alignItems: 'center', justifyContent: 'center' },
+  insightsTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold },
+  insightsMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   linkCard: {
     backgroundColor: colors.surface, borderRadius: radius.lg, padding: 14,
     borderWidth: 1, borderColor: colors.border, marginBottom: 12,

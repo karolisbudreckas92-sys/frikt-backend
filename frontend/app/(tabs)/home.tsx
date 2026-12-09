@@ -12,11 +12,12 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
+import CommunityAvatar from '@/src/components/CommunityAvatar';
 import MissionBanner from '@/src/components/MissionBanner';
 import Toast from 'react-native-root-toast';
 import { useBadges } from '@/src/contexts/BadgeContext';
@@ -26,6 +27,7 @@ type FeedType = 'foryou' | 'trending' | 'new';
 type ViewMode = 'global' | 'comm';
 
 const CORAL = '#E85D3A';
+const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 
 const showToast = (message: string, isError: boolean = false) => {
   Toast.show(message, {
@@ -66,6 +68,13 @@ const extractSlug = (raw: string): string | null => {
 export default function Home() {
   const router = useRouter();
   const [viewMode, setViewMode] = useState<ViewMode>('global');
+  const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
+  useEffect(() => {
+    if (viewParam === 'comm' || viewParam === 'global') {
+      setViewMode(viewParam);
+      router.setParams({ view: undefined } as any);
+    }
+  }, [viewParam]);
   const [feed, setFeed] = useState<FeedType>('new');
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -156,6 +165,16 @@ export default function Home() {
     }, 350);
     return () => clearTimeout(t);
   }, [exploreSearch, viewMode, loadExploreSearch]);
+
+  const joinFromExplore = async (c: any) => {
+    try {
+      await api.accessCommunity(c.id);
+      showToast(`Joined ${c.name}`);
+      await loadCommData();
+    } catch (e: any) {
+      showToast(e.response?.data?.detail || 'Could not join', true);
+    }
+  };
 
   // Join with an access code (e.g. "3182" printed on a poster). Returns true if it was handled.
   const tryJoinWithCode = async (code: string): Promise<boolean> => {
@@ -307,149 +326,134 @@ export default function Home() {
     >
       {renderToggle()}
 
-      {/* Have a link or code */}
-      <View style={styles.linkSection} data-testid="comm-link-section">
-        <Text style={styles.sectionTitle}>Have a link or code?</Text>
-        <View style={styles.linkRow}>
-          <TextInput
-            style={styles.linkInput}
-            placeholder="frikt.com/your-community or code"
-            placeholderTextColor={colors.textMuted}
-            value={linkInput}
-            onChangeText={setLinkInput}
-            autoCapitalize="none"
-            autoCorrect={false}
-            data-testid="comm-link-input"
-          />
-          <TouchableOpacity
-            style={[styles.linkButton, (!linkInput.trim() || isOpeningLink) && styles.linkButtonDisabled]}
-            onPress={handleOpenLinkOrCode}
-            disabled={!linkInput.trim() || isOpeningLink}
-            data-testid="comm-link-open"
-          >
-            {isOpeningLink ? (
-              <ActivityIndicator size="small" color="#fff" />
-            ) : (
-              <Text style={styles.linkButtonText}>Open</Text>
-            )}
-          </TouchableOpacity>
-        </View>
+      {/* Create + link/code */}
+      <View style={styles.commTopRow}>
+        <Text style={styles.commTitle}>Communities</Text>
+        <TouchableOpacity
+          style={styles.createBtn}
+          onPress={() => router.push('/community-create')}
+          activeOpacity={0.8}
+          data-testid="comm-create-btn"
+        >
+          <Ionicons name="add" size={18} color="#fff" />
+          <Text style={styles.createBtnText}>Create</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.joinBox} data-testid="comm-link-section">
+        <Ionicons name="link-outline" size={18} color={colors.textMuted} />
+        <TextInput
+          style={styles.joinInput}
+          placeholder="Paste a link or access code"
+          placeholderTextColor={colors.textMuted}
+          value={linkInput}
+          onChangeText={setLinkInput}
+          autoCapitalize="none"
+          autoCorrect={false}
+          returnKeyType="go"
+          onSubmitEditing={handleOpenLinkOrCode}
+          data-testid="comm-link-input"
+        />
+        <TouchableOpacity
+          style={[styles.joinBtn, (!linkInput.trim() || isOpeningLink) && styles.joinBtnDisabled]}
+          onPress={handleOpenLinkOrCode}
+          disabled={!linkInput.trim() || isOpeningLink}
+          data-testid="comm-link-open"
+        >
+          {isOpeningLink ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.joinBtnText}>Join</Text>}
+        </TouchableOpacity>
       </View>
 
-      {/* My communities */}
-      <View style={styles.block} data-testid="my-communities-section">
-        <View style={styles.sectionHeaderRow}>
-          <Text style={styles.sectionTitle}>My communities</Text>
-          <TouchableOpacity
-            style={styles.createBtn}
-            onPress={() => router.push('/community-create')}
-            activeOpacity={0.8}
-            data-testid="comm-create-btn"
-          >
-            <Ionicons name="add" size={16} color="#fff" />
-            <Text style={styles.createBtnText}>Create</Text>
-          </TouchableOpacity>
-        </View>
-        {!commLoaded ? (
-          <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
-        ) : myCommunities.length === 0 ? (
-          <Text style={styles.emptyRowText}>
-            You haven't opened any community yet. Explore below or paste a link.
-          </Text>
-        ) : (
-          myCommunities.map((c: any) => (
+      {/* Yours */}
+      <Text style={styles.groupTitle}>Yours</Text>
+      {!commLoaded ? (
+        <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
+      ) : myCommunities.length === 0 ? (
+        <Text style={styles.emptyRowText}>
+          You're not in any community yet. Create one, or join with a link or code.
+        </Text>
+      ) : (
+        <View style={styles.groupCard} data-testid="my-communities-section">
+          {myCommunities.map((c: any, i: number) => (
             <TouchableOpacity
               key={c.id}
-              style={styles.commRow}
+              style={[styles.commRow, i > 0 && styles.commRowDivider]}
               onPress={() => router.push(`/community/${c.id}`)}
               activeOpacity={0.7}
               data-testid={`my-community-${c.id}`}
             >
-              {c.avatar_url ? (
-                <Image source={{ uri: c.avatar_url }} style={styles.commAvatar} />
-              ) : (
-                <View style={[styles.commAvatar, styles.commAvatarPlaceholder]}>
-                  <Ionicons name="people" size={18} color={colors.textMuted} />
-                </View>
-              )}
+              <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={44} />
               <View style={styles.commInfo}>
                 <View style={styles.commNameRow}>
                   <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
-                  {c.is_owner ? (
-                    <View style={styles.ownerBadge}>
-                      <Text style={styles.ownerBadgeText}>Owner</Text>
-                    </View>
-                  ) : null}
+                  {c.is_owner ? <Text style={styles.ownerTag}>OWNER</Text> : null}
                 </View>
                 <Text style={styles.commMeta} numberOfLines={1}>
-                  frikt.com/{c.slug} · {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
+                  {c.member_count} {c.member_count === 1 ? 'member' : 'members'} · {VISIBILITY_LABEL[c.visibility] || 'Private'}
+                  {c.read_mode === 'owner' ? ' · Suggestion box' : ''}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
             </TouchableOpacity>
-          ))
-        )}
-      </View>
+          ))}
+        </View>
+      )}
 
       {/* Explore */}
-      <View style={styles.block} data-testid="explore-communities-section">
-        <Text style={styles.sectionTitle}>Explore</Text>
-        <View style={styles.searchRow}>
-          <Ionicons name="search-outline" size={18} color={colors.textMuted} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search public communities"
-            placeholderTextColor={colors.textMuted}
-            value={exploreSearch}
-            onChangeText={setExploreSearch}
-            autoCapitalize="none"
-            autoCorrect={false}
-            data-testid="explore-search-input"
-          />
-          {exploreSearch.length > 0 && (
-            <TouchableOpacity onPress={() => setExploreSearch('')}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-            </TouchableOpacity>
-          )}
-        </View>
-        {!commLoaded ? (
-          <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
-        ) : exploreCommunities.length === 0 ? (
-          <Text style={styles.emptyRowText}>No public communities found.</Text>
-        ) : (
-          exploreCommunities.map((c: any) => (
+      <Text style={styles.groupTitle}>Explore</Text>
+      <View style={styles.searchRow}>
+        <Ionicons name="search-outline" size={18} color={colors.textMuted} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search public communities"
+          placeholderTextColor={colors.textMuted}
+          value={exploreSearch}
+          onChangeText={setExploreSearch}
+          autoCapitalize="none"
+          autoCorrect={false}
+          data-testid="explore-search-input"
+        />
+        {exploreSearch.length > 0 && (
+          <TouchableOpacity onPress={() => setExploreSearch('')}>
+            <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+          </TouchableOpacity>
+        )}
+      </View>
+      {!commLoaded ? (
+        <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
+      ) : exploreCommunities.length === 0 ? (
+        <Text style={styles.emptyRowText}>No public communities found.</Text>
+      ) : (
+        exploreCommunities.map((c: any) => {
+          const joined = c.has_access || myCommunities.some((m: any) => m.id === c.id);
+          return (
             <TouchableOpacity
               key={c.id}
-              style={styles.commRow}
+              style={styles.exploreRow}
               onPress={() => router.push(`/community/${c.id}`)}
               activeOpacity={0.7}
               data-testid={`explore-community-${c.id}`}
             >
-              {c.avatar_url ? (
-                <Image source={{ uri: c.avatar_url }} style={styles.commAvatar} />
-              ) : (
-                <View style={[styles.commAvatar, styles.commAvatarPlaceholder]}>
-                  <Ionicons name="people" size={18} color={colors.textMuted} />
-                </View>
-              )}
+              <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={44} />
               <View style={styles.commInfo}>
-                <View style={styles.commNameRow}>
-                  <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
-                  {(c.has_access || myCommunities.some((m: any) => m.id === c.id)) && (
-                    <View style={styles.ownerBadge}>
-                      <Text style={styles.ownerBadgeText}>Joined</Text>
-                    </View>
-                  )}
-                </View>
+                <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
                 <Text style={styles.commMeta} numberOfLines={1}>
-                  frikt.com/{c.slug} · {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
+                  {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              {joined ? (
+                <View style={[styles.explorePill, styles.explorePillJoined]}>
+                  <Ionicons name="checkmark" size={14} color={colors.textSecondary} />
+                  <Text style={styles.explorePillJoinedText}>Joined</Text>
+                </View>
+              ) : (
+                <TouchableOpacity style={styles.explorePill} onPress={() => joinFromExplore(c)} data-testid={`explore-join-${c.id}`}>
+                  <Text style={styles.explorePillText}>Join</Text>
+                </TouchableOpacity>
+              )}
             </TouchableOpacity>
-          ))
-        )}
-      </View>
+          );
+        })
+      )}
     </ScrollView>
   );
 
@@ -617,24 +621,40 @@ const styles = StyleSheet.create({
   block: { marginTop: 18, paddingHorizontal: 16 },
   sectionTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, marginBottom: 6 },
   sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  commTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 },
+  commTitle: { fontSize: 26, color: colors.text, fontFamily: fonts.bold },
   createBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL,
-    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginBottom: 6,
+    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22,
   },
-  createBtnText: { color: '#fff', fontSize: 13, fontFamily: fonts.semibold },
+  createBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
+  joinBox: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, paddingLeft: 14, paddingRight: 6, paddingVertical: 6,
+    backgroundColor: colors.surface, borderRadius: 26, borderWidth: 1, borderColor: colors.border,
+  },
+  joinInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 8 },
+  joinBtn: { backgroundColor: '#1F1F1F', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 10 },
+  joinBtnDisabled: { opacity: 0.35 },
+  joinBtnText: { color: '#fff', fontSize: 14, fontFamily: fonts.bold },
+  groupTitle: { fontSize: 17, color: colors.text, fontFamily: fonts.bold, marginTop: 22, marginBottom: 10 },
+  groupCard: { backgroundColor: colors.surface, borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  commRowDivider: { borderTopWidth: 1, borderTopColor: colors.border },
+  ownerTag: { fontSize: 11, color: colors.textMuted, fontFamily: fonts.bold, letterSpacing: 0.6 },
+  exploreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
+  explorePill: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
+  explorePillText: { fontSize: 14, color: colors.text, fontFamily: fonts.bold },
+  explorePillJoined: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'transparent' },
+  explorePillJoinedText: { fontSize: 13, color: colors.textSecondary, fontFamily: fonts.semibold },
   emptyRowText: { fontSize: 13, color: colors.textMuted, paddingVertical: 10 },
 
   searchRow: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: colors.surface, borderRadius: 10, borderWidth: 1, borderColor: colors.border,
-    paddingHorizontal: 12, paddingVertical: 8, marginTop: 6, marginBottom: 4,
+    backgroundColor: colors.surface, borderRadius: 24, borderWidth: 1, borderColor: colors.border,
+    paddingHorizontal: 14, paddingVertical: 10, marginBottom: 6,
   },
   searchInput: { flex: 1, fontSize: 14, color: colors.text, paddingVertical: 0 },
 
-  commRow: {
-    flexDirection: 'row', alignItems: 'center', paddingVertical: 12,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
+  commRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
   commAvatar: { width: 40, height: 40, borderRadius: 20, marginRight: 12 },
   commAvatarPlaceholder: {
     backgroundColor: colors.surface, justifyContent: 'center', alignItems: 'center',
@@ -642,8 +662,8 @@ const styles = StyleSheet.create({
   },
   commInfo: { flex: 1 },
   commNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  commName: { fontSize: 15, color: colors.text, fontFamily: fonts.semibold, flexShrink: 1 },
-  commMeta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  commName: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, flexShrink: 1 },
+  commMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   ownerBadge: { backgroundColor: CORAL + '20', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
   ownerBadgeText: { fontSize: 10, color: CORAL, fontFamily: fonts.bold },
 
