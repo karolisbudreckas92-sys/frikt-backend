@@ -26,6 +26,7 @@ import * as Sharing from 'expo-sharing';
 const CORAL = '#E85D3A';
 
 type Visibility = 'public' | 'unlisted' | 'private';
+type ReadMode = 'everyone' | 'owner';
 
 const showToast = (msg: string, isError = false) => {
   Toast.show(msg, {
@@ -63,6 +64,9 @@ export default function CommunityEdit() {
   const [originalSlug, setOriginalSlug] = useState('');
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean | null; reason?: string }>({ checking: false, available: null });
   const [visibility, setVisibility] = useState<Visibility>('public');
+  const [readMode, setReadMode] = useState<ReadMode>('everyone');
+  const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [isDeleting, setIsDeleting] = useState(false);
   const [accessCode, setAccessCode] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSaving, setIsSaving] = useState(false);
@@ -78,6 +82,7 @@ export default function CommunityEdit() {
       setSlug(data.slug || '');
       setOriginalSlug(data.slug || '');
       setVisibility((data.visibility as Visibility) || 'public');
+      setReadMode((data.read_mode as ReadMode) || 'everyone');
       setAccessCode(data.access_code || '');
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
@@ -155,6 +160,7 @@ export default function CommunityEdit() {
       payload.slug = slugNorm;
     }
     if (visibility !== community.visibility) payload.visibility = visibility;
+    if (readMode !== (community.read_mode || 'everyone')) payload.read_mode = readMode;
     if ((accessCode || '') !== (community.access_code || '') && visibility === 'private' && accessCode.trim()) {
       payload.access_code = accessCode.trim();
     }
@@ -175,6 +181,54 @@ export default function CommunityEdit() {
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleDelete = () => {
+    if (!community || deleteConfirm.trim() !== community.name) return;
+    Alert.alert(
+      'Delete community?',
+      `frikt.com/${community.slug} will stop working and its frikts will be hidden for everyone. This can't be undone from the app.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            setIsDeleting(true);
+            try {
+              await api.deleteCommunity(community.id);
+              showToast('Community deleted');
+              router.replace('/my-communities');
+            } catch (err: any) {
+              Alert.alert('Error', errorText(err, 'Could not delete the community'));
+            } finally {
+              setIsDeleting(false);
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  const renderReadModeOption = (m: ReadMode, title: string, desc: string) => {
+    const active = readMode === m;
+    return (
+      <TouchableOpacity
+        key={m}
+        style={[styles.visOption, active && styles.visOptionActive]}
+        onPress={() => setReadMode(m)}
+        activeOpacity={0.7}
+        data-testid={`read-mode-${m}`}
+      >
+        <View style={[styles.radioOuter, active && styles.radioOuterActive]}>
+          {active ? <View style={styles.radioInner} /> : null}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
+          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+        </View>
+      </TouchableOpacity>
+    );
   };
 
   const renderVisibilityOption = (v: Visibility, title: string, desc: string) => {
@@ -303,7 +357,11 @@ export default function CommunityEdit() {
             <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
           ) : null}
 
-          <Text style={styles.label}>Type</Text>
+          <Text style={styles.label}>Who can read the frikts?</Text>
+          {renderReadModeOption('everyone', 'Everyone', 'People see each other\'s frikts and can Relate.')}
+          {renderReadModeOption('owner', 'Only me (suggestion box)', 'People post, but only you read them.')}
+
+          <Text style={styles.label}>Who can open it?</Text>
           {renderVisibilityOption('public', 'Public', 'Appears in Explore and search. Anyone can open it and post.')}
           {renderVisibilityOption('unlisted', 'Unlisted', 'Does not appear anywhere. Anyone with the link can open it.')}
           {renderVisibilityOption('private', 'Private', 'Hidden. Needs an access code to open it.')}
@@ -345,6 +403,32 @@ export default function CommunityEdit() {
           >
             {isSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Save changes</Text>}
           </TouchableOpacity>
+
+          {/* Danger zone: typing the name avoids deleting by mistake */}
+          <View style={styles.dangerZone}>
+            <Text style={styles.dangerTitle}>Delete community</Text>
+            <Text style={styles.dangerText}>
+              The link stops working and its frikts are hidden for everyone. Type <Text style={{ fontFamily: fonts.bold }}>{community?.name}</Text> to confirm.
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={deleteConfirm}
+              onChangeText={setDeleteConfirm}
+              placeholder={community?.name}
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              data-testid="delete-confirm-input"
+            />
+            <TouchableOpacity
+              style={[styles.deleteBtn, (deleteConfirm.trim() !== community?.name || isDeleting) && styles.deleteBtnDisabled]}
+              onPress={handleDelete}
+              disabled={deleteConfirm.trim() !== community?.name || isDeleting}
+              data-testid="delete-community-btn"
+            >
+              {isDeleting ? <ActivityIndicator color="#fff" /> : <Text style={styles.deleteBtnText}>Delete community</Text>}
+            </TouchableOpacity>
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -352,6 +436,12 @@ export default function CommunityEdit() {
 }
 
 const styles = StyleSheet.create({
+  dangerZone: { marginTop: 36, padding: 14, borderRadius: radius.md, borderWidth: 1, borderColor: colors.error + '55', backgroundColor: colors.error + '0D' },
+  dangerTitle: { fontSize: 15, fontFamily: fonts.bold, color: colors.error, marginBottom: 6 },
+  dangerText: { fontSize: 13, color: colors.textSecondary, marginBottom: 10, lineHeight: 18 },
+  deleteBtn: { marginTop: 10, backgroundColor: colors.error, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center' },
+  deleteBtnDisabled: { opacity: 0.4 },
+  deleteBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {

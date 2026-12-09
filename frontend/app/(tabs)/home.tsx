@@ -338,7 +338,18 @@ export default function Home() {
 
       {/* My communities */}
       <View style={styles.block} data-testid="my-communities-section">
-        <Text style={styles.sectionTitle}>My communities</Text>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>My communities</Text>
+          <TouchableOpacity
+            style={styles.createBtn}
+            onPress={() => router.push('/community-create')}
+            activeOpacity={0.8}
+            data-testid="comm-create-btn"
+          >
+            <Ionicons name="add" size={16} color="#fff" />
+            <Text style={styles.createBtnText}>Create</Text>
+          </TouchableOpacity>
+        </View>
         {!commLoaded ? (
           <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
         ) : myCommunities.length === 0 ? (
@@ -605,6 +616,12 @@ const styles = StyleSheet.create({
 
   block: { marginTop: 18, paddingHorizontal: 16 },
   sectionTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, marginBottom: 6 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  createBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginBottom: 6,
+  },
+  createBtnText: { color: '#fff', fontSize: 13, fontFamily: fonts.semibold },
   emptyRowText: { fontSize: 13, color: colors.textMuted, paddingVertical: 10 },
 
   searchRow: {

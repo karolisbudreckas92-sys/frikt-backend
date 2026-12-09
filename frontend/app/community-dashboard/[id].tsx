@@ -8,6 +8,7 @@ import {
   ActivityIndicator,
   RefreshControl,
   Alert,
+  Share,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -92,21 +93,100 @@ export default function CommunityDashboard() {
             ))}
           </View>
 
-          {/* Stats */}
-          <View style={styles.statsRow}>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>{data?.total_frikts ?? 0}</Text>
-              <Text style={styles.statLabel}>Frikts</Text>
+          {(data?.total_frikts ?? 0) === 0 ? (
+            /* Empty: the only useful thing to do is share the link */
+            <View style={styles.emptyCard} data-testid="dashboard-empty">
+              <Ionicons name="megaphone-outline" size={28} color={CORAL} />
+              <Text style={styles.emptyTitle}>Share your link to get your first frikts</Text>
+              <Text style={styles.emptyUrl}>{(data?.share_url || '').replace('https://', '')}</Text>
+              <View style={styles.emptyActions}>
+                <TouchableOpacity
+                  style={styles.emptyBtn}
+                  onPress={() => Share.share({ message: `Tell us what's bothering you, anonymously: ${data?.share_url}`, url: data?.share_url })}
+                >
+                  <Ionicons name="share-outline" size={16} color="#fff" />
+                  <Text style={styles.emptyBtnText}>Share link</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.emptyBtnOutline} onPress={() => router.push(`/community-ready/${id}`)}>
+                  <Ionicons name="qr-code-outline" size={16} color={CORAL} />
+                  <Text style={styles.emptyBtnOutlineText}>QR</Text>
+                </TouchableOpacity>
+              </View>
             </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>{data?.total_relates ?? 0}</Text>
-              <Text style={styles.statLabel}>Relates</Text>
-            </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue}>{community?.member_count ?? 0}</Text>
-              <Text style={styles.statLabel}>Members</Text>
-            </View>
-          </View>
+          ) : (
+            <>
+              {/* This week vs last week */}
+              <View style={styles.weekCard}>
+                <Text style={styles.weekTitle}>This week</Text>
+                <View style={styles.weekRow}>
+                  {[
+                    { label: 'new frikts', now: data?.this_week?.frikts ?? 0, before: data?.last_week?.frikts ?? 0 },
+                    { label: 'relates', now: data?.this_week?.relates ?? 0, before: data?.last_week?.relates ?? 0 },
+                  ].map((m) => (
+                    <View key={m.label} style={styles.weekItem}>
+                      <Text style={styles.weekValue}>{m.now}</Text>
+                      <Text style={styles.weekLabel}>{m.label}</Text>
+                      <Text style={[styles.weekDelta, { color: m.now >= m.before ? '#2E9F5F' : colors.error }]}>
+                        {m.now === m.before ? 'same as last week' : `${m.now > m.before ? '↑' : '↓'} ${Math.abs(m.now - m.before)} vs last week`}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+
+              {/* Top issues: what people relate to most */}
+              <Text style={styles.sectionTitle}>Top issues</Text>
+              {(data?.top_frikts || []).length === 0 ? (
+                <Text style={styles.emptyText}>
+                  {community?.read_mode === 'owner'
+                    ? 'In a suggestion box people don\'t relate. Check the repeated words below.'
+                    : 'No relates yet. When people tap Relate, the most shared issues show up here.'}
+                </Text>
+              ) : (
+                (data?.top_frikts || []).map((f: any, i: number) => (
+                  <TouchableOpacity key={f.id} style={styles.topRow} onPress={() => router.push(`/problem/${f.id}`)} activeOpacity={0.7}>
+                    <Text style={styles.topRank}>{i + 1}</Text>
+                    <Text style={styles.topTitle} numberOfLines={2}>{f.title}</Text>
+                    <View style={styles.topRelates}>
+                      <Ionicons name="heart" size={14} color={CORAL} />
+                      <Text style={styles.topRelatesText}>{f.relates_count}</Text>
+                    </View>
+                  </TouchableOpacity>
+                ))
+              )}
+
+              {/* Most repeated words */}
+              {(data?.top_words || []).length > 0 && (
+                <>
+                  <Text style={styles.sectionTitle}>What keeps coming up</Text>
+                  <View style={styles.wordsWrap}>
+                    {(data?.top_words || []).map((w: any) => (
+                      <View key={w.word} style={styles.wordChip}>
+                        <Text style={styles.wordText}>{w.word}</Text>
+                        <Text style={styles.wordCount}>×{w.count}</Text>
+                      </View>
+                    ))}
+                  </View>
+                </>
+              )}
+
+              {/* Period totals */}
+              <View style={styles.statsRow}>
+                <View style={styles.statCard}>
+                  <Text style={styles.statValue}>{data?.period_frikts ?? 0}</Text>
+                  <Text style={styles.statLabel}>Frikts</Text>
+                </View>
+                <View style={styles.statCard}>
+                  <Text style={styles.statValue}>{data?.total_relates ?? 0}</Text>
+                  <Text style={styles.statLabel}>Relates</Text>
+                </View>
+                <View style={styles.statCard}>
+                  <Text style={styles.statValue}>{data?.participants ?? 0}</Text>
+                  <Text style={styles.statLabel}>People</Text>
+                </View>
+              </View>
+            </>
+          )}
 
           {/* Bar chart */}
           <Text style={styles.sectionTitle}>Frikts over time</Text>
@@ -127,7 +207,7 @@ export default function CommunityDashboard() {
           </View>
 
           {/* Recent frikts */}
-          <Text style={styles.sectionTitle}>Recent frikts</Text>
+          <Text style={styles.sectionTitle}>Latest frikts</Text>
           {(data?.frikts || []).length === 0 ? (
             <Text style={styles.emptyText}>No recent frikts.</Text>
           ) : (
@@ -166,6 +246,36 @@ export default function CommunityDashboard() {
 }
 
 const styles = StyleSheet.create({
+  emptyCard: {
+    alignItems: 'center', padding: 20, marginTop: 12, borderRadius: radius.lg,
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, gap: 8,
+  },
+  emptyTitle: { fontSize: 17, fontFamily: fonts.bold, color: colors.text, textAlign: 'center' },
+  emptyUrl: { fontSize: 14, color: colors.textSecondary },
+  emptyActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
+  emptyBtn: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: CORAL, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 10 },
+  emptyBtnText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 14 },
+  emptyBtnOutline: { flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderColor: CORAL, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 10 },
+  emptyBtnOutlineText: { color: CORAL, fontFamily: fonts.semibold, fontSize: 14 },
+  weekCard: { marginTop: 12, padding: 16, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  weekTitle: { fontSize: 13, color: colors.textMuted, fontFamily: fonts.semibold, textTransform: 'uppercase' },
+  weekRow: { flexDirection: 'row', marginTop: 8 },
+  weekItem: { flex: 1 },
+  weekValue: { fontSize: 28, fontFamily: fonts.bold, color: colors.text },
+  weekLabel: { fontSize: 13, color: colors.textSecondary },
+  weekDelta: { fontSize: 12, marginTop: 2, fontFamily: fonts.semibold },
+  topRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
+    borderBottomWidth: 1, borderBottomColor: colors.border,
+  },
+  topRank: { width: 22, fontSize: 15, fontFamily: fonts.bold, color: CORAL },
+  topTitle: { flex: 1, fontSize: 15, color: colors.text },
+  topRelates: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL + '14', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
+  topRelatesText: { fontSize: 13, color: CORAL, fontFamily: fonts.bold },
+  wordsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  wordChip: { flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
+  wordText: { fontSize: 13, color: colors.text, fontFamily: fonts.semibold },
+  wordCount: { fontSize: 12, color: colors.textMuted },
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
