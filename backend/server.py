@@ -610,6 +610,9 @@ class Community(BaseModel):
     visibility: str = "private"  # "public" | "unlisted" | "private"
     owner_user_id: Optional[str] = None
     owner_email: Optional[str] = None
+    # Who can read the frikts: "everyone" in the community, or "owner" only (suggestion box:
+    # people post, only the owner reads them)
+    read_mode: str = "everyone"
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -1892,6 +1895,8 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
         problem_data.what_tried
     )
     
+    await reject_duplicate_post(user["id"], title_stripped)
+    
     # Check rate limit (max 10 posts/day - generous for MVP)
     today = datetime.utcnow().strftime("%Y-%m-%d")
     if user.get("last_post_date") == today and user.get("posts_today", 0) >= 10:
@@ -2232,6 +2237,11 @@ async def get_problems(
         feed_community = await db.communities.find_one({"id": community_id}, {"_id": 0})
         if not await user_has_community_access(user, feed_community):
             raise HTTPException(status_code=403, detail="Enter this community's access code first")
+        if is_owner_only(feed_community) and not (
+            is_community_owner(user, feed_community) or user.get("role") == "admin"
+        ):
+            # Suggestion box: members only see what they posted themselves
+            query["user_id"] = user["id"]
         query["is_local"] = True
         query["community_id"] = community_id
         # Remove the global exclusion filter for local feed
@@ -2324,10 +2334,19 @@ async def get_problems(
     return results
 
 @api_router.get("/problems/similar")
-async def get_similar_problems(title: str, limit: int = 3, is_local: bool = False, community_id: Optional[str] = None):
+async def get_similar_problems(title: str, limit: int = 3, is_local: bool = False, community_id: Optional[str] = None,
+                               user: dict = Depends(get_current_user)):
     """Find similar problems based on title for duplicate detection"""
     if len(title) < 5:
         return []
+    limit = max(1, min(limit, 10))
+    if is_local and community_id:
+        target = await db.communities.find_one({"id": community_id}, {"_id": 0})
+        # Never reveal frikts of communities the viewer can't read (private, suggestion boxes)
+        if not target or not await user_has_community_access(user, target) or (
+            is_owner_only(target) and not is_community_owner(user, target)
+        ):
+            return []
     
     # Simple keyword-based search
     words = title.lower().split()
@@ -2338,6 +2357,7 @@ async def get_similar_problems(title: str, limit: int = 3, is_local: bool = Fals
     
     query = {
         "is_hidden": False,
+        "status": "active",
         "$or": [{"title": {"$regex": safe_regex(kw), "$options": "i"}} for kw in keywords[:3]]
     }
     
@@ -2376,11 +2396,9 @@ async def get_problem(problem_id: str, user: dict = Depends(get_current_user)):
         if not can_see:
             raise HTTPException(status_code=404, detail="Problem not found")
     
-    # Frikts of private communities: only for people with access (and the author)
-    if problem.get("is_local") and problem.get("community_id") and not (user and user["id"] == problem["user_id"]):
-        problem_community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
-        if problem_community and not await user_has_community_access(user, problem_community):
-            raise HTTPException(status_code=404, detail="Problem not found")
+    # Frikts of private communities and suggestion boxes: only for people allowed to see them
+    if not await can_view_problem(user, problem):
+        raise HTTPException(status_code=404, detail="Problem not found")
     
     category = next((c for c in CATEGORIES if c["id"] == problem["category_id"]), None)
     
@@ -2425,17 +2443,27 @@ async def get_problem(problem_id: str, user: dict = Depends(get_current_user)):
     return result
 
 @api_router.get("/problems/{problem_id}/related")
-async def get_related_problems(problem_id: str, limit: int = 5):
+async def get_related_problems(problem_id: str, limit: int = 5, user: dict = Depends(get_current_user)):
     """Get related problems in same category"""
     problem = await db.problems.find_one({"id": problem_id})
-    if not problem:
+    if not problem or not await can_view_problem(user, problem):
         raise HTTPException(status_code=404, detail="Problem not found")
-    
-    related = await db.problems.find({
+    limit = max(1, min(limit, 20))
+    query = {
         "category_id": problem["category_id"],
         "id": {"$ne": problem_id},
-        "is_hidden": False
-    }).sort("signal_score", -1).limit(limit).to_list(limit)
+        "is_hidden": False,
+        "status": "active",
+    }
+    if problem.get("is_local") and problem.get("community_id"):
+        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
+        if is_owner_only(community) and not is_community_owner(user, community) and not (user and user.get("role") == "admin"):
+            return []
+        # Community frikts are only related to frikts of the same community
+        query["community_id"] = problem["community_id"]
+    else:
+        query["is_local"] = {"$ne": True}
+    related = await db.problems.find(query).sort("signal_score", -1).limit(limit).to_list(limit)
     
     results = []
     for p in related:
@@ -2467,11 +2495,9 @@ async def relate_to_problem(problem_id: str, user: dict = Depends(require_auth))
     if problem["user_id"] == user["id"]:
         raise HTTPException(status_code=400, detail="Cannot relate to your own post")
     
-    # Private community frikts: only people with access can relate
-    if problem.get("is_local") and problem.get("community_id"):
-        problem_community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
-        if problem_community and not await user_has_community_access(user, problem_community):
-            raise HTTPException(status_code=403, detail="Only community members can relate to local frikts")
+    # Private community / suggestion box frikts: only people who can see them can relate
+    if not await can_view_problem(user, problem):
+        raise HTTPException(status_code=403, detail="Only community members can relate to local frikts")
     
     # Check if already related
     existing = await db.relates.find_one({"problem_id": problem_id, "user_id": user["id"]})
@@ -2479,6 +2505,24 @@ async def relate_to_problem(problem_id: str, user: dict = Depends(require_auth))
         raise HTTPException(status_code=400, detail="Already related to this problem")
     
     return await record_relate(problem, user)
+
+
+DUPLICATE_POST_WINDOW_DAYS = 30
+
+
+def _normalize_post_text(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower())
+
+
+async def reject_duplicate_post(user_id: str, title: str):
+    """Raise 409 if this user already posted the same text recently (any category/community)."""
+    since = datetime.utcnow() - timedelta(days=DUPLICATE_POST_WINDOW_DAYS)
+    normalized = _normalize_post_text(title)
+    async for p in db.problems.find(
+        {"user_id": user_id, "created_at": {"$gte": since}}, {"_id": 0, "title": 1}
+    ):
+        if _normalize_post_text(p.get("title", "")) == normalized:
+            raise HTTPException(status_code=409, detail="You already posted this Frikt.")
 
 
 async def record_relate(problem: dict, user: dict) -> dict:
@@ -2660,7 +2704,7 @@ async def create_comment(comment_data: CommentCreate, user: dict = Depends(requi
     check_profanity(comment_data.content)
     
     problem = await db.problems.find_one({"id": comment_data.problem_id})
-    if not problem:
+    if not problem or not await can_view_problem(user, problem):
         raise HTTPException(status_code=404, detail="Problem not found")
     
     # Block check: prevent commenting on blocked user's post
@@ -2896,6 +2940,9 @@ async def create_comment(comment_data: CommentCreate, user: dict = Depends(requi
 
 @api_router.get("/problems/{problem_id}/comments")
 async def get_comments(problem_id: str, user: dict = Depends(get_current_user)):
+    problem = await db.problems.find_one({"id": problem_id}, {"_id": 0})
+    if problem and not await can_view_problem(user, problem):
+        raise HTTPException(status_code=404, detail="Problem not found")
     query = {"problem_id": problem_id}
     
     # Filter out blocked users' comments
@@ -5233,6 +5280,11 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
             {"_id": 0, "user_id": 1}
         )
         member_ids = [m["user_id"] async for m in members_cursor]
+        box = await db.communities.find_one({"id": community_id}, {"_id": 0, "read_mode": 1, "owner_user_id": 1})
+        if is_owner_only(box):
+            # Suggestion box: the content goes to the owner only
+            owner_id = (box or {}).get("owner_user_id")
+            member_ids = [owner_id] if owner_id and owner_id != author_id else []
         if not member_ids:
             return
 
@@ -5253,6 +5305,8 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
             return
 
         truncated_title = problem_title if len(problem_title) <= 80 else problem_title[:77] + "..."
+        community = await db.communities.find_one({"id": community_id}, {"_id": 0, "name": 1})
+        community_name = (community or {}).get("name") or "your community"
 
         # Insert in-app notifications so the bell shows them and badge increments
         in_app_notifs = [
@@ -5261,7 +5315,7 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
                 "user_id": uid,
                 "type": "local_new_frikt",
                 "problem_id": problem_id,
-                "message": f"{author_name} posted a new local Frikt: {truncated_title}",
+                "message": f"{author_name} posted in {community_name}: {truncated_title}",
                 "is_read": False,
                 "created_at": datetime.utcnow(),
             }
@@ -5277,7 +5331,7 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
             try:
                 await send_notification_to_user(
                     uid,
-                    "New local Frikt",
+                    f"New in {community_name}",
                     f"{author_name}: {truncated_title}",
                     {"type": "local_new_frikt", "problemId": problem_id}
                 )
@@ -5647,6 +5701,7 @@ def public_community(community: Optional[dict]) -> Optional[dict]:
     result = {k: v for k, v in community.items() if k not in COMMUNITY_SECRET_FIELDS}
     result["visibility"] = community.get("visibility") or "private"
     result["requires_code"] = community_requires_code(community)
+    result["read_mode"] = community.get("read_mode") or "everyone"
     return result
 
 
@@ -5680,6 +5735,28 @@ async def user_has_community_access(user: Optional[dict], community: Optional[di
     ))
 
 
+READ_MODES = ("everyone", "owner")
+
+
+def is_owner_only(community: Optional[dict]) -> bool:
+    return bool(community) and community.get("read_mode") == "owner"
+
+
+async def can_view_problem(user: Optional[dict], problem: dict) -> bool:
+    """Who can see a frikt (and its comments): global frikts → everyone; community frikts →
+    people with access; suggestion-box communities → only the owner (and the author)."""
+    if not (problem.get("is_local") and problem.get("community_id")):
+        return True
+    if user and (user["id"] == problem.get("user_id") or user.get("role") == "admin"):
+        return True
+    community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
+    if not community:
+        return True
+    if is_owner_only(community):
+        return is_community_owner(user, community)
+    return await user_has_community_access(user, community)
+
+
 async def get_restricted_community_ids(user: Optional[dict]) -> List[str]:
     """IDs of communities whose frikts must not show up outside the community itself
     (global search, category feeds, other people's profiles) for this viewer:
@@ -5687,10 +5764,15 @@ async def get_restricted_community_ids(user: Optional[dict]) -> List[str]:
     non_public = await db.communities.find(
         {"visibility": {"$ne": "public"}}, {"_id": 0, "id": 1, "owner_user_id": 1}
     ).to_list(10000)
-    if not non_public:
-        return []
+    # Suggestion boxes: only their owner may see their frikts outside the box itself
+    owner_only = await db.communities.find(
+        {"read_mode": "owner"}, {"_id": 0, "id": 1, "owner_user_id": 1}
+    ).to_list(10000)
     if user and user.get("role") == "admin":
         return []
+    owner_only_ids = {c["id"] for c in owner_only if not (user and c.get("owner_user_id") == user["id"])}
+    if not non_public:
+        return list(owner_only_ids)
     allowed = set()
     if user:
         allowed = {
@@ -5699,7 +5781,7 @@ async def get_restricted_community_ids(user: Optional[dict]) -> List[str]:
             )
         }
         allowed |= {c["id"] for c in non_public if c.get("owner_user_id") == user["id"]}
-    return [c["id"] for c in non_public if c["id"] not in allowed]
+    return list({c["id"] for c in non_public if c["id"] not in allowed} | owner_only_ids)
 
 
 async def add_community_access(user_id: str, community_id: str) -> bool:
@@ -5814,8 +5896,9 @@ async def list_communities(search: Optional[str] = None, user: dict = Depends(re
 class CommunityCreate(BaseModel):
     name: str = Field(..., min_length=3, max_length=60)
     description: Optional[str] = Field(None, max_length=280)
-    slug: str = Field(..., min_length=3, max_length=40)
+    slug: Optional[str] = Field(None, max_length=40)  # generated from the name when empty
     visibility: str = "public"
+    read_mode: str = "everyone"  # "everyone" | "owner" (suggestion box)
     access_code: Optional[str] = Field(None, max_length=32)  # private only; generated if empty
     owner_email: Optional[EmailStr] = None  # contact email; defaults to the account email
 
@@ -5825,6 +5908,7 @@ class CommunityUpdate(BaseModel):
     description: Optional[str] = Field(None, max_length=280)
     slug: Optional[str] = Field(None, min_length=3, max_length=40)
     visibility: Optional[str] = None
+    read_mode: Optional[str] = None
     access_code: Optional[str] = Field(None, max_length=32)
     owner_email: Optional[EmailStr] = None
 
@@ -5977,13 +6061,21 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
     if visibility not in COMMUNITY_VISIBILITIES:
         raise HTTPException(status_code=400, detail="Visibility must be public, unlisted or private")
 
-    slug = normalize_slug(data.slug)
-    error = validate_slug(slug)
-    if error:
-        raise HTTPException(status_code=400, detail=error)
-    check_profanity(slug.replace("-", " "))
-    if await db.communities.find_one({"slug": slug}, {"_id": 1}):
-        raise HTTPException(status_code=409, detail="This link is already taken")
+    read_mode = (data.read_mode or "everyone").strip().lower()
+    if read_mode not in READ_MODES:
+        raise HTTPException(status_code=400, detail="Who can read must be everyone or owner")
+
+    if data.slug and data.slug.strip():
+        slug = normalize_slug(data.slug)
+        error = validate_slug(slug)
+        if error:
+            raise HTTPException(status_code=400, detail=error)
+        check_profanity(slug.replace("-", " "))
+        if await db.communities.find_one({"slug": slug}, {"_id": 1}):
+            raise HTTPException(status_code=409, detail="This link is already taken")
+    else:
+        # Quick create: just a name, the link is generated (and made unique)
+        slug = await unique_slug_from(name)
 
     if visibility == "private":
         code = normalize_access_code(data.access_code) if data.access_code else generate_access_code()
@@ -6004,6 +6096,7 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         visibility=visibility,
         owner_user_id=user["id"],
         owner_email=owner_email,
+        read_mode=read_mode,
     )
     doc = community.dict()
     try:
@@ -6061,6 +6154,11 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
             await ensure_codes_available([code], exclude_community_id=community_id)
             updates["active_code"] = code
             updates["access_codes"] = [code]
+    if data.read_mode is not None:
+        read_mode = data.read_mode.strip().lower()
+        if read_mode not in READ_MODES:
+            raise HTTPException(status_code=400, detail="Who can read must be everyone or owner")
+        updates["read_mode"] = read_mode
     if data.owner_email is not None:
         updates["owner_email"] = data.owner_email.lower().strip()
         updates["moderator_email"] = updates["owner_email"]
@@ -6102,46 +6200,117 @@ async def remove_community_access(community_id: str, user: dict = Depends(requir
     return {"success": True}
 
 
+@api_router.delete("/communities/{community_id}")
+async def delete_community(community_id: str, user: dict = Depends(require_auth)):
+    """Delete a community (owner or admin). Its link stops working and its frikts are hidden
+    for everyone; nothing is erased for good (kept in deleted_communities for recovery)."""
+    community = await get_owned_community_or_403(community_id, user)
+    archived = {**community, "deleted_at": datetime.utcnow(), "deleted_by": user["id"]}
+    await db.deleted_communities.insert_one(dict(archived))
+    hidden = await db.problems.update_many(
+        {"community_id": community_id, "status": "active"},
+        {"$set": {"status": "removed", "is_hidden": True, "removed_reason": "community_deleted"}}
+    )
+    await db.community_members.delete_many({"community_id": community_id})
+    await db.communities.delete_one({"id": community_id})
+    if user.get("role") == "admin" and not is_community_owner(user, community):
+        await log_admin_action(user, "delete_community", "community", community_id, {"name": community.get("name")})
+    logger.info(f"Community {community.get('slug')} deleted by {user['id']} ({hidden.modified_count} frikts hidden)")
+    return {"success": True, "hidden_frikts": hidden.modified_count}
+
+
+DASHBOARD_STOPWORDS = set("""
+a an the and or but if then so to of in on at for from by with without about into over under again
+is are was were be been being am do does did done have has had having i me my mine you your yours we
+our us they them their it its this that these those there here what which who whom whose when where
+why how all any each every some no not only very too can cant could would should will wont just
+also than more most less much many such get got gets getting make makes made really always never
+dont doesnt didnt isnt arent wasnt im ive youre theyre its thats theres one two people thing things
+like even still because while after before during until every everyone someone something nothing
+""".split())
+
+
+def top_words(titles: List[str], limit: int = 10) -> List[dict]:
+    """Most repeated meaningful words across frikts (a simple first look at themes)."""
+    counts: dict = {}
+    for title in titles:
+        seen = set()
+        for word in re.findall(r"[a-zA-Z\u00C0-\u024F']+", (title or "").lower()):
+            word = word.strip("'")
+            if len(word) < 4 or word in DASHBOARD_STOPWORDS or word in seen:
+                continue
+            seen.add(word)  # count each word once per frikt
+            counts[word] = counts.get(word, 0) + 1
+    ranked = sorted(((w, c) for w, c in counts.items() if c >= 2), key=lambda x: (-x[1], x[0]))
+    return [{"word": w, "count": c} for w, c in ranked[:limit]]
+
+
 @api_router.get("/communities/{community_id}/dashboard")
 async def community_dashboard(community_id: str, days: int = 90, limit: int = 50, skip: int = 0,
                               user: dict = Depends(require_auth)):
-    """Owner dashboard: total frikts, frikts per day and the list of frikts (newest first)."""
+    """Owner dashboard: what keeps repeating (top frikts, repeated words), this week vs last
+    week, participants, frikts per day and the latest frikts."""
     community = await get_owned_community_or_403(community_id, user)
     days = max(1, min(days, 365))
     limit = max(1, min(limit, 100))
+    now = datetime.utcnow()
     base = {"community_id": community_id, "is_local": True, "status": "active"}
 
-    total_frikts = await db.problems.count_documents(base)
-    relates_total = 0
-    async for p in db.problems.find(base, {"_id": 0, "relates_count": 1}):
-        relates_total += p.get("relates_count", 0) or 0
+    all_frikts = await db.problems.find(
+        base, {"_id": 0, "id": 1, "title": 1, "created_at": 1, "relates_count": 1, "comments_count": 1,
+               "user_id": 1, "user_name": 1, "source": 1}
+    ).to_list(100000)
+    total_frikts = len(all_frikts)
+    total_relates = sum((p.get("relates_count") or 0) for p in all_frikts)
+    since = now - timedelta(days=days)
+    in_period = [p for p in all_frikts if p.get("created_at") and p["created_at"] >= since]
 
-    since = datetime.utcnow() - timedelta(days=days)
-    per_day = {}
-    async for p in db.problems.find({**base, "created_at": {"$gte": since}}, {"_id": 0, "created_at": 1}):
+    per_day: dict = {}
+    for p in in_period:
         day = p["created_at"].strftime("%Y-%m-%d")
         per_day[day] = per_day.get(day, 0) + 1
-    frikts_by_date = [{"date": d, "count": per_day[d]} for d in sorted(per_day, reverse=True)]
 
-    frikts = await db.problems.find(base, {"_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
+    ids = [p["id"] for p in all_frikts]
+    relates = await db.relates.find(
+        {"problem_id": {"$in": ids}}, {"_id": 0, "user_id": 1, "created_at": 1}
+    ).to_list(500000) if ids else []
+
+    week_ago, two_weeks_ago = now - timedelta(days=7), now - timedelta(days=14)
+    def count_between(items, start, end):
+        return sum(1 for x in items if x.get("created_at") and start <= x["created_at"] < end)
+
+    participants = {p.get("user_id") for p in in_period}
+    participants |= {r.get("user_id") for r in relates if r.get("created_at") and r["created_at"] >= since}
+    participants.discard(None)
+
+    def item(p):
+        return {
+            "id": p["id"], "title": p["title"], "created_at": p.get("created_at"),
+            "relates_count": p.get("relates_count", 0), "comments_count": p.get("comments_count", 0),
+            "author_name": p.get("user_name"), "source": p.get("source", "app"),
+        }
+
+    top = sorted(in_period, key=lambda p: (-(p.get("relates_count") or 0), -(p.get("comments_count") or 0)))
+    recent = sorted(all_frikts, key=lambda p: p.get("created_at") or datetime.min, reverse=True)
+
     return {
         "community": owner_community(await community_stats(community)),
+        "share_url": f"https://frikt.com/{community.get('slug')}",
         "total_frikts": total_frikts,
-        "total_relates": relates_total,
-        "frikts_by_date": frikts_by_date,
-        "frikts": [
-            {
-                "id": p["id"],
-                "title": p["title"],
-                "created_at": p["created_at"],
-                "relates_count": p.get("relates_count", 0),
-                "comments_count": p.get("comments_count", 0),
-                "author_name": p.get("user_name"),
-                "source": p.get("source", "app"),
-            }
-            for p in frikts
-        ],
+        "total_relates": total_relates,
+        "period_days": days,
+        "period_frikts": len(in_period),
+        "participants": len(participants),
+        "this_week": {"frikts": count_between(all_frikts, week_ago, now + timedelta(seconds=1)),
+                      "relates": count_between(relates, week_ago, now + timedelta(seconds=1))},
+        "last_week": {"frikts": count_between(all_frikts, two_weeks_ago, week_ago),
+                      "relates": count_between(relates, two_weeks_ago, week_ago)},
+        "top_frikts": [item(p) for p in top[:5] if (p.get("relates_count") or 0) > 0 or (p.get("comments_count") or 0) > 0],
+        "top_words": top_words([p["title"] for p in in_period]),
+        "frikts_by_date": [{"date": d, "count": per_day[d]} for d in sorted(per_day, reverse=True)],
+        "frikts": [item(p) for p in recent[skip:skip + limit]],
     }
+
 
 @api_router.get("/communities/me")
 async def get_my_community(user: dict = Depends(require_auth)):
@@ -6395,6 +6564,7 @@ async def web_get_community(slug: str, request: Request):
         "unlocked": True,
         "description": community.get("description"),
         "visibility": community.get("visibility") or "private",
+        "read_mode": community.get("read_mode") or "everyone",
         "frikt_count": community["frikt_count"],
     }
 
@@ -6424,6 +6594,11 @@ async def web_list_frikts(slug: str, request: Request, sort: str = "new", limit:
     skip = max(0, skip)
 
     query = {"community_id": community["id"], "is_local": True, "is_hidden": False, "status": "active"}
+    if is_owner_only(community):
+        # Suggestion box: visitors only see what they posted themselves
+        if not guest:
+            return []
+        query["user_id"] = guest["id"]
     shadowbanned = [uid for uid in await get_shadowbanned_user_ids() if not guest or uid != guest["id"]]
     if shadowbanned:
         query["user_id"] = {"$nin": shadowbanned}
@@ -6456,6 +6631,7 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
     check_profanity(title)
 
     guest, new_token = await get_or_create_guest(credentials)
+    await reject_duplicate_post(guest["id"], title)
 
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     posted_today = await db.problems.count_documents({"user_id": guest["id"], "created_at": {"$gte": today_start}})
@@ -6501,7 +6677,8 @@ async def get_web_frikt_for_relate(problem_id: str, request: Request) -> dict:
         # The web only shows community frikts
         raise HTTPException(status_code=404, detail="Frikt not found")
     community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
-    if not community:
+    if not community or is_owner_only(community):
+        # Suggestion boxes: frikts are for the owner only, nobody relates from the web
         raise HTTPException(status_code=404, detail="Frikt not found")
     require_web_access(request, community)
     return problem

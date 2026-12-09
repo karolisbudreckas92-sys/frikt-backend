@@ -721,8 +721,9 @@ class ApiService {
   async createCommunityV2(payload: {
     name: string;
     description?: string;
-    slug: string;
+    slug?: string; // generated from the name when omitted
     visibility: 'public' | 'unlisted' | 'private';
+    read_mode?: 'everyone' | 'owner';
     access_code?: string;
     owner_email?: string;
   }) {
@@ -735,10 +736,16 @@ class ApiService {
     description?: string;
     slug?: string;
     visibility?: 'public' | 'unlisted' | 'private';
+    read_mode?: 'everyone' | 'owner';
     access_code?: string;
     owner_email?: string;
   }) {
     const response = await this.client.patch(`/communities/${communityId}`, payload);
+    return response.data;
+  }
+
+  async deleteCommunity(communityId: string) {
+    const response = await this.client.delete(`/communities/${communityId}`);
     return response.data;
   }
 

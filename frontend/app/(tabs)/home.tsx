@@ -12,7 +12,7 @@ import {
   Image,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
@@ -129,10 +129,13 @@ export default function Home() {
     }
   }, [feed]);
 
-  // Load communities on mount
-  useEffect(() => {
-    loadCommData();
-  }, [loadCommData]);
+  // Load communities every time Home comes back into view, so a community just created,
+  // joined or removed shows up without restarting the app
+  useFocusEffect(
+    useCallback(() => {
+      loadCommData();
+    }, [loadCommData])
+  );
 
   // Load problems for Global feed when tab is active
   useEffect(() => {
@@ -335,7 +338,18 @@ export default function Home() {
 
       {/* My communities */}
       <View style={styles.block} data-testid="my-communities-section">
-        <Text style={styles.sectionTitle}>My communities</Text>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>My communities</Text>
+          <TouchableOpacity
+            style={styles.createBtn}
+            onPress={() => router.push('/community-create')}
+            activeOpacity={0.8}
+            data-testid="comm-create-btn"
+          >
+            <Ionicons name="add" size={16} color="#fff" />
+            <Text style={styles.createBtnText}>Create</Text>
+          </TouchableOpacity>
+        </View>
         {!commLoaded ? (
           <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
         ) : myCommunities.length === 0 ? (
@@ -419,7 +433,14 @@ export default function Home() {
                 </View>
               )}
               <View style={styles.commInfo}>
-                <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
+                <View style={styles.commNameRow}>
+                  <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
+                  {(c.has_access || myCommunities.some((m: any) => m.id === c.id)) && (
+                    <View style={styles.ownerBadge}>
+                      <Text style={styles.ownerBadgeText}>Joined</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.commMeta} numberOfLines={1}>
                   frikt.com/{c.slug} · {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
                 </Text>
@@ -595,6 +616,12 @@ const styles = StyleSheet.create({
 
   block: { marginTop: 18, paddingHorizontal: 16 },
   sectionTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, marginBottom: 6 },
+  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  createBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL,
+    paddingHorizontal: 12, paddingVertical: 6, borderRadius: 16, marginBottom: 6,
+  },
+  createBtnText: { color: '#fff', fontSize: 13, fontFamily: fonts.semibold },
   emptyRowText: { fontSize: 13, color: colors.textMuted, paddingVertical: 10 },
 
   searchRow: {

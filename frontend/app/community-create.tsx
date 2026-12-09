@@ -21,6 +21,7 @@ import Toast from 'react-native-root-toast';
 const CORAL = '#E85D3A';
 
 type Visibility = 'public' | 'unlisted' | 'private';
+type ReadMode = 'everyone' | 'owner';
 
 const showToast = (msg: string, isError = false) => {
   Toast.show(msg, {
@@ -53,6 +54,8 @@ export default function CommunityCreate() {
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean | null; reason?: string }>({ checking: false, available: null });
   const [visibility, setVisibility] = useState<Visibility>('public');
+  const [readMode, setReadMode] = useState<ReadMode>('everyone');
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [accessCode, setAccessCode] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -65,7 +68,8 @@ export default function CommunityCreate() {
   // Debounced slug availability check
   useEffect(() => {
     const s = normalizeSlug(slug);
-    if (!s || s.length < 3) {
+    // Only check a link the user typed; the generated one is made unique by the server
+    if (!slugTouched || !s || s.length < 3) {
       setSlugStatus({ checking: false, available: null });
       return;
     }
@@ -79,13 +83,13 @@ export default function CommunityCreate() {
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [slug]);
+  }, [slug, slugTouched]);
 
+  // The link is optional: if the user didn't edit it, the server generates a unique one
   const canSubmit =
     name.trim().length >= 3 &&
     name.trim().length <= 60 &&
-    slug.length >= 3 &&
-    slugStatus.available === true &&
+    (!slugTouched || (slug.length >= 3 && slugStatus.available === true)) &&
     !isSubmitting;
 
   const handleSubmit = async () => {
@@ -95,22 +99,44 @@ export default function CommunityCreate() {
       const payload: any = {
         name: name.trim(),
         description: description.trim() || undefined,
-        slug: normalizeSlug(slug),
         visibility,
+        read_mode: readMode,
       };
+      if (slugTouched) payload.slug = normalizeSlug(slug);
       if (visibility === 'private' && accessCode.trim()) {
         payload.access_code = accessCode.trim();
       }
       if (ownerEmail.trim()) payload.owner_email = ownerEmail.trim();
 
       const result = await api.createCommunityV2(payload);
-      showToast('Community created ✓');
-      router.replace(`/community-edit/${result.id}`);
+      // Straight to the "ready to share" screen (link + QR)
+      router.replace(`/community-ready/${result.id}`);
     } catch (err: any) {
       Alert.alert('Error', errorText(err, 'Failed to create community'));
     } finally {
       setIsSubmitting(false);
     }
+  };
+
+  const renderReadModeOption = (m: ReadMode, title: string, desc: string) => {
+    const active = readMode === m;
+    return (
+      <TouchableOpacity
+        key={m}
+        style={[styles.visOption, active && styles.visOptionActive]}
+        onPress={() => setReadMode(m)}
+        activeOpacity={0.7}
+        data-testid={`read-mode-${m}`}
+      >
+        <View style={[styles.radioOuter, active && styles.radioOuterActive]}>
+          {active ? <View style={styles.radioInner} /> : null}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
+          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+        </View>
+      </TouchableOpacity>
+    );
   };
 
   const renderVisibilityOption = (v: Visibility, title: string, desc: string) => {
@@ -146,94 +172,123 @@ export default function CommunityCreate() {
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.label}>Name</Text>
+          <Text style={styles.bigLabel}>What's your community called?</Text>
           <TextInput
-            style={styles.input}
+            style={[styles.input, styles.bigInput]}
             value={name}
             onChangeText={setName}
-            placeholder="e.g. Migrants Australia"
+            placeholder="e.g. Bondi Gym Members"
             placeholderTextColor={colors.textMuted}
             maxLength={60}
+            autoFocus
+            returnKeyType="done"
+            onSubmitEditing={handleSubmit}
             data-testid="name-input"
           />
-          <Text style={styles.hint}>{name.length}/60 · 3–60 characters</Text>
-
-          <Text style={styles.label}>Description</Text>
-          <TextInput
-            style={[styles.input, styles.textarea]}
-            value={description}
-            onChangeText={setDescription}
-            placeholder="What is this community about? (optional)"
-            placeholderTextColor={colors.textMuted}
-            maxLength={280}
-            multiline
-            data-testid="description-input"
-          />
-          <Text style={styles.hint}>{description.length}/280</Text>
-
-          <Text style={styles.label}>Link</Text>
-          <View style={styles.slugRow}>
-            <Text style={styles.slugPrefix}>frikt.com/</Text>
-            <TextInput
-              style={styles.slugInput}
-              value={slug}
-              onChangeText={(t) => { setSlug(normalizeSlug(t)); setSlugTouched(true); }}
-              placeholder="your-handle"
-              placeholderTextColor={colors.textMuted}
-              autoCapitalize="none"
-              autoCorrect={false}
-              maxLength={40}
-              data-testid="slug-input"
-            />
-            {slugStatus.checking ? (
-              <ActivityIndicator size="small" color={CORAL} />
-            ) : slugStatus.available === true ? (
-              <Ionicons name="checkmark-circle" size={20} color="#2E9F5F" />
-            ) : slugStatus.available === false ? (
-              <Ionicons name="close-circle" size={20} color={colors.error} />
-            ) : null}
-          </View>
-          {slugStatus.available === false && slugStatus.reason ? (
-            <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
-          ) : (
-            <Text style={styles.hint}>3–40 characters · letters, numbers, hyphens</Text>
+          {name.trim().length > 0 && (
+            <Text style={styles.linkPreview} numberOfLines={1}>
+              frikt.com/<Text style={styles.linkPreviewSlug}>{(slugTouched ? slug : normalizeSlug(name)) || 'your-community'}</Text>
+            </Text>
           )}
 
-          <Text style={styles.label}>Type</Text>
-          {renderVisibilityOption('public', 'Public', 'Appears in Explore and search. Anyone can open it and post.')}
-          {renderVisibilityOption('unlisted', 'Unlisted', 'Does not appear anywhere. Anyone with the link can open it.')}
-          {renderVisibilityOption('private', 'Private', 'Hidden. Needs an access code to open it.')}
+          {/* Defaults in one line; tap to change them */}
+          <TouchableOpacity style={styles.summaryRow} onPress={() => setShowAdvanced(!showAdvanced)} activeOpacity={0.7} data-testid="advanced-toggle">
+            <Ionicons name={visibility === 'private' ? 'lock-closed-outline' : visibility === 'unlisted' ? 'link-outline' : 'globe-outline'} size={16} color={colors.textMuted} />
+            <Text style={styles.summaryText} numberOfLines={1}>
+              {visibility === 'public' ? 'Public' : visibility === 'unlisted' ? 'Unlisted' : 'Private'}
+              {' · '}
+              {readMode === 'owner' ? 'Only you read the frikts' : 'Everyone reads the frikts'}
+            </Text>
+            <Text style={styles.summaryAction}>{showAdvanced ? 'Hide options' : 'Advanced options'}</Text>
+            <Ionicons name={showAdvanced ? 'chevron-up' : 'chevron-down'} size={16} color={CORAL} />
+          </TouchableOpacity>
 
-          {visibility === 'private' && (
-            <>
-              <Text style={styles.label}>Access code</Text>
+          {showAdvanced && (
+            <View style={styles.advanced}>
+              <Text style={styles.label}>Who can read the frikts?</Text>
+              {renderReadModeOption('everyone', 'Everyone', 'People see each other\'s frikts and can Relate.')}
+              {renderReadModeOption('owner', 'Only me (suggestion box)', 'People post, but only you read them.')}
+
+              <Text style={styles.label}>Who can open it?</Text>
+              {renderVisibilityOption('public', 'Public', 'Appears in Explore and search. Anyone can open it.')}
+              {renderVisibilityOption('unlisted', 'Unlisted', 'Not listed anywhere. Anyone with the link can open it.')}
+              {renderVisibilityOption('private', 'Private', 'Not listed. Needs an access code.')}
+
+              {visibility === 'private' && (
+                <>
+                  <Text style={styles.label}>Access code</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={accessCode}
+                    onChangeText={(t) => setAccessCode(t.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
+                    placeholder="Leave empty to generate one automatically"
+                    placeholderTextColor={colors.textMuted}
+                    autoCapitalize="characters"
+                    autoCorrect={false}
+                    maxLength={32}
+                    data-testid="access-code-input"
+                  />
+                  <Text style={styles.hint}>4–32 characters · A–Z, 0–9, _</Text>
+                </>
+              )}
+
+              <Text style={styles.label}>Description (optional)</Text>
+              <TextInput
+                style={[styles.input, styles.textarea]}
+                value={description}
+                onChangeText={setDescription}
+                placeholder="What is this community about?"
+                placeholderTextColor={colors.textMuted}
+                maxLength={280}
+                multiline
+                data-testid="description-input"
+              />
+              <Text style={styles.hint}>{description.length}/280</Text>
+
+              <Text style={styles.label}>Link</Text>
+              <View style={styles.slugRow}>
+                <Text style={styles.slugPrefix}>frikt.com/</Text>
+                <TextInput
+                  style={styles.slugInput}
+                  value={slugTouched ? slug : normalizeSlug(name)}
+                  onChangeText={(t) => { setSlug(normalizeSlug(t)); setSlugTouched(true); }}
+                  placeholder="your-community"
+                  placeholderTextColor={colors.textMuted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  maxLength={40}
+                  data-testid="slug-input"
+                />
+                {slugTouched && (slugStatus.checking ? (
+                  <ActivityIndicator size="small" color={CORAL} />
+                ) : slugStatus.available === true ? (
+                  <Ionicons name="checkmark-circle" size={20} color="#2E9F5F" />
+                ) : slugStatus.available === false ? (
+                  <Ionicons name="close-circle" size={20} color={colors.error} />
+                ) : null)}
+              </View>
+              {slugTouched && slugStatus.available === false && slugStatus.reason ? (
+                <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
+              ) : (
+                <Text style={styles.hint}>
+                  {slugTouched ? '3–40 characters · letters, numbers, hyphens' : 'Made from the name. If it\'s taken we add a number.'}
+                </Text>
+              )}
+
+              <Text style={styles.label}>Contact email (optional)</Text>
               <TextInput
                 style={styles.input}
-                value={accessCode}
-                onChangeText={(t) => setAccessCode(t.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
-                placeholder="Leave empty to generate one automatically"
+                value={ownerEmail}
+                onChangeText={setOwnerEmail}
+                placeholder="Defaults to your account email"
                 placeholderTextColor={colors.textMuted}
-                autoCapitalize="characters"
+                autoCapitalize="none"
                 autoCorrect={false}
-                maxLength={32}
-                data-testid="access-code-input"
+                keyboardType="email-address"
+                data-testid="owner-email-input"
               />
-              <Text style={styles.hint}>4–32 characters · A–Z, 0–9, _</Text>
-            </>
+            </View>
           )}
-
-          <Text style={styles.label}>Contact email (optional)</Text>
-          <TextInput
-            style={styles.input}
-            value={ownerEmail}
-            onChangeText={setOwnerEmail}
-            placeholder="Defaults to your account email"
-            placeholderTextColor={colors.textMuted}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            data-testid="owner-email-input"
-          />
 
           <TouchableOpacity
             style={[styles.submitBtn, !canSubmit && styles.submitBtnDisabled]}
@@ -244,7 +299,7 @@ export default function CommunityCreate() {
             {isSubmitting ? (
               <ActivityIndicator color="#fff" />
             ) : (
-              <Text style={styles.submitBtnText}>Create</Text>
+              <Text style={styles.submitBtnText}>Create community</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -261,7 +316,18 @@ const styles = StyleSheet.create({
   },
   backButton: { padding: 4 },
   headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontFamily: fonts.semibold },
-  scroll: { padding: 16, paddingBottom: 120 },
+  scroll: { padding: 20, paddingBottom: 120 },
+  bigLabel: { fontSize: 22, color: colors.text, fontFamily: fonts.bold, marginTop: 8, marginBottom: 12 },
+  bigInput: { fontSize: 18, paddingVertical: 14 },
+  linkPreview: { fontSize: 13, color: colors.textMuted, marginTop: 8 },
+  linkPreviewSlug: { color: colors.text, fontFamily: fonts.semibold },
+  summaryRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 18, paddingVertical: 10,
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border,
+  },
+  summaryText: { flex: 1, fontSize: 13, color: colors.textSecondary },
+  summaryAction: { fontSize: 13, color: CORAL, fontFamily: fonts.semibold },
+  advanced: { marginTop: 4 },
   label: { fontSize: 13, color: colors.text, fontFamily: fonts.semibold, marginTop: 14, marginBottom: 6 },
   hint: { fontSize: 11, color: colors.textMuted, marginTop: 4 },
   input: {

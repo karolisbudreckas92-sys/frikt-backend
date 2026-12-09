@@ -247,6 +247,17 @@ export default function CommunityDetail() {
         </View>
       </View>
 
+      {community?.read_mode === 'owner' && (
+        <View style={styles.boxNotice} data-testid="suggestion-box-notice">
+          <Ionicons name="mail-outline" size={18} color={CORAL} />
+          <Text style={styles.boxNoticeText}>
+            {community.is_owner
+              ? 'Suggestion box: only you can read these frikts.'
+              : 'Suggestion box: only the owner reads what you post. You only see your own frikts here.'}
+          </Text>
+        </View>
+      )}
+
       <View style={styles.sortPills}>
         {(['trending', 'new', 'top'] as SortType[]).map((tab) => (
           <TouchableOpacity
@@ -308,6 +319,7 @@ export default function CommunityDetail() {
                 problem={item}
                 onPress={() => router.push(`/problem/${item.id}`)}
                 onRelate={() => handleRelate(item.id, item.user_has_related)}
+                hideCommunityTag
               />
             ))
           ) : (
@@ -354,6 +366,11 @@ const styles = StyleSheet.create({
   },
   secondaryBtnText: { color: CORAL, fontSize: 14, fontFamily: fonts.semibold },
 
+  boxNotice: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginTop: 12,
+    padding: 12, borderRadius: 12, backgroundColor: CORAL + '14',
+  },
+  boxNoticeText: { flex: 1, fontSize: 13, color: colors.text, lineHeight: 18 },
   sortPills: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 4, gap: 8 },
   pill: { paddingVertical: 8, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.surface },
   pillActive: { backgroundColor: CORAL },
