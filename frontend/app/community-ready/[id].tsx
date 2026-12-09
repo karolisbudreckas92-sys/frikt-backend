@@ -108,6 +108,9 @@ export default function CommunityReady() {
           </View>
         </View>
 
+        <TouchableOpacity onPress={() => router.push(`/community-invite/${community.id}`)} style={styles.linkBtn} data-testid="ready-invite-card">
+          <Text style={styles.linkBtnText}>Make an invite card for Instagram</Text>
+        </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace(`/community/${community.id}`)} style={styles.linkBtn} data-testid="ready-open">
           <Text style={styles.linkBtnText}>Open community</Text>
         </TouchableOpacity>

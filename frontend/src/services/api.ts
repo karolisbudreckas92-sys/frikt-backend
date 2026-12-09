@@ -724,6 +724,7 @@ class ApiService {
     slug?: string; // generated from the name when omitted
     visibility: 'public' | 'unlisted' | 'private';
     read_mode?: 'everyone' | 'owner';
+    prompt?: string; // custom question for the invite card and web page
     access_code?: string;
     owner_email?: string;
   }) {
@@ -737,6 +738,7 @@ class ApiService {
     slug?: string;
     visibility?: 'public' | 'unlisted' | 'private';
     read_mode?: 'everyone' | 'owner';
+    prompt?: string; // custom question for the invite card and web page
     access_code?: string;
     owner_email?: string;
   }) {

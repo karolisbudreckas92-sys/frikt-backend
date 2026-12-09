@@ -51,6 +51,7 @@ interface User {
   email: string;
   name: string;
   displayName?: string;
+  generated_name?: string; // nickname generated at sign-up
   avatarUrl?: string;
   bio?: string;
   city?: string;

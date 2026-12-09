@@ -70,6 +70,10 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
   const { user } = useAuth();
   // The name other people see on this frikt (the profile nickname)
   const publicName = user?.displayName || user?.name || 'your profile name';
+  // "Anonymous" only while the public name is still the generated nickname
+  const nameIsGenerated = !!user?.generated_name && user?.displayName === user?.generated_name;
+  const [mission, setMission] = useState<{ theme?: string; prompt?: string } | null>(null);
+  const [showPostingTo, setShowPostingTo] = useState(false);
   const [step, setStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   
@@ -94,6 +98,15 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
   const [myCommunities, setMyCommunities] = useState<any[]>([]);
   const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(initialCommunityId || null);
   const [showCommPicker, setShowCommPicker] = useState(false);
+
+  useEffect(() => {
+    api.getMission().then(setMission).catch(() => {});
+  }, []);
+
+  // Starters only fill an empty box; they never replace what the user wrote
+  const useStarter = (text: string) => {
+    if (!problemText.trim()) setProblemText(text);
+  };
 
   useEffect(() => {
     api.getCommunitiesMine()
@@ -146,7 +159,8 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
     try {
       const payload: any = {
         title: problemText.trim(),
-        category_id: isLocal ? 'local' : categoryId,
+        // Community frikts keep their category too (it feeds the owner's insights)
+        category_id: categoryId,
         frequency: frequency || null,
         pain_level: severity || null,
         is_local: isLocal,
@@ -208,12 +222,53 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.stepContentContainer}
     >
-      <Text style={styles.stepTitle}>What's bothering you today?</Text>
-      <Text style={styles.stepHint}>Write it messy. Just get it out. You can add details later.</Text>
-      
+      {/* Where it goes: everywhere, or one of my communities */}
+      <TouchableOpacity
+        style={styles.postingTo}
+        onPress={() => setShowPostingTo((v) => !v)}
+        activeOpacity={0.7}
+        data-testid="posting-to"
+      >
+        <Text style={styles.postingToLabel}>Posting to</Text>
+        <Text style={styles.postingToValue} numberOfLines={1}>
+          {isLocal && selectedCommunity ? selectedCommunity.name : 'Everywhere'}
+        </Text>
+        <Ionicons name={showPostingTo ? 'chevron-up' : 'chevron-down'} size={16} color={colors.text} />
+      </TouchableOpacity>
+      {showPostingTo && (
+        <View style={styles.commPickerList} data-testid="posting-to-list">
+          {[{ id: null, name: 'Everywhere' }, ...myCommunities].map((c: any) => {
+            const active = c.id ? isLocal && c.id === selectedCommunityId : !isLocal;
+            return (
+              <TouchableOpacity
+                key={c.id || 'everywhere'}
+                style={[styles.commPickerItem, active && styles.commPickerItemActive]}
+                onPress={() => {
+                  if (c.id) {
+                    setIsLocal(true);
+                    setSelectedCommunityId(c.id);
+                  } else {
+                    setIsLocal(false);
+                  }
+                  setShowPostingTo(false);
+                }}
+                data-testid={`posting-to-${c.id || 'everywhere'}`}
+              >
+                <Ionicons name={c.id ? 'people-outline' : 'globe-outline'} size={16} color={active ? '#fff' : colors.textSecondary} />
+                <Text style={[styles.commPickerItemText, active && styles.commPickerItemTextActive]} numberOfLines={1}>
+                  {c.name}
+                </Text>
+                {active && <Ionicons name="checkmark" size={16} color="#fff" />}
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+
+      <Text style={styles.stepTitle}>What's bothering you?</Text>
       <TextInput
         style={styles.problemInput}
-        placeholder="What happened? Why is it annoying?"
+        placeholder="One sentence is enough. Write it messy."
         placeholderTextColor={colors.textMuted}
         value={problemText}
         onChangeText={setProblemText}
@@ -221,83 +276,39 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
         maxLength={500}
         autoFocus
       />
-      
       <Text style={styles.charCount}>
-        {problemText.length < 10 
-          ? `${10 - problemText.length} more characters needed` 
-          : `${problemText.length}/500`
-        }
-      </Text>
-      <Text style={styles.anonymousHint} data-testid="anonymous-hint-text">
-        You'll appear as {publicName}. You can change your name in your profile.
+        {problemText.length > 0 && problemText.length < 10
+          ? `${10 - problemText.length} more characters needed`
+          : `${problemText.length}/500`}
       </Text>
 
-      {/* Local toggle: shown only if user has at least 1 community */}
-      {myCommunities.length > 0 && (
-        <View data-testid="local-toggle-post-wrapper">
-          <View
-            style={[styles.localToggle, isLocal && styles.localToggleActive]}
-            data-testid="local-toggle-post"
-          >
-            <Ionicons name="people" size={18} color={isLocal ? '#fff' : '#E85D3A'} />
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.localToggleText, isLocal && styles.localToggleTextActive]}>
-                Post to a community
-              </Text>
-              <Text style={[styles.localToggleHint, isLocal && { color: 'rgba(255,255,255,0.7)' }]}>
-                Your frikt will appear in that community's feed.
-              </Text>
-            </View>
-            <Switch
-              value={isLocal}
-              onValueChange={(v) => {
-                setIsLocal(v);
-                if (v && !selectedCommunityId && myCommunities.length > 0) {
-                  setSelectedCommunityId(myCommunities[0].id);
-                }
-              }}
-              trackColor={{ false: '#E8E1D6', true: 'rgba(255,255,255,0.4)' }}
-              thumbColor={isLocal ? '#FFFFFF' : '#E85D3A'}
-            />
+      {!problemText.trim() && (
+        <View data-testid="starters">
+          <Text style={styles.startersLabel}>Need a start?</Text>
+          <View style={styles.startersWrap}>
+            {mission?.theme ? (
+              <TouchableOpacity
+                style={[styles.starter, styles.starterTheme]}
+                onPress={() => useStarter(mission.prompt ? `${mission.prompt} ` : '')}
+              >
+                <Ionicons name="sunny-outline" size={15} color="#2E7D4F" />
+                <Text style={[styles.starterText, { color: '#2E7D4F' }]}>Today's theme: {mission.theme.toLowerCase()}</Text>
+              </TouchableOpacity>
+            ) : null}
+            {['I hate when ', 'Why is it so hard to ', 'Every time I '].map((t) => (
+              <TouchableOpacity key={t} style={styles.starter} onPress={() => useStarter(t)}>
+                <Text style={styles.starterText}>{t.trim()}…</Text>
+              </TouchableOpacity>
+            ))}
           </View>
-
-          {isLocal && (
-            <TouchableOpacity
-              style={styles.commPickerRow}
-              onPress={() => setShowCommPicker((s) => !s)}
-              activeOpacity={0.7}
-              data-testid="community-picker-toggle"
-            >
-              <Ionicons name="location-outline" size={16} color="#E85D3A" />
-              <Text style={styles.commPickerText} numberOfLines={1}>
-                {selectedCommunity ? selectedCommunity.name : 'Pick a community'}
-              </Text>
-              <Ionicons name={showCommPicker ? 'chevron-up' : 'chevron-down'} size={16} color="#E85D3A" />
-            </TouchableOpacity>
-          )}
-
-          {isLocal && showCommPicker && (
-            <View style={styles.commPickerList} data-testid="community-picker-list">
-              {myCommunities.map((c: any) => (
-                <TouchableOpacity
-                  key={c.id}
-                  style={[styles.commPickerItem, c.id === selectedCommunityId && styles.commPickerItemActive]}
-                  onPress={() => {
-                    setSelectedCommunityId(c.id);
-                    setShowCommPicker(false);
-                  }}
-                  data-testid={`community-pick-${c.id}`}
-                >
-                  <Text style={[styles.commPickerItemText, c.id === selectedCommunityId && styles.commPickerItemTextActive]} numberOfLines={1}>
-                    {c.name}
-                  </Text>
-                  {c.id === selectedCommunityId && <Ionicons name="checkmark" size={16} color="#fff" />}
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
         </View>
       )}
+
+      <Text style={styles.anonymousHint} data-testid="anonymous-hint-text">
+        {nameIsGenerated
+          ? `Anonymous as ${publicName}. You can change your name in your profile.`
+          : `You'll appear as ${publicName}. You can change your name in your profile.`}
+      </Text>
 
       {isSearching && (
         <View style={styles.searchingContainer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
@@ -818,18 +829,33 @@ const styles = StyleSheet.create({
     paddingVertical: 10, paddingHorizontal: 12, marginTop: 8, marginHorizontal: 16,
   },
   commPickerText: { flex: 1, fontSize: 14, color: '#E85D3A', fontFamily: fonts.semibold },
+  postingTo: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginBottom: 14,
+    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+    maxWidth: '100%',
+  },
+  postingToLabel: { fontSize: 14, color: colors.textSecondary },
+  postingToValue: { fontSize: 14, color: colors.text, fontFamily: fonts.bold, flexShrink: 1 },
+  startersLabel: { fontSize: 14, color: colors.textSecondary, fontFamily: fonts.semibold, marginTop: 18, marginBottom: 8 },
+  startersWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  starter: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9,
+    borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+  },
+  starterTheme: { backgroundColor: '#E2F1E7', borderColor: '#E2F1E7' },
+  starterText: { fontSize: 14, color: colors.text, fontFamily: fonts.semibold },
   commPickerList: {
-    marginTop: 6, marginHorizontal: 16, borderRadius: 10,
+    marginTop: -6, marginBottom: 14, borderRadius: 14,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
     overflow: 'hidden',
   },
   commPickerItem: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingVertical: 10, paddingHorizontal: 12,
+    flexDirection: 'row', alignItems: 'center', gap: 8,
+    paddingVertical: 12, paddingHorizontal: 14,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   commPickerItemActive: { backgroundColor: '#E85D3A' },
-  commPickerItemText: { fontSize: 14, color: colors.text, flexShrink: 1, paddingRight: 8 },
+  commPickerItemText: { flex: 1, fontSize: 15, color: colors.text, paddingRight: 8 },
   commPickerItemTextActive: { color: '#fff', fontFamily: fonts.semibold },
   localCheckbox: {
     width: 24,
