@@ -228,7 +228,7 @@ export default function CommunityCreate() {
                     maxLength={32}
                     data-testid="access-code-input"
                   />
-                  <Text style={styles.hint}>4–32 characters · A–Z, 0–9, _</Text>
+                  <Text style={styles.hint}>6–32 characters · A–Z, 0–9, _</Text>
                 </>
               )}
 

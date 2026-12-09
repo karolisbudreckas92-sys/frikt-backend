@@ -99,6 +99,27 @@ class ApiService {
     return response.data;
   }
 
+  // ---- Community owner moderation ----
+  async ownerRemoveFrikt(communityId: string, problemId: string, blockAuthor = false) {
+    const response = await this.client.post(`/communities/${communityId}/frikts/${problemId}/remove`, { block_author: blockAuthor });
+    return response.data;
+  }
+
+  async getCommunityMembers(communityId: string) {
+    const response = await this.client.get(`/communities/${communityId}/members`);
+    return response.data as { members: any[]; removed: any[] };
+  }
+
+  async removeCommunityMember(communityId: string, userId: string) {
+    const response = await this.client.delete(`/communities/${communityId}/members/${userId}`);
+    return response.data;
+  }
+
+  async restoreCommunityMember(communityId: string, userId: string) {
+    const response = await this.client.post(`/communities/${communityId}/members/${userId}/restore`);
+    return response.data;
+  }
+
   async refreshToken(): Promise<string | null> {
     const response = await this.client.post('/auth/refresh');
     return response.data?.access_token || null;

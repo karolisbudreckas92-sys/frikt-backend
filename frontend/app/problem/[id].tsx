@@ -128,6 +128,8 @@ export default function ProblemDetail() {
 
   // Check if current user is the owner
   const isOwner = user && problem && user.id === problem.user_id;
+  // The owner of the community this frikt was posted in can moderate it
+  const isCommunityOwner = !!problem?.viewer_is_community_owner;
 
   const handleRelate = async () => {
     if (!problem) return;
@@ -254,6 +256,27 @@ export default function ProblemDetail() {
 
   const handleEdit = () => {
     router.push(`/edit-problem?id=${problem.id}`);
+  };
+
+  const handleCommunityRemove = () => {
+    const remove = async (blockAuthor: boolean) => {
+      try {
+        await api.ownerRemoveFrikt(problem.community_id, problem.id, blockAuthor);
+        showToast(blockAuthor ? 'Frikt and author removed' : 'Frikt removed');
+        router.back();
+      } catch (error: any) {
+        showToast(error?.response?.data?.detail || 'Could not remove it', true);
+      }
+    };
+    Alert.alert(
+      'Remove from your community',
+      'It will be hidden for everyone. You can also remove the author so they can\'t post here again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove frikt', style: 'destructive', onPress: () => remove(false) },
+        { text: 'Remove frikt and author', style: 'destructive', onPress: () => remove(true) },
+      ]
+    );
   };
 
   const handleDeleteProblem = () => {
@@ -527,7 +550,12 @@ export default function ProblemDetail() {
             <TouchableOpacity onPress={handleShare} style={styles.headerIconButton} activeOpacity={0.7}>
               <Ionicons name="share-outline" size={22} color={colors.text} />
             </TouchableOpacity>
-            {!isOwner && !isAdmin && (
+            {isCommunityOwner && !isOwner && !isAdmin && (
+              <TouchableOpacity onPress={handleCommunityRemove} style={styles.headerIconButton} activeOpacity={0.7} data-testid="community-remove-btn">
+                <Ionicons name="shield-outline" size={20} color={colors.error} />
+              </TouchableOpacity>
+            )}
+            {!isOwner && !isAdmin && !isCommunityOwner && (
               <TouchableOpacity onPress={handleReportFrikt} style={styles.headerIconButton} activeOpacity={0.7}>
                 <Ionicons name="flag-outline" size={20} color={colors.textMuted} />
               </TouchableOpacity>
@@ -731,7 +759,7 @@ export default function ProblemDetail() {
                     </View>
                     
                     {/* Menu for comment author */}
-                    {user && comment.user_id === user.id && comment.content !== '[deleted]' && (
+                    {user && (comment.user_id === user.id || isCommunityOwner) && comment.content !== '[deleted]' && (
                       <View style={styles.commentMenuContainer}>
                         <TouchableOpacity
                           style={styles.commentMenuButton}
@@ -743,6 +771,7 @@ export default function ProblemDetail() {
                         
                         {commentMenuId === comment.id && (
                           <View style={styles.commentMenuDropdown}>
+                            {comment.user_id === user.id && (
                             <TouchableOpacity
                               style={styles.commentMenuItem}
                               onPress={() => handleEditComment(comment)}
@@ -751,13 +780,14 @@ export default function ProblemDetail() {
                               <Ionicons name="pencil-outline" size={16} color={colors.textSecondary} />
                               <Text style={styles.commentMenuText}>Edit</Text>
                             </TouchableOpacity>
+                            )}
                             <TouchableOpacity
                               style={[styles.commentMenuItem, styles.commentMenuItemDanger]}
                               onPress={() => handleDeleteComment(comment.id)}
                               data-testid={`delete-comment-${comment.id}`}
                             >
                               <Ionicons name="trash-outline" size={16} color={colors.error} />
-                              <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>Delete</Text>
+                              <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{comment.user_id === user.id ? 'Delete' : 'Remove'}</Text>
                             </TouchableOpacity>
                           </View>
                         )}
@@ -882,7 +912,7 @@ export default function ProblemDetail() {
                             </View>
                             
                             {/* Menu for reply author */}
-                            {user && reply.user_id === user.id && reply.content !== '[deleted]' && (
+                            {user && (reply.user_id === user.id || isCommunityOwner) && reply.content !== '[deleted]' && (
                               <View style={styles.commentMenuContainer}>
                                 <TouchableOpacity
                                   style={styles.commentMenuButton}
@@ -893,6 +923,7 @@ export default function ProblemDetail() {
                                 
                                 {commentMenuId === reply.id && (
                                   <View style={styles.commentMenuDropdown}>
+                                    {reply.user_id === user.id && (
                                     <TouchableOpacity
                                       style={styles.commentMenuItem}
                                       onPress={() => handleEditComment(reply)}
@@ -900,12 +931,13 @@ export default function ProblemDetail() {
                                       <Ionicons name="pencil-outline" size={14} color={colors.textSecondary} />
                                       <Text style={styles.commentMenuText}>Edit</Text>
                                     </TouchableOpacity>
+                                    )}
                                     <TouchableOpacity
                                       style={[styles.commentMenuItem, styles.commentMenuItemDanger]}
                                       onPress={() => handleDeleteComment(reply.id)}
                                     >
                                       <Ionicons name="trash-outline" size={14} color={colors.error} />
-                                      <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>Delete</Text>
+                                      <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{reply.user_id === user.id ? 'Delete' : 'Remove'}</Text>
                                     </TouchableOpacity>
                                   </View>
                                 )}
