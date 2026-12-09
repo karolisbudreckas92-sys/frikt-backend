@@ -319,6 +319,22 @@ export default function CommunityEdit() {
             <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
           </TouchableOpacity>
 
+          {/* Members */}
+          <TouchableOpacity
+            style={[styles.insightsRow, { marginTop: 10 }]}
+            onPress={() => router.push(`/community-members/${community.id}`)}
+            data-testid="members-btn"
+          >
+            <View style={[styles.insightsIcon, { backgroundColor: '#2D2D2D' }]}>
+              <Ionicons name="people" size={20} color="#fff" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.insightsTitle}>Members</Text>
+              <Text style={styles.insightsMeta}>See who's in · remove people</Text>
+            </View>
+            <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+          </TouchableOpacity>
+
           {/* Edit form */}
           <Text style={styles.label}>Name</Text>
           <TextInput
@@ -400,7 +416,7 @@ export default function CommunityEdit() {
                 placeholderTextColor={colors.textMuted}
                 data-testid="access-code-input"
               />
-              <Text style={styles.hint}>Share this with people you want to let in.</Text>
+              <Text style={styles.hint}>At least 6 characters. Share it with people you want to let in.</Text>
             </>
           )}
 
