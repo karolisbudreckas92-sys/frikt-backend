@@ -6724,8 +6724,12 @@ def require_web_access(request: Request, community: dict):
         raise HTTPException(status_code=403, detail="This is a private Frikt community. Enter the access code.")
 
 
+WEB_CATEGORIES = {c["id"]: {"id": c["id"], "name": c["name"], "color": c["color"]} for c in CATEGORIES if c["id"] != "local"}
+
+
 def web_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
     return {
+        "category": WEB_CATEGORIES.get(problem.get("category_id")),
         "id": problem["id"],
         "title": problem["title"],
         "created_at": problem["created_at"],
@@ -6760,6 +6764,19 @@ async def web_get_community(slug: str, request: Request):
     if not web_can_read(request, community):
         return {**base, "unlocked": False}
     await community_stats(community)
+    top_month = []
+    if not is_owner_only(community):
+        # "Most related this month": only frikts people actually related to
+        query = {"community_id": community["id"], "is_local": True, "is_hidden": False, "status": "active",
+                 "created_at": {"$gte": datetime.utcnow() - timedelta(days=30)}, "relates_count": {"$gt": 0}}
+        shadowbanned = await get_shadowbanned_user_ids()
+        if shadowbanned:
+            query["user_id"] = {"$nin": shadowbanned}
+        top_month = [
+            {"id": p["id"], "title": p["title"], "relates_count": p.get("relates_count", 0)}
+            for p in await db.problems.find(query, {"_id": 0, "id": 1, "title": 1, "relates_count": 1})
+            .sort([("relates_count", -1), ("created_at", -1)]).limit(3).to_list(3)
+        ]
     return {
         **base,
         "unlocked": True,
@@ -6768,6 +6785,8 @@ async def web_get_community(slug: str, request: Request):
         "read_mode": community.get("read_mode") or "everyone",
         "prompt": community.get("prompt"),
         "frikt_count": community["frikt_count"],
+        "member_count": community.get("member_count", 0),
+        "top_month": top_month,
     }
 
 
