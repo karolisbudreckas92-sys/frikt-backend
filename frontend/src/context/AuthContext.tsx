@@ -105,6 +105,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const response = await api.getMe();
           setUser(response);
           await AsyncStorage.setItem('auth_user', JSON.stringify(response));
+          // Renew the session so active users are never logged out after 30 days
+          api.refreshToken()
+            .then(async (fresh) => {
+              if (fresh) {
+                api.setToken(fresh);
+                setToken(fresh);
+                await setSecureToken(fresh);
+              }
+            })
+            .catch(() => {});
         } catch (error: any) {
           // Only sign out if the server rejected the session. Network errors, timeouts
           // or a restarting server must not log the user out: keep the cached session.

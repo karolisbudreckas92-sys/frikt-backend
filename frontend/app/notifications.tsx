@@ -72,6 +72,8 @@ export default function Notifications() {
         return { name: 'person-add', color: colors.accent };
       case 'broadcast':
         return { name: 'megaphone', color: colors.primary };
+      case 'community_report':
+        return { name: 'flag', color: colors.error };
       default:
         return { name: 'notifications', color: colors.textSecondary };
     }

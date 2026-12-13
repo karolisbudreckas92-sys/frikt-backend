@@ -12,6 +12,8 @@ import sentry_sdk
 import os
 import logging
 import asyncio
+import hashlib
+import time
 import re
 from better_profanity import profanity
 from pathlib import Path
@@ -1526,6 +1528,14 @@ async def login(request: Request, credentials: UserLogin):
 async def get_me(user: dict = Depends(require_auth)):
     return UserResponse(**user)
 
+
+@api_router.post("/auth/refresh")
+@limiter.limit("20/hour")
+async def refresh_token(request: Request, user: dict = Depends(require_auth)):
+    """A fresh 30-day session token, so people who keep using the app stay signed in.
+    Only works with a still-valid token (an expired one has to sign in again)."""
+    return {"access_token": create_access_token({"sub": user["id"]})}
+
 # ===================== SIGN IN WITH APPLE / GOOGLE =====================
 #
 # The app gets an ID token from Apple or Google and sends it here. We verify its signature
@@ -2440,8 +2450,10 @@ async def get_problem(problem_id: str, user: dict = Depends(get_current_user)):
     
     # For local frikts, include community info and membership status
     if problem.get("is_local") and problem.get("community_id"):
-        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "name": 1, "id": 1})
+        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "name": 1, "id": 1, "owner_user_id": 1})
         result["community_name"] = community["name"] if community else None
+        # Lets the app show "Remove from community" to the community's owner
+        result["viewer_is_community_owner"] = bool(community) and is_community_owner(user, community)
         if user:
             membership = await db.community_members.find_one({"user_id": user["id"], "community_id": problem["community_id"]})
             result["viewer_is_community_member"] = membership is not None
@@ -3111,11 +3123,20 @@ async def delete_comment(comment_id: str, user: dict = Depends(require_auth)):
     if not comment:
         raise HTTPException(status_code=404, detail="Comment not found")
     
-    # Only comment author can delete
-    if comment["user_id"] != user["id"]:
-        raise HTTPException(status_code=403, detail="You can only delete your own comments")
-    
     problem_id = comment["problem_id"]
+    # The author can delete their comment; a community owner can remove any comment in
+    # their community (and admins anywhere)
+    if comment["user_id"] != user["id"]:
+        allowed = user.get("role") == "admin"
+        if not allowed:
+            parent_problem = await db.problems.find_one({"id": problem_id}, {"_id": 0, "community_id": 1, "is_local": 1})
+            if parent_problem and parent_problem.get("is_local") and parent_problem.get("community_id"):
+                comm = await db.communities.find_one({"id": parent_problem["community_id"]}, {"_id": 0, "owner_user_id": 1})
+                allowed = bool(comm) and is_community_owner(user, comm)
+        if not allowed:
+            raise HTTPException(status_code=403, detail="You can only delete your own comments")
+        logger.info(f"Comment {comment_id} removed by {user['id']} (moderation)")
+
     parent_comment_id = comment.get("parent_comment_id")
     
     # Check if this comment has replies
@@ -3148,7 +3169,7 @@ async def delete_comment(comment_id: str, user: dict = Depends(require_auth)):
         
         # Decrement user's comment count in gamification stats (but don't revoke badges)
         await db.user_stats.update_one(
-            {"user_id": user["id"]},
+            {"user_id": comment["user_id"]},
             {"$inc": {"total_comments": -1}}
         )
         
@@ -5641,7 +5662,7 @@ async def delete_feedback(feedback_id: str, admin: dict = Depends(require_admin)
 COMMUNITY_VISIBILITIES = ("public", "unlisted", "private")
 
 # Never returned to regular users (owners get the access code via owner_community()).
-COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email")
+COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email", "blocked_user_ids")
 
 # Slugs that would collide with frikt.com pages or are otherwise confusing.
 RESERVED_SLUGS = {
@@ -5677,6 +5698,28 @@ def validate_slug(slug: str) -> Optional[str]:
     return None
 
 
+async def slug_in_use(slug: str, exclude_community_id: Optional[str] = None) -> bool:
+    """A link is in use if a community has it now, had it before a rename, or had it before
+    being deleted. Old links stay reserved so printed QR codes never lead to someone else."""
+    q = {"$or": [{"slug": slug}, {"previous_slugs": slug}]}
+    if exclude_community_id:
+        q["id"] = {"$ne": exclude_community_id}
+    if await db.communities.find_one(q, {"_id": 1}):
+        return True
+    return bool(await db.deleted_communities.find_one({"$or": [{"slug": slug}, {"previous_slugs": slug}]}, {"_id": 1}))
+
+
+async def find_community_by_slug(slug: str) -> Optional[dict]:
+    """Community for a link, including links it used before a rename."""
+    slug = (slug or "").strip().lower()
+    if not slug:
+        return None
+    community = await db.communities.find_one({"slug": slug}, {"_id": 0})
+    if not community:
+        community = await db.communities.find_one({"previous_slugs": slug}, {"_id": 0})
+    return community
+
+
 async def unique_slug_from(text: str) -> str:
     """Generate an unused, valid slug from a community name (used for migrations/admin)."""
     base = normalize_slug(text)
@@ -5687,7 +5730,7 @@ async def unique_slug_from(text: str) -> str:
     base = base[:34].strip('-')
     candidate = base
     n = 2
-    while await db.communities.find_one({"slug": candidate}, {"_id": 1}):
+    while await slug_in_use(candidate):
         candidate = f"{base}-{n}"
         n += 1
     return candidate
@@ -5728,16 +5771,24 @@ def is_community_owner(user: Optional[dict], community: dict) -> bool:
     return bool(user) and community.get("owner_user_id") == user["id"]
 
 
+def is_blocked_from_community(user: Optional[dict], community: Optional[dict]) -> bool:
+    """Removed by the owner: can't read, post, comment or relate there (app or web)."""
+    return bool(user) and bool(community) and user["id"] in (community.get("blocked_user_ids") or [])
+
+
 async def user_has_community_access(user: Optional[dict], community: Optional[dict]) -> bool:
-    """Public/unlisted: everyone. Private: members (entered the code), the owner and admins."""
+    """Public/unlisted: everyone. Private: members (entered the code), the owner and admins.
+    People the owner removed from the community never have access."""
     if not community:
+        return False
+    if user and (user.get("role") == "admin" or is_community_owner(user, community)):
+        return True
+    if is_blocked_from_community(user, community):
         return False
     if not community_requires_code(community):
         return True
     if not user:
         return False
-    if user.get("role") == "admin" or is_community_owner(user, community):
-        return True
     return bool(await db.community_members.find_one(
         {"user_id": user["id"], "community_id": community["id"]}, {"_id": 1}
     ))
@@ -5940,6 +5991,17 @@ async def ensure_codes_available(codes: List[str], exclude_community_id: Optiona
         raise HTTPException(status_code=400, detail="This access code is already used by another community")
 
 
+MIN_OWNER_CODE_LENGTH = 6
+
+
+def owner_access_code(code: str) -> str:
+    """A code chosen by a community owner: at least 6 characters so it can't be guessed."""
+    normalized = normalize_access_code(code)
+    if len(normalized) < MIN_OWNER_CODE_LENGTH:
+        raise HTTPException(status_code=400, detail=f"The code must be at least {MIN_OWNER_CODE_LENGTH} characters")
+    return normalized
+
+
 def normalize_access_code(code: str) -> str:
     normalized = (code or "").strip().upper()
     if not ACCESS_CODE_REGEX.match(normalized):
@@ -6022,7 +6084,7 @@ async def slug_available(slug: str, user: dict = Depends(require_auth)):
     """Check whether a community link (frikt.com/<slug>) can be used."""
     normalized = normalize_slug(slug)
     error = validate_slug(normalized)
-    if not error and await db.communities.find_one({"slug": normalized}, {"_id": 1}):
+    if not error and await slug_in_use(normalized):
         error = "This link is already taken"
     return {"slug": normalized, "available": error is None, "reason": error}
 
@@ -6031,7 +6093,7 @@ async def slug_available(slug: str, user: dict = Depends(require_auth)):
 async def get_community_by_slug(slug: str, user: dict = Depends(get_current_user)):
     """Open a community from its link. Private communities only reveal their name until
     the user has access."""
-    community = await db.communities.find_one({"slug": slug.strip().lower()}, {"_id": 0})
+    community = await find_community_by_slug(slug)
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
     has_access = await user_has_community_access(user, community)
@@ -6082,14 +6144,14 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         if error:
             raise HTTPException(status_code=400, detail=error)
         check_profanity(slug.replace("-", " "))
-        if await db.communities.find_one({"slug": slug}, {"_id": 1}):
+        if await slug_in_use(slug):
             raise HTTPException(status_code=409, detail="This link is already taken")
     else:
         # Quick create: just a name, the link is generated (and made unique)
         slug = await unique_slug_from(name)
 
     if visibility == "private":
-        code = normalize_access_code(data.access_code) if data.access_code else generate_access_code()
+        code = owner_access_code(data.access_code) if data.access_code else generate_access_code()
         await ensure_codes_available([code])
     else:
         # Public/unlisted communities don't use a code. A random internal one keeps the
@@ -6145,9 +6207,16 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
             if error:
                 raise HTTPException(status_code=400, detail=error)
             check_profanity(slug.replace("-", " "))
-            if await db.communities.find_one({"slug": slug, "id": {"$ne": community_id}}, {"_id": 1}):
+            if await slug_in_use(slug, exclude_community_id=community_id):
                 raise HTTPException(status_code=409, detail="This link is already taken")
             updates["slug"] = slug
+            # Keep the old link working (it may be printed on a QR code)
+            old_slug = community.get("slug")
+            if old_slug:
+                previous = [x for x in (community.get("previous_slugs") or []) if x != slug]
+                if old_slug not in previous:
+                    previous.append(old_slug)
+                updates["previous_slugs"] = previous[-10:]
     new_visibility = community.get("visibility") or "private"
     if data.visibility is not None:
         new_visibility = data.visibility.strip().lower()
@@ -6156,7 +6225,7 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
         updates["visibility"] = new_visibility
     if new_visibility == "private":
         if data.access_code:
-            code = normalize_access_code(data.access_code)
+            code = owner_access_code(data.access_code)
             await ensure_codes_available([code], exclude_community_id=community_id)
             updates["active_code"] = code
             updates["access_codes"] = [code]
@@ -6195,6 +6264,8 @@ async def access_community(request: Request, community_id: str, data: CommunityA
     community = await db.communities.find_one({"id": community_id}, {"_id": 0})
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
+    if is_blocked_from_community(user, community) and not is_community_owner(user, community):
+        raise HTTPException(status_code=403, detail="You were removed from this community")
     if not await user_has_community_access(user, community):
         code = (data.code or "").strip().upper()
         codes = community.get("access_codes") or [community.get("active_code")]
@@ -6233,6 +6304,78 @@ async def delete_community(community_id: str, user: dict = Depends(require_auth)
         await log_admin_action(user, "delete_community", "community", community_id, {"name": community.get("name")})
     logger.info(f"Community {community.get('slug')} deleted by {user['id']} ({hidden.modified_count} frikts hidden)")
     return {"success": True, "hidden_frikts": hidden.modified_count}
+
+
+# ---------- Owner moderation ----------
+
+class OwnerRemoveFriktRequest(BaseModel):
+    block_author: bool = False
+
+
+async def block_from_community(community: dict, target_user_id: str):
+    if target_user_id == community.get("owner_user_id"):
+        raise HTTPException(status_code=400, detail="You can't remove the owner")
+    await db.communities.update_one({"id": community["id"]}, {"$addToSet": {"blocked_user_ids": target_user_id}})
+    await db.community_members.delete_many({"user_id": target_user_id, "community_id": community["id"]})
+
+
+@api_router.post("/communities/{community_id}/frikts/{problem_id}/remove")
+@limiter.limit("60/minute")
+async def owner_remove_frikt(request: Request, community_id: str, problem_id: str, data: OwnerRemoveFriktRequest,
+                             user: dict = Depends(require_auth)):
+    """The community owner hides a frikt posted in their community (optionally removing its
+    author from the community too). Kept in the database, like admin removals."""
+    community = await get_owned_community_or_403(community_id, user)
+    problem = await db.problems.find_one({"id": problem_id, "community_id": community_id}, {"_id": 0})
+    if not problem:
+        raise HTTPException(status_code=404, detail="Frikt not found in this community")
+    await db.problems.update_one({"id": problem_id}, {"$set": {
+        "status": "removed", "is_hidden": True, "removed_reason": "community_owner",
+        "removed_by": user["id"], "removed_at": datetime.utcnow(),
+    }})
+    blocked = False
+    if data.block_author and problem["user_id"] != user["id"]:
+        await block_from_community(community, problem["user_id"])
+        blocked = True
+    logger.info(f"Frikt {problem_id} removed from community {community.get('slug')} by {user['id']} (blocked author: {blocked})")
+    return {"success": True, "author_removed": blocked}
+
+
+@api_router.get("/communities/{community_id}/members")
+async def owner_list_members(community_id: str, user: dict = Depends(require_auth)):
+    """Members and removed people, for the owner."""
+    community = await get_owned_community_or_403(community_id, user)
+    memberships = await db.community_members.find({"community_id": community_id}, {"_id": 0}).sort("joined_at", -1).to_list(5000)
+    blocked_ids = community.get("blocked_user_ids") or []
+    ids = list({m["user_id"] for m in memberships} | set(blocked_ids))
+    users = {u["id"]: u async for u in db.users.find(
+        {"id": {"$in": ids}}, {"_id": 0, "id": 1, "displayName": 1, "name": 1, "avatarUrl": 1, "is_guest": 1})}
+    def person(uid, extra):
+        u = users.get(uid) or {}
+        return {"user_id": uid, "name": u.get("displayName") or u.get("name") or "Someone",
+                "avatar_url": u.get("avatarUrl"), "is_guest": bool(u.get("is_guest")),
+                "is_owner": uid == community.get("owner_user_id"), **extra}
+    return {
+        "members": [person(m["user_id"], {"joined_at": m.get("joined_at")}) for m in memberships],
+        "removed": [person(uid, {}) for uid in blocked_ids],
+    }
+
+
+@api_router.delete("/communities/{community_id}/members/{member_id}")
+async def owner_remove_member(community_id: str, member_id: str, user: dict = Depends(require_auth)):
+    """Remove someone from the community. They can't come back with the link or code."""
+    community = await get_owned_community_or_403(community_id, user)
+    await block_from_community(community, member_id)
+    logger.info(f"User {member_id} removed from community {community.get('slug')} by {user['id']}")
+    return {"success": True}
+
+
+@api_router.post("/communities/{community_id}/members/{member_id}/restore")
+async def owner_restore_member(community_id: str, member_id: str, user: dict = Depends(require_auth)):
+    """Undo a removal: they can join again (they're not added back automatically)."""
+    await get_owned_community_or_403(community_id, user)
+    await db.communities.update_one({"id": community_id}, {"$pull": {"blocked_user_ids": member_id}})
+    return {"success": True}
 
 
 DASHBOARD_STOPWORDS = set("""
@@ -6504,23 +6647,54 @@ async def get_guest_from_credentials(credentials: Optional[HTTPAuthorizationCred
     return guest
 
 
-async def get_or_create_guest(credentials: Optional[HTTPAuthorizationCredentials]) -> tuple:
+# New web guest identities per IP per hour. Stops one person from clearing their browser
+# over and over to relate many times (or dodge the daily post limit), while still letting
+# a group on the same Wi-Fi (a gym, an office) take part. Kept in memory only: the IP is
+# never stored.
+GUEST_CREATIONS_PER_IP_PER_HOUR = int(os.environ.get("GUEST_CREATIONS_PER_IP_PER_HOUR", "15"))
+_guest_creations: dict = {}
+
+
+def allow_new_guest(ip: str) -> bool:
+    now = time.time()
+    if len(_guest_creations) > 50000:
+        for key in [k for k, v in _guest_creations.items() if not v or now - v[-1] > 3600]:
+            _guest_creations.pop(key, None)
+    recent = [t for t in _guest_creations.get(ip, []) if now - t < 3600]
+    if len(recent) >= GUEST_CREATIONS_PER_IP_PER_HOUR:
+        _guest_creations[ip] = recent
+        return False
+    recent.append(now)
+    _guest_creations[ip] = recent
+    return True
+
+
+async def get_or_create_guest(credentials: Optional[HTTPAuthorizationCredentials],
+                              request: Optional[Request] = None) -> tuple:
     """(guest, new_token_or_None). Creates a guest if the request has no valid guest token."""
     guest = await get_guest_from_credentials(credentials)
     if guest:
         if guest.get("status") == "banned":
             raise HTTPException(status_code=403, detail="You can't post in Frikt communities anymore")
         return guest, None
+    if request is not None and not allow_new_guest(get_real_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many new visitors from this network. Try again later.")
     guest = await create_guest_user()
     return guest, create_guest_token(guest["id"])
 
 
-def create_community_access_token(community_id: str) -> str:
+def _code_fingerprint(code: str) -> str:
+    return hashlib.sha256(f"{SECRET_KEY}:{code}".encode()).hexdigest()[:16]
+
+
+def create_community_access_token(community_id: str, code: str) -> str:
     expire = datetime.utcnow() + timedelta(days=COMMUNITY_ACCESS_TOKEN_EXPIRE_DAYS)
-    return jwt.encode({"cid": community_id, "type": "community_access", "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    # The token remembers which code opened it: if the owner changes the code, it stops working
+    return jwt.encode({"cid": community_id, "type": "community_access", "ch": _code_fingerprint(code), "exp": expire},
+                      SECRET_KEY, algorithm=ALGORITHM)
 
 
-def has_valid_community_access_token(request: Request, community_id: str) -> bool:
+def has_valid_community_access_token(request: Request, community: dict) -> bool:
     token = request.headers.get("x-community-access")
     if not token:
         return False
@@ -6528,18 +6702,21 @@ def has_valid_community_access_token(request: Request, community_id: str) -> boo
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
     except jwt.PyJWTError:
         return False
-    return payload.get("type") == "community_access" and payload.get("cid") == community_id
+    if payload.get("type") != "community_access" or payload.get("cid") != community["id"]:
+        return False
+    codes = community.get("access_codes") or [community.get("active_code")]
+    return payload.get("ch") in {_code_fingerprint(c) for c in codes if c}
 
 
 async def get_web_community(slug: str) -> dict:
-    community = await db.communities.find_one({"slug": (slug or "").strip().lower()}, {"_id": 0})
+    community = await find_community_by_slug(slug)
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
     return community
 
 
 def web_can_read(request: Request, community: dict) -> bool:
-    return not community_requires_code(community) or has_valid_community_access_token(request, community["id"])
+    return not community_requires_code(community) or has_valid_community_access_token(request, community)
 
 
 def require_web_access(request: Request, community: dict):
@@ -6605,7 +6782,7 @@ async def web_unlock_community(slug: str, data: WebUnlockRequest, request: Reque
     codes = community.get("access_codes") or [community.get("active_code")]
     if code not in codes:
         raise HTTPException(status_code=403, detail="Invalid access code")
-    return {"access_token": create_community_access_token(community["id"]), "unlocked": True}
+    return {"access_token": create_community_access_token(community["id"], code), "unlocked": True}
 
 
 @api_router.get("/web/communities/{slug}/frikts")
@@ -6620,13 +6797,15 @@ async def web_list_frikts(slug: str, request: Request, sort: str = "new", limit:
 
     query = {"community_id": community["id"], "is_local": True, "is_hidden": False, "status": "active"}
     if is_owner_only(community):
-        # Suggestion box: visitors only see what they posted themselves
+        # Suggestion box: visitors only see what they posted themselves.
+        # (Set last on purpose: nothing below may widen this filter.)
         if not guest:
             return []
         query["user_id"] = guest["id"]
-    shadowbanned = [uid for uid in await get_shadowbanned_user_ids() if not guest or uid != guest["id"]]
-    if shadowbanned:
-        query["user_id"] = {"$nin": shadowbanned}
+    else:
+        shadowbanned = [uid for uid in await get_shadowbanned_user_ids() if not guest or uid != guest["id"]]
+        if shadowbanned:
+            query["user_id"] = {"$nin": shadowbanned}
 
     sort_spec = [("relates_count", -1), ("created_at", -1)] if sort == "top" else [("created_at", -1)]
     problems = await db.problems.find(query, {"_id": 0}).sort(sort_spec).skip(skip).limit(limit).to_list(limit)
@@ -6655,7 +6834,9 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
         raise HTTPException(status_code=400, detail="Please write at least 10 characters")
     check_profanity(title)
 
-    guest, new_token = await get_or_create_guest(credentials)
+    guest, new_token = await get_or_create_guest(credentials, request)
+    if is_blocked_from_community(guest, community):
+        raise HTTPException(status_code=403, detail="You can't post in this community anymore")
     await reject_duplicate_post(guest["id"], title)
 
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -6715,7 +6896,10 @@ async def web_relate(problem_id: str, request: Request,
                      credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Relate from the web (one relate per guest per frikt)."""
     problem = await get_web_frikt_for_relate(problem_id, request)
-    guest, new_token = await get_or_create_guest(credentials)
+    guest, new_token = await get_or_create_guest(credentials, request)
+    community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "blocked_user_ids": 1})
+    if is_blocked_from_community(guest, community):
+        raise HTTPException(status_code=403, detail="You can't take part in this community anymore")
     if problem["user_id"] == guest["id"]:
         raise HTTPException(status_code=400, detail="You can't relate to your own Frikt")
     if await db.relates.find_one({"problem_id": problem_id, "user_id": guest["id"]}, {"_id": 1}):
@@ -6738,6 +6922,57 @@ async def web_unrelate(problem_id: str, request: Request,
         raise HTTPException(status_code=404, detail="Not related to this Frikt")
     result = await remove_relate(problem_id, guest)
     return {"relates_count": result["relates_count"], "user_has_related": False}
+
+
+@api_router.delete("/web/frikts/{problem_id}")
+@limiter.limit("30/minute")
+async def web_delete_own_frikt(problem_id: str, request: Request,
+                               credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """A web visitor deletes a frikt they posted from this browser."""
+    guest = await get_guest_from_credentials(credentials)
+    problem = await db.problems.find_one({"id": problem_id}, {"_id": 0, "id": 1, "user_id": 1})
+    if not guest or not problem or problem["user_id"] != guest["id"]:
+        raise HTTPException(status_code=404, detail="Frikt not found")
+    await db.problems.delete_one({"id": problem_id})
+    await db.comments.delete_many({"problem_id": problem_id})
+    await db.relates.delete_many({"problem_id": problem_id})
+    return {"success": True}
+
+
+class WebReportRequest(BaseModel):
+    reason: str = "other"
+    details: Optional[str] = Field(None, max_length=500)
+
+
+@api_router.post("/web/frikts/{problem_id}/report")
+@limiter.limit("10/minute;30/hour")
+async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Request,
+                           credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Report a frikt from the web. It goes to Frikt's admins and the community owner.
+    Unlike app reports, web reports never hide a frikt automatically: web visitors are
+    anonymous, so a few of them must not be able to take someone's post down."""
+    problem = await get_web_frikt_for_relate(problem_id, request)
+    if data.reason not in REPORT_REASONS:
+        raise HTTPException(status_code=400, detail="Invalid report reason")
+    guest, new_token = await get_or_create_guest(credentials, request)
+    if not await db.reports.find_one({"reporter_id": guest["id"], "target_type": "problem", "target_id": problem_id}, {"_id": 1}):
+        report = Report(reporter_id=guest["id"], reporter_name=guest["displayName"], target_type="problem",
+                        target_id=problem_id, reason=data.reason, details=(data.details or "").strip() or None)
+        doc = report.dict()
+        doc["source"] = "web"
+        await db.reports.insert_one(doc)
+        asyncio.create_task(notify_admins_of_report(
+            target_type="problem", target_id=problem_id, reporter_name=guest["displayName"], reason=data.reason))
+        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "owner_user_id": 1, "name": 1})
+        owner_id = (community or {}).get("owner_user_id")
+        if owner_id and owner_id != problem["user_id"]:
+            title = problem["title"] if len(problem["title"]) <= 60 else problem["title"][:57] + "..."
+            await db.notifications.insert_one({
+                "id": str(uuid.uuid4()), "user_id": owner_id, "type": "community_report",
+                "problem_id": problem_id, "is_read": False, "created_at": datetime.utcnow(),
+                "message": f"Someone reported a frikt in {community.get('name')}: {title}",
+            })
+    return {"reported": True, "guest_token": new_token, "guest_name": guest["displayName"]}
 
 
 # ===================== ADMIN COMMUNITY ROUTES =====================
@@ -6775,7 +7010,7 @@ async def admin_create_community(data: AdminCommunityCreate, admin: dict = Depen
         error = validate_slug(slug)
         if error:
             raise HTTPException(status_code=400, detail=error)
-        if await db.communities.find_one({"slug": slug}, {"_id": 1}):
+        if await slug_in_use(slug):
             raise HTTPException(status_code=409, detail="This link is already taken")
     else:
         slug = await unique_slug_from(data.name)
