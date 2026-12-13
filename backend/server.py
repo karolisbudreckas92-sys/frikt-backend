@@ -174,6 +174,8 @@ CATEGORIES = [
     {"id": "relationships", "name": "Relationships", "icon": "people-outline", "color": "#F97316"},
     {"id": "travel", "name": "Travel/Transport", "icon": "car-outline", "color": "#06B6D4"},
     {"id": "services", "name": "Services", "icon": "construct-outline", "color": "#84CC16"},
+    # Frikts posted without picking a category ("Skip details" in the app, or the web)
+    {"id": "other", "name": "Other", "icon": "ellipsis-horizontal-outline", "color": "#9CA3AF"},
     {"id": "local", "name": "Local", "icon": "location-outline", "color": "#E85D3A"},
 ]
 
@@ -5667,7 +5669,7 @@ COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "ow
 # Slugs that would collide with frikt.com pages or are otherwise confusing.
 RESERVED_SLUGS = {
     # current frikt.com (Lovable) pages
-    "letitgo", "privacy", "terms", "vision",
+    "letitgo", "privacy", "terms", "vision", "f",
     # likely future pages / infrastructure
     "api", "app", "www", "admin", "administrator", "login", "logout", "signin", "signup",
     "register", "account", "settings", "profile", "dashboard", "about", "help", "support",
@@ -6898,8 +6900,10 @@ async def get_web_frikt_for_relate(problem_id: str, request: Request) -> dict:
     problem = await db.problems.find_one({"id": problem_id})
     if not problem or problem.get("is_hidden") or problem.get("status") != "active":
         raise HTTPException(status_code=404, detail="Frikt not found")
-    if not problem.get("is_local") or not problem.get("community_id"):
-        # The web only shows community frikts
+    if not problem.get("is_local"):
+        # Global frikts are public: anyone can relate or report from the web
+        return problem
+    if not problem.get("community_id"):
         raise HTTPException(status_code=404, detail="Frikt not found")
     community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0})
     if not community or is_owner_only(community):
@@ -6916,7 +6920,7 @@ async def web_relate(problem_id: str, request: Request,
     """Relate from the web (one relate per guest per frikt)."""
     problem = await get_web_frikt_for_relate(problem_id, request)
     guest, new_token = await get_or_create_guest(credentials, request)
-    community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "blocked_user_ids": 1})
+    community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "blocked_user_ids": 1}) if problem.get("community_id") else None
     if is_blocked_from_community(guest, community):
         raise HTTPException(status_code=403, detail="You can't take part in this community anymore")
     if problem["user_id"] == guest["id"]:
@@ -6982,7 +6986,7 @@ async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Req
         await db.reports.insert_one(doc)
         asyncio.create_task(notify_admins_of_report(
             target_type="problem", target_id=problem_id, reporter_name=guest["displayName"], reason=data.reason))
-        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "owner_user_id": 1, "name": 1})
+        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "owner_user_id": 1, "name": 1}) if problem.get("community_id") else None
         owner_id = (community or {}).get("owner_user_id")
         if owner_id and owner_id != problem["user_id"]:
             title = problem["title"] if len(problem["title"]) <= 60 else problem["title"][:57] + "..."
@@ -6992,6 +6996,95 @@ async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Req
                 "message": f"Someone reported a frikt in {community.get('name')}: {title}",
             })
     return {"reported": True, "guest_token": new_token, "guest_name": guest["displayName"]}
+
+
+# ---------- Global frikts from the web (frikt.com landing and frikt.com/f/<id>) ----------
+
+GUEST_DAILY_GLOBAL_LIMIT = 5
+
+
+class WebGlobalFriktCreate(BaseModel):
+    title: str = Field(..., min_length=10, max_length=200)
+    category_id: Optional[str] = None
+
+
+def web_global_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
+    item = web_frikt(problem, guest, related_ids)
+    item["category"] = WEB_CATEGORIES.get(problem.get("category_id")) or WEB_CATEGORIES.get("other")
+    return item
+
+
+@api_router.post("/web/frikts")
+@limiter.limit("3/minute;10/hour")
+async def web_create_global_frikt(data: WebGlobalFriktCreate, request: Request,
+                                  credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Post a frikt to the global feed from the web, without an account."""
+    title = data.title.strip()
+    if len(title) < 10:
+        raise HTTPException(status_code=400, detail="Please write at least 10 characters")
+    check_profanity(title)
+    category_id = data.category_id if data.category_id in CATEGORY_IDS else "other"
+
+    guest, new_token = await get_or_create_guest(credentials, request)
+    await reject_duplicate_post(guest["id"], title)
+    today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+    posted_today = await db.problems.count_documents(
+        {"user_id": guest["id"], "is_local": False, "created_at": {"$gte": today_start}})
+    if posted_today >= GUEST_DAILY_GLOBAL_LIMIT:
+        raise HTTPException(status_code=429, detail="You've reached today's limit. Get the app to keep posting.")
+
+    problem = Problem(
+        user_id=guest["id"],
+        user_name=guest["displayName"],
+        user_avatar_url=None,
+        title=title,
+        category_id=category_id,
+        is_local=False,
+        source="web",
+    )
+    problem_dict = problem.dict()
+    problem_dict["signal_score"] = calculate_signal_score(problem_dict)
+    await db.problems.insert_one(problem_dict)
+    logger.info(f"Web global frikt {problem.id} posted")
+    return {
+        "frikt": web_global_frikt(problem_dict, guest, set()),
+        "guest_token": new_token,
+        "guest_name": guest["displayName"],
+    }
+
+
+async def web_related_ids(guest: Optional[dict], ids: List[str]) -> set:
+    if not guest or not ids:
+        return set()
+    return {r["problem_id"] async for r in db.relates.find(
+        {"user_id": guest["id"], "problem_id": {"$in": ids}}, {"_id": 0, "problem_id": 1})}
+
+
+@api_router.get("/web/trending")
+async def web_trending(limit: int = 5, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Most related global frikts of the last 30 days (for "do these bug you too?")."""
+    limit = max(1, min(limit, 10))
+    guest = await get_guest_from_credentials(credentials)
+    query = {"is_local": False, "is_hidden": False, "status": "active",
+             "created_at": {"$gte": datetime.utcnow() - timedelta(days=30)}}
+    shadowbanned = await get_shadowbanned_user_ids()
+    if shadowbanned:
+        query["user_id"] = {"$nin": shadowbanned}
+    problems = await db.problems.find(query, {"_id": 0}).sort([("relates_count", -1), ("created_at", -1)]).limit(limit).to_list(limit)
+    related = await web_related_ids(guest, [p["id"] for p in problems])
+    return [web_global_frikt(p, guest, related) for p in problems]
+
+
+@api_router.get("/web/frikts/{problem_id}")
+async def web_get_global_frikt(problem_id: str, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """A global frikt's public page (frikt.com/f/<id>). Community frikts are never served here."""
+    problem = await db.problems.find_one({"id": problem_id}, {"_id": 0})
+    if (not problem or problem.get("is_local") or problem.get("is_hidden") or problem.get("status") != "active"):
+        raise HTTPException(status_code=404, detail="Frikt not found")
+    guest = await get_guest_from_credentials(credentials)
+    if problem["user_id"] in await get_shadowbanned_user_ids() and not (guest and guest["id"] == problem["user_id"]):
+        raise HTTPException(status_code=404, detail="Frikt not found")
+    return web_global_frikt(problem, guest, await web_related_ids(guest, [problem_id]))
 
 
 # ===================== ADMIN COMMUNITY ROUTES =====================
