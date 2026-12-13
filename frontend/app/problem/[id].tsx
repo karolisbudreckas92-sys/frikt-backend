@@ -21,6 +21,7 @@ import { formatTimeAgo } from '@/src/utils/formatTimeAgo';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { requireAccount } from '@/src/services/browse';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import Toast from 'react-native-root-toast';
 
@@ -60,7 +61,7 @@ const showToast = (message: string, isError: boolean = false) => {
 const MIN_COMMENT_LENGTH = 10;
 
 export default function ProblemDetail() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
   const router = useRouter();
   const { user, isAdmin } = useAuth();
   const { showCelebration } = useBadges();
@@ -132,7 +133,7 @@ export default function ProblemDetail() {
   const isCommunityOwner = !!problem?.viewer_is_community_owner;
 
   const handleRelate = async () => {
-    if (!problem) return;
+    if (!problem || !requireAccount(user, router, 'relate')) return;
     
     // Optimistic update
     const wasRelated = problem.user_has_related;
@@ -166,7 +167,7 @@ export default function ProblemDetail() {
   };
 
   const handleSave = async () => {
-    if (!problem) return;
+    if (!problem || !requireAccount(user, router, 'save frikts')) return;
     
     // Optimistic update
     const wasSaved = problem.user_has_saved;
@@ -187,7 +188,7 @@ export default function ProblemDetail() {
   };
 
   const handleFollow = async () => {
-    if (!problem) return;
+    if (!problem || !requireAccount(user, router, 'follow frikts')) return;
     
     // Optimistic update
     const wasFollowing = problem.user_is_following;
@@ -210,9 +211,15 @@ export default function ProblemDetail() {
   const handleShare = async () => {
     if (!problem) return;
     
+    // Global frikts have their own page; community frikts link to the community
+    const url = !problem.is_local
+      ? `https://frikt.com/f/${problem.id}`
+      : problem.community_slug
+        ? `https://frikt.com/${problem.community_slug}`
+        : '';
     try {
       await Share.share({
-        message: `Check out this problem: "${problem.title}" on FRIKT`,
+        message: url ? `"${problem.title}" Does this bug you too? ${url}` : `"${problem.title}" Does this bug you too?`,
       });
     } catch (error) {
       console.error('Error sharing:', error);
@@ -220,6 +227,7 @@ export default function ProblemDetail() {
   };
 
   const handleReportFrikt = () => {
+    if (!requireAccount(user, router, 'report')) return;
     if (!problem) return;
     setReportTarget({ type: 'frikt', id: problem.id });
     setSelectedReason('');
@@ -227,6 +235,7 @@ export default function ProblemDetail() {
   };
 
   const handleReportComment = (commentId: string) => {
+    if (!requireAccount(user, router, 'report')) return;
     setReportTarget({ type: 'comment', id: commentId });
     setSelectedReason('');
     setShowReportModal(true);
@@ -307,6 +316,7 @@ export default function ProblemDetail() {
   };
 
   const handleAddComment = async () => {
+    if (!requireAccount(user, router, 'comment')) return;
     if (!commentText.trim() || commentText.trim().length < MIN_COMMENT_LENGTH) {
       Alert.alert('Too Short', `Comment must be at least ${MIN_COMMENT_LENGTH} characters`);
       return;
@@ -387,6 +397,7 @@ export default function ProblemDetail() {
   };
 
   const handleHelpful = async (commentId: string, isHelpful: boolean) => {
+    if (!requireAccount(user, router, 'mark comments as helpful')) return;
     try {
       if (isHelpful) {
         await api.unmarkHelpful(commentId);
@@ -564,6 +575,19 @@ export default function ProblemDetail() {
         </View>
 
         <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent}>
+          {justPosted && isOwner && !(problem.is_local && !problem.community_slug) ? (
+            <View style={styles.postedCard} data-testid="just-posted-card">
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Ionicons name="checkmark-circle" size={22} color="#2E8B57" />
+                <Text style={styles.postedTitle}>Posted</Text>
+              </View>
+              <Text style={styles.postedText}>Ask your friends if it bugs them too. The more people relate, the higher it goes.</Text>
+              <TouchableOpacity style={styles.postedBtn} onPress={handleShare} data-testid="just-posted-share">
+                <Ionicons name="share-outline" size={18} color="#fff" />
+                <Text style={styles.postedBtnText}>Share</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
           {/* Category and Meta */}
           <View style={styles.metaRow}>
             <View style={styles.categoryPill}>
@@ -1095,6 +1119,11 @@ export default function ProblemDetail() {
 }
 
 const styles = StyleSheet.create({
+  postedCard: { backgroundColor: '#E9F5EE', borderRadius: 18, padding: 16, marginBottom: 16 },
+  postedTitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text },
+  postedText: { fontSize: 14, color: colors.textSecondary, marginTop: 6, lineHeight: 20 },
+  postedBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#E85D3A', borderRadius: 22, paddingVertical: 12, marginTop: 12 },
+  postedBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
   container: {
     flex: 1,
     backgroundColor: colors.background,

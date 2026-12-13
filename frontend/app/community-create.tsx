@@ -53,7 +53,8 @@ export default function CommunityCreate() {
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean | null; reason?: string }>({ checking: false, available: null });
-  const [visibility, setVisibility] = useState<Visibility>('public');
+  // Only people with the link can open it, until the owner chooses to list it in Explore
+  const [visibility, setVisibility] = useState<Visibility>('unlisted');
   const [readMode, setReadMode] = useState<ReadMode>('everyone');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [accessCode, setAccessCode] = useState('');
@@ -195,7 +196,7 @@ export default function CommunityCreate() {
           <TouchableOpacity style={styles.summaryRow} onPress={() => setShowAdvanced(!showAdvanced)} activeOpacity={0.7} data-testid="advanced-toggle">
             <Ionicons name={visibility === 'private' ? 'lock-closed-outline' : visibility === 'unlisted' ? 'link-outline' : 'globe-outline'} size={16} color={colors.textMuted} />
             <Text style={styles.summaryText} numberOfLines={1}>
-              {visibility === 'public' ? 'Public' : visibility === 'unlisted' ? 'Unlisted' : 'Private'}
+              {visibility === 'public' ? 'Public' : visibility === 'unlisted' ? 'Only with the link' : 'Private'}
               {' · '}
               {readMode === 'owner' ? 'Only you read the frikts' : 'Everyone reads the frikts'}
             </Text>
@@ -210,8 +211,8 @@ export default function CommunityCreate() {
               {renderReadModeOption('owner', 'Only me (suggestion box)', 'People post, but only you read them.')}
 
               <Text style={styles.label}>Who can open it?</Text>
-              {renderVisibilityOption('public', 'Public', 'Appears in Explore and search. Anyone can open it.')}
-              {renderVisibilityOption('unlisted', 'Unlisted', 'Not listed anywhere. Anyone with the link can open it.')}
+              {renderVisibilityOption('unlisted', 'Only with the link', 'Not listed anywhere. Anyone with the link or QR can open it.')}
+              {renderVisibilityOption('public', 'Public', 'Also appears in Explore and search, so anyone on Frikt can find it.')}
               {renderVisibilityOption('private', 'Private', 'Not listed. Needs an access code.')}
 
               {visibility === 'private' && (

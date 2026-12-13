@@ -8,13 +8,14 @@ import {
   ActivityIndicator,
   Alert,
   ScrollView,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
-import { hasPushPermission } from '@/src/services/notifications';
+import { hasPushPermission, enablePushNotifications } from '@/src/services/notifications';
 
 export default function NotificationSettings() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function NotificationSettings() {
     follows: true,
     trending: true,
     localNewFrikts: true,
+    communityNewFrikts: false,
   });
   const [pushEnabled, setPushEnabled] = useState(false);
 
@@ -47,6 +49,7 @@ export default function NotificationSettings() {
         follows: data.follows ?? true,
         trending: data.trending,
         localNewFrikts: data.local_new_frikts ?? true,
+        communityNewFrikts: data.community_new_frikts ?? false,
       });
     } catch (error) {
       console.error('Error loading settings:', error);
@@ -73,6 +76,7 @@ export default function NotificationSettings() {
         follows: newSettings.follows,
         trending: newSettings.trending,
         local_new_frikts: newSettings.localNewFrikts,
+        community_new_frikts: newSettings.communityNewFrikts,
       });
     } catch (error) {
       console.error('Error saving settings:', error);
@@ -131,9 +135,22 @@ export default function NotificationSettings() {
             <Text style={styles.statusText}>
               {pushEnabled 
                 ? 'You will receive push notifications on this device' 
-                : 'Enable notifications in your device settings to receive alerts'}
+                : 'Turn them on to hear when people relate to or comment on your frikts'}
             </Text>
           </View>
+          {!pushEnabled && (
+            <TouchableOpacity
+              onPress={async () => {
+                const ok = await enablePushNotifications();
+                if (ok) setPushEnabled(true);
+                else Linking.openSettings().catch(() => {});
+              }}
+              style={{ backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 }}
+              data-testid="enable-push-btn"
+            >
+              <Text style={{ color: colors.white, fontWeight: '700' }}>Turn on</Text>
+            </TouchableOpacity>
+          )}
         </View>
 
         <Text style={styles.sectionTitle}>Master Toggle</Text>
@@ -259,8 +276,8 @@ export default function NotificationSettings() {
               <Ionicons name="location" size={20} color={colors.primary} />
             </View>
             <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>New Local Frikts</Text>
-              <Text style={styles.settingDesc}>When someone in your Local posts a new Frikt</Text>
+              <Text style={styles.settingTitle}>Communities you run</Text>
+              <Text style={styles.settingDesc}>When someone posts a new frikt in a community you created</Text>
             </View>
           </View>
           <Switch
@@ -270,6 +287,26 @@ export default function NotificationSettings() {
             thumbColor={colors.white}
             disabled={!settings.pushNotifications}
             data-testid="toggle-local-new-frikts"
+          />
+        </View>
+
+        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
+          <View style={styles.settingInfo}>
+            <View style={[styles.settingIcon, { backgroundColor: colors.primary + '20' }]}>
+              <Ionicons name="people" size={20} color={colors.primary} />
+            </View>
+            <View style={styles.settingText}>
+              <Text style={styles.settingTitle}>Communities you joined</Text>
+              <Text style={styles.settingDesc}>Every new frikt in communities you're part of. Off by default so busy communities don't flood you</Text>
+            </View>
+          </View>
+          <Switch
+            value={settings.communityNewFrikts}
+            onValueChange={(value) => handleToggle('communityNewFrikts', value)}
+            trackColor={{ false: colors.border, true: colors.primary }}
+            thumbColor={colors.white}
+            disabled={!settings.pushNotifications}
+            data-testid="toggle-community-new-frikts"
           />
         </View>
 

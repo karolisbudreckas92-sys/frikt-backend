@@ -4,6 +4,8 @@ import { StatusBar } from 'expo-status-bar';
 import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { usePushNotifications, syncBadgeWithUnreadCount } from '@/src/services/notifications';
+import PushPrompt from '@/src/components/PushPrompt';
+import { setBrowsing } from '@/src/services/browse';
 import * as Notifications from 'expo-notifications';
 import { RootSiblingParent } from 'react-native-root-siblings';
 import { BadgeProvider } from '@/src/contexts/BadgeContext';
@@ -57,6 +59,11 @@ function RootLayoutNav() {
     }
   }, []);
 
+  // Signed in: no longer "just looking around"
+  useEffect(() => {
+    if (user) setBrowsing(false);
+  }, [user]);
+
   // Sync iOS app icon badge with server's unread count whenever user logs in
   // or when the app comes to foreground (catches stale badges after kills/relogin).
   useEffect(() => {
@@ -82,6 +89,9 @@ function RootLayoutNav() {
       const data = response.notification.request.content.data;
       if (data?.problemId && user) {
         router.push(`/problem/${data.problemId}`);
+      } else if (data?.communityId && user) {
+        // Weekly summary for community owners
+        router.push(`/community-dashboard/${data.communityId}`);
       }
     });
 
@@ -105,6 +115,7 @@ function RootLayoutNav() {
         <Stack.Screen name="edit-problem" options={{ presentation: 'card' }} />
         <Stack.Screen name="onboarding" options={{ presentation: 'card', gestureEnabled: false }} />
       </Stack>
+      {user ? <PushPrompt /> : null}
     </>
   );
 }

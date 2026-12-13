@@ -24,22 +24,17 @@ const slides = [
   {
     icon: 'megaphone-outline' as const,
     title: "What's bothering you today?",
-    body: 'Frikt is where everyday frustrations get heard. Post yours in one sentence. Others tap Relate if they feel the same.',
+    body: 'Say it in one sentence. Anonymous by default. It takes 30 seconds.',
   },
   {
-    icon: 'trending-up-outline' as const,
-    title: "What rises can't be ignored",
-    body: 'The more people relate, the higher it goes. No algorithm. Just real problems ranked by real people.',
+    icon: 'people-outline' as const,
+    title: 'See who feels it too',
+    body: 'People tap Relate when they feel the same. The frustrations most people relate to rise to the top.',
   },
   {
-    icon: 'location-outline' as const,
-    title: 'Go local',
-    body: "Got an invite code? Join your community and share frustrations that matter to your neighborhood. No code yet? Start with the global feed.",
-  },
-  {
-    icon: 'flash-outline' as const,
-    title: "You're ready",
-    body: 'Share what frustrates you. See what frustrates others. Together, patterns become impossible to ignore.',
+    icon: 'home-outline' as const,
+    title: 'Your own communities',
+    body: 'Join your building, gym or group with a link or code, or create one in a minute and see what your people keep repeating.',
     isLast: true,
   },
 ];
@@ -70,11 +65,7 @@ export default function Onboarding() {
   const renderSlide = ({ item, index }: { item: typeof slides[0]; index: number }) => (
     <View style={styles.slide}>
       <View style={styles.iconContainer}>
-        {item.isLast ? (
-          <Text style={styles.logo}>frikt</Text>
-        ) : (
-          <Ionicons name={item.icon} size={64} color={CORAL} />
-        )}
+        <Ionicons name={item.icon} size={64} color={CORAL} />
       </View>
       <Text style={styles.title}>{item.title}</Text>
       <Text style={styles.body}>{item.body}</Text>

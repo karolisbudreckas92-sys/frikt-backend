@@ -120,6 +120,23 @@ class ApiService {
     return response.data;
   }
 
+  /** Move what this person posted on the web as a guest into their account. */
+  async claimGuest(token: string) {
+    const response = await this.client.post('/auth/claim-guest', { token });
+    return response.data as { claimed_frikts: number; communities: string[]; already?: boolean };
+  }
+
+  /** Owner: link that opens a private community without typing the code. */
+  async getInviteKey(communityId: string, rotate = false) {
+    const response = await this.client.post(`/communities/${communityId}/invite-key${rotate ? '?rotate=true' : ''}`);
+    return response.data as { key: string; url: string };
+  }
+
+  async deleteInviteKey(communityId: string) {
+    const response = await this.client.delete(`/communities/${communityId}/invite-key`);
+    return response.data;
+  }
+
   async refreshToken(): Promise<string | null> {
     const response = await this.client.post('/auth/refresh');
     return response.data?.access_token || null;
@@ -722,9 +739,10 @@ class ApiService {
     return response.data;
   }
 
-  async accessCommunity(communityId: string, code?: string) {
+  async accessCommunity(communityId: string, code?: string, key?: string) {
     const body: any = {};
     if (code) body.code = code;
+    if (key) body.key = key;
     const response = await this.client.post(`/communities/${communityId}/access`, body);
     return response.data;
   }

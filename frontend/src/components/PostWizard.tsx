@@ -203,10 +203,6 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
     }
   };
 
-  const handleSkip = () => {
-    handleSubmit();
-  };
-
   const handleBack = () => {
     if (step > 1) {
       setStep(step - 1);
@@ -282,6 +278,23 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
           : `${problemText.length}/500`}
       </Text>
 
+      <Text style={styles.startersLabel}>Category (optional)</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginBottom: 12 }} data-testid="step1-categories">
+        {CATEGORIES.filter((c) => c.id !== 'other').map((cat) => {
+          const active = categoryId === cat.id;
+          return (
+            <TouchableOpacity
+              key={cat.id}
+              style={[styles.chip, { marginRight: 8 }, active && styles.chipActive]}
+              onPress={() => setCategoryId(active ? 'other' : cat.id)}
+              data-testid={`step1-category-${cat.id}`}
+            >
+              <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat.name}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+
       {!problemText.trim() && (
         <View data-testid="starters">
           <Text style={styles.startersLabel}>Need a start?</Text>
@@ -322,29 +335,7 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
   const renderStep2 = () => (
     <ScrollView style={styles.stepContent} contentContainerStyle={styles.stepContentContainer}>
       <Text style={styles.stepTitle}>Add quick details</Text>
-      <Text style={styles.stepHint}>Help others find your problem</Text>
-
-      {/* Category */}
-      <Text style={styles.fieldLabel}>Category</Text>
-      <View style={styles.chipGrid}>
-        {CATEGORIES.map((cat) => (
-          <TouchableOpacity
-            key={cat.id}
-            style={[
-              styles.chip,
-              categoryId === cat.id && styles.chipActive
-            ]}
-            onPress={() => setCategoryId(cat.id)}
-          >
-            <Text style={[
-              styles.chipText,
-              categoryId === cat.id && styles.chipTextActive
-            ]}>
-              {cat.name}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <Text style={styles.stepHint}>Optional. Helps people who feel the same find it.</Text>
 
       {/* Frequency */}
       <Text style={styles.fieldLabel}>Frequency</Text>
@@ -487,23 +478,33 @@ export default function PostWizard({ onComplete, onCancel, initialCommunityId, i
         {/* Footer */}
         <View style={styles.footer}>
           {step === 1 ? (
-            <TouchableOpacity 
-              style={[styles.primaryButton, !isStep1Valid && styles.buttonDisabled]} 
-              onPress={handleContinue}
-              disabled={!isStep1Valid}
-            >
-              <Text style={[styles.primaryButtonText, !isStep1Valid && styles.buttonDisabledText]}>Continue</Text>
-              {isStep1Valid && <Ionicons name="arrow-forward" size={20} color={colors.white} />}
-            </TouchableOpacity>
+            <View style={styles.footerRow}>
+              <TouchableOpacity
+                style={[styles.skipButton, !isStep1Valid && styles.buttonDisabled]}
+                onPress={handleContinue}
+                disabled={!isStep1Valid || isSubmitting}
+                data-testid="add-details-btn"
+              >
+                <Text style={styles.skipButtonText}>Add details</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.doneButton, (!isStep1Valid || isSubmitting) && styles.buttonDisabled]}
+                onPress={handleSubmit}
+                disabled={!isStep1Valid || isSubmitting}
+                data-testid="post-now-btn"
+              >
+                {isSubmitting ? (
+                  <ActivityIndicator color={colors.white} size="small" />
+                ) : (
+                  <>
+                    <Ionicons name="checkmark" size={20} color={colors.white} />
+                    <Text style={styles.doneButtonText}>Post</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
           ) : (
             <View style={styles.footerRow}>
-              <TouchableOpacity 
-                style={styles.skipButton} 
-                onPress={handleSkip}
-                disabled={isSubmitting}
-              >
-                <Text style={styles.skipButtonText}>Skip details</Text>
-              </TouchableOpacity>
               
               <TouchableOpacity 
                 style={[styles.doneButton, isSubmitting && styles.buttonDisabled]} 

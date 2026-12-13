@@ -97,6 +97,78 @@ export async function hasPushPermission(): Promise<boolean> {
   }
 }
 
+/**
+ * Register this device's push token, but only if the OS already granted permission.
+ * Never shows the system prompt: that is only asked from a moment where it makes sense
+ * (after the first frikt, or after joining a community). iOS only lets us ask once.
+ */
+async function registerPushTokenIfGranted(): Promise<string | undefined> {
+  if (!Device.isDevice) return undefined;
+  if (Platform.OS === 'android') {
+    await Notifications.setNotificationChannelAsync('default', {
+      name: 'default',
+      importance: Notifications.AndroidImportance.MAX,
+      vibrationPattern: [0, 250, 250, 250],
+    });
+  }
+  const { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') return undefined;
+  try {
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId;
+    const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    await api.registerPushToken(token, Platform.OS);
+    await rememberPushToken(token);
+    await AsyncStorage.setItem(LAST_TOKEN_REGISTRATION_KEY, Date.now().toString());
+    await syncBadgeWithUnreadCount();
+    return token;
+  } catch (error) {
+    console.error('Error getting push token:', error);
+    return undefined;
+  }
+}
+
+/** Show the system permission prompt now (after our own explanation) and register. */
+export async function enablePushNotifications(): Promise<boolean> {
+  if (!Device.isDevice) return false;
+  try {
+    const { status } = await Notifications.requestPermissionsAsync();
+    if (status !== 'granted') return false;
+    await registerPushTokenIfGranted();
+    return true;
+  } catch (e) {
+    console.warn('[notifications] enable failed:', e);
+    return false;
+  }
+}
+
+const PUSH_PROMPT_KEY = 'push_prompt_last_shown';
+const PUSH_PROMPT_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000;
+export type PushPromptReason = 'post' | 'join' | 'create';
+let pushPromptListener: ((reason: PushPromptReason) => void) | null = null;
+
+/** The app's PushPrompt component registers itself here. */
+export function setPushPromptListener(listener: ((reason: PushPromptReason) => void) | null) {
+  pushPromptListener = listener;
+}
+
+/**
+ * Ask "Want to know when people relate?" at a meaningful moment, only if the OS has not
+ * been asked yet and we haven't asked in the last few days.
+ */
+export async function maybeAskForPush(reason: PushPromptReason): Promise<void> {
+  try {
+    if (!Device.isDevice || !pushPromptListener) return;
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'undetermined') return;
+    const last = await AsyncStorage.getItem(PUSH_PROMPT_KEY);
+    if (last && Date.now() - parseInt(last, 10) < PUSH_PROMPT_COOLDOWN_MS) return;
+    await AsyncStorage.setItem(PUSH_PROMPT_KEY, Date.now().toString());
+    pushPromptListener(reason);
+  } catch (e) {
+    console.warn('[notifications] maybeAskForPush failed:', e);
+  }
+}
+
 export function usePushNotifications(enabled: boolean = true) {
   const [expoPushToken, setExpoPushToken] = useState<string | undefined>();
   const [notification, setNotification] = useState<Notifications.Notification | undefined>();
@@ -184,43 +256,8 @@ export function usePushNotifications(enabled: boolean = true) {
   };
 
   async function registerForPushNotifications() {
-    if (!Device.isDevice) return;
-
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('default', {
-        name: 'default',
-        importance: Notifications.AndroidImportance.MAX,
-        vibrationPattern: [0, 250, 250, 250],
-      });
-    }
-
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
-    }
-
-    if (finalStatus !== 'granted') return;
-
-    try {
-      const projectId = Constants.expoConfig?.extra?.eas?.projectId;
-      const tokenData = await Notifications.getExpoPushTokenAsync({
-        projectId,
-      });
-      const token = tokenData.data;
-      setExpoPushToken(token);
-
-      await api.registerPushToken(token, Platform.OS);
-      await rememberPushToken(token);
-      await AsyncStorage.setItem(LAST_TOKEN_REGISTRATION_KEY, Date.now().toString());
-
-      // After registering token, sync badge with server (catches stale badges after fresh login)
-      await syncBadgeWithUnreadCount();
-    } catch (error) {
-      console.error('Error getting push token:', error);
-    }
+    const token = await registerPushTokenIfGranted();
+    if (token) setExpoPushToken(token);
   }
 
   return { expoPushToken, notification };

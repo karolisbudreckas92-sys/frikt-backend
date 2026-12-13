@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { requireAccount } from '@/src/services/browse';
 
 export default function Categories() {
   const router = useRouter();
@@ -51,6 +52,7 @@ export default function Categories() {
   }, []);
 
   const handleFollowCategory = async (categoryId: string, isFollowing: boolean) => {
+    if (!requireAccount(user, router, 'follow categories')) return;
     // Optimistic update - update UI immediately
     if (isFollowing) {
       setFollowedCategories(prev => prev.filter(id => id !== categoryId));

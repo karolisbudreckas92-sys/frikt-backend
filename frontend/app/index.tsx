@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, fonts} from '@/src/theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isBrowsing, setBrowsing } from '@/src/services/browse';
 
 export default function Index() {
   const router = useRouter();
@@ -12,6 +13,7 @@ export default function Index() {
   useEffect(() => {
     if (!isLoading) {
       if (user) {
+        setBrowsing(false);
         AsyncStorage.getItem('onboarding_complete').then((value) => {
           if (value === 'true') {
             router.replace('/(tabs)/home');
@@ -20,7 +22,8 @@ export default function Index() {
           }
         });
       } else {
-        router.replace('/(auth)/login');
+        // People who chose "Look around first" go straight to the feed
+        isBrowsing().then((browsing) => router.replace(browsing ? '/(tabs)/home' : '/(auth)/login'));
       }
     }
   }, [user, isLoading]);
