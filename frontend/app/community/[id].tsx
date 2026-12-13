@@ -16,6 +16,7 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import { maybeAskForPush } from '@/src/services/notifications';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar, { communityColors } from '@/src/components/CommunityAvatar';
 import Toast from 'react-native-root-toast';
@@ -104,7 +105,7 @@ export default function CommunityDetail() {
     // (The server reports has_access=true for every public/unlisted community, so check
     // membership instead.)
     if (community.visibility && community.visibility !== 'private' && !community.is_member && !community.is_owner) {
-      api.accessCommunity(community.id).catch(() => {});
+      api.accessCommunity(community.id).then(() => maybeAskForPush('join')).catch(() => {});
     }
     loadFeed();
   }, [community, sortBy, loadFeed]);
@@ -117,6 +118,7 @@ export default function CommunityDetail() {
       setCodeInput('');
       await loadCommunity();
       showToast('Unlocked ✓');
+      maybeAskForPush('join');
     } catch (err: any) {
       showToast(err.response?.data?.detail || 'Invalid access code', true);
     } finally {

@@ -10,6 +10,7 @@ import * as Sharing from 'expo-sharing';
 import Toast from 'react-native-root-toast';
 import { colors, fonts, radius } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import { maybeAskForPush } from '@/src/services/notifications';
 
 const CORAL = '#E85D3A';
 
@@ -32,6 +33,9 @@ export default function CommunityReady() {
 
   useEffect(() => {
     api.getCommunity(id!).then(setCommunity).catch(() => showToast('Could not load the community', true));
+    // A new owner wants to know when people post: good moment to offer notifications
+    const t = setTimeout(() => maybeAskForPush('create'), 1500);
+    return () => clearTimeout(t);
   }, [id]);
 
   const url = community?.slug ? `https://frikt.com/${community.slug}` : '';

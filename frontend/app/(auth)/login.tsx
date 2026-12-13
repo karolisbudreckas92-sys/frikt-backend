@@ -18,6 +18,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { colors, fonts} from '@/src/theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SocialSignInButtons from '@/src/components/SocialSignInButtons';
+import { setBrowsing } from '@/src/services/browse';
 
 // Custom Logo Mark Component - exact brand specs from SVG
 // SVG proportions: top=358, middle=336 (94%), bottom=214 (60%), dot r=50
@@ -203,6 +204,17 @@ export default function Login() {
                 </TouchableOpacity>
               </Link>
             </View>
+
+            <TouchableOpacity
+              onPress={async () => {
+                await setBrowsing(true);
+                router.replace('/(tabs)/home');
+              }}
+              style={{ alignSelf: 'center', paddingVertical: 14, marginTop: 4 }}
+              data-testid="browse-first-btn"
+            >
+              <Text style={[styles.footerText, { textDecorationLine: 'underline' }]}>Look around first</Text>
+            </TouchableOpacity>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

@@ -16,6 +16,10 @@ import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import { maybeAskForPush } from '@/src/services/notifications';
+import { takePendingLink } from '@/src/services/pendingLink';
+import { useAuth } from '@/src/context/AuthContext';
+import { requireAccount } from '@/src/services/browse';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
 import MissionBanner from '@/src/components/MissionBanner';
@@ -67,8 +71,15 @@ const extractSlug = (raw: string): string | null => {
 
 export default function Home() {
   const router = useRouter();
+  const { user } = useAuth();
   const [viewMode, setViewMode] = useState<ViewMode>('global');
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
+  // A link opened before having an account (community, frikt, claim): open it now
+  useEffect(() => {
+    takePendingLink().then((path) => {
+      if (path) setTimeout(() => router.push(path as any), 300);
+    });
+  }, []);
   useEffect(() => {
     if (viewParam === 'comm' || viewParam === 'global') {
       setViewMode(viewParam);
@@ -171,6 +182,7 @@ export default function Home() {
       await api.accessCommunity(c.id);
       showToast(`Joined ${c.name}`);
       await loadCommData();
+      maybeAskForPush('join');
     } catch (e: any) {
       showToast(e.response?.data?.detail || 'Could not join', true);
     }
@@ -208,6 +220,11 @@ export default function Home() {
           const data = await api.getCommunityBySlug(slug);
           if (data?.id) {
             setLinkInput('');
+            // A private community's link with the code included (…?k=…)
+            const key = raw.match(/[?&]k=([A-Za-z0-9_-]+)/)?.[1];
+            if (key && !data.has_access) {
+              await api.accessCommunity(data.id, undefined, key).catch(() => {});
+            }
             // Private communities without access show their own code screen
             // (a TextInput, so it works on Android too; Alert.prompt is iOS-only).
             router.push(`/community/${data.id}`);
@@ -228,6 +245,7 @@ export default function Home() {
   };
 
   const handleRelate = async (problemId: string, isRelated: boolean) => {
+    if (!requireAccount(user, router, 'relate')) return;
     setProblems(prev => prev.map(p => {
       if (p.id === problemId) {
         return {
@@ -272,7 +290,7 @@ export default function Home() {
       </TouchableOpacity>
       <TouchableOpacity
         style={[styles.toggleButton, viewMode === 'comm' && styles.toggleButtonActiveLocal]}
-        onPress={() => setViewMode('comm')}
+        onPress={() => { if (requireAccount(user, router, 'see and join communities')) setViewMode('comm'); }}
         data-testid="comm-toggle"
       >
         <Ionicons name="people" size={14} color={viewMode === 'comm' ? '#fff' : colors.textSecondary} />
@@ -508,7 +526,7 @@ export default function Home() {
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.headerButton}
-            onPress={() => router.push('/notifications')}
+            onPress={() => { if (requireAccount(user, router, 'get notifications')) router.push('/notifications'); }}
             activeOpacity={0.7}
           >
             <Ionicons name="notifications-outline" size={24} color={colors.text} />

@@ -506,7 +506,8 @@ class NotificationSettings(BaseModel):
     comment_replies: bool = True
     follows: bool = True
     trending: bool = True
-    local_new_frikts: bool = True  # Notify when new frikt posted in my Local
+    local_new_frikts: bool = True  # New frikts in communities I run (owner)
+    community_new_frikts: bool = False  # New frikts in communities I joined (opt-in)
 
 class NotificationSettingsUpdate(BaseModel):
     push_notifications: Optional[bool] = None  # Global toggle
@@ -516,6 +517,7 @@ class NotificationSettingsUpdate(BaseModel):
     follows: Optional[bool] = None
     trending: Optional[bool] = None
     local_new_frikts: Optional[bool] = None
+    community_new_frikts: Optional[bool] = None
 
 # Report Model (for posts and comments)
 REPORT_REASONS = ["spam", "harassment", "hate", "sexual", "other", "abuse", "off-topic", "duplicate"]
@@ -2119,8 +2121,13 @@ async def get_problems(
     limit: int = 50,
     skip: int = 0,
     sort_by: Optional[str] = None,  # For local feed: "trending", "new", "top"
-    user: dict = Depends(require_auth)  # Changed from get_current_user to require_auth for security
+    user: Optional[dict] = Depends(get_current_user)
 ):
+    # Without an account ("Look around first" in the app) only the global feeds and
+    # category feeds are readable: they're public on frikt.com anyway. Communities and
+    # search still need an account.
+    if not user and (feed == "local" or community_id or (search is not None)):
+        raise HTTPException(status_code=401, detail="Not authenticated")
     # Handle empty search - return empty results instead of 404
     if search is not None:
         search = search.strip()
@@ -2452,10 +2459,15 @@ async def get_problem(problem_id: str, user: dict = Depends(get_current_user)):
     
     # For local frikts, include community info and membership status
     if problem.get("is_local") and problem.get("community_id"):
-        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "name": 1, "id": 1, "owner_user_id": 1})
+        community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "name": 1, "id": 1, "owner_user_id": 1, "slug": 1, "read_mode": 1})
         result["community_name"] = community["name"] if community else None
+        # For share links (frikt.com/<slug>); suggestion boxes are never shared
+        result["community_slug"] = community.get("slug") if community and not is_owner_only(community) else None
         # Lets the app show "Remove from community" to the community's owner
         result["viewer_is_community_owner"] = bool(community) and is_community_owner(user, community)
+        if result["viewer_is_community_owner"] and is_owner_only(community) and not problem.get("owner_seen_at"):
+            # Suggestion box: the sender can see on the web that the owner read it
+            await db.problems.update_one({"id": problem_id}, {"$set": {"owner_seen_at": datetime.utcnow()}})
         if user:
             membership = await db.community_members.find_one({"user_id": user["id"], "community_id": problem["community_id"]})
             result["viewer_is_community_member"] = membership is not None
@@ -5301,37 +5313,35 @@ async def send_notification_to_user(user_id: str, title: str, body: str, data: d
     await send_push_notification(tokens, title, body, data, badge=unread_count)
 
 async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, problem_title: str, author_id: str, author_name: str):
-    """Push notification to all members of a local community when a new frikt
-    is posted there. Skips the author. Respects users' per-user
-    notification_settings.local_new_frikts (default True)."""
+    """Tell people about a new frikt in a community. The owner is told by default
+    (setting local_new_frikts, "communities I run"). Members are only told if they turned
+    on community_new_frikts ("communities I joined"): in a big community a push for every
+    frikt would be spam. Suggestion boxes only ever notify the owner."""
     try:
-        # Get all members of this community except the author
-        members_cursor = db.community_members.find(
-            {"community_id": community_id, "user_id": {"$ne": author_id}},
-            {"_id": 0, "user_id": 1}
-        )
-        member_ids = [m["user_id"] async for m in members_cursor]
         box = await db.communities.find_one({"id": community_id}, {"_id": 0, "read_mode": 1, "owner_user_id": 1})
-        if is_owner_only(box):
-            # Suggestion box: the content goes to the owner only
-            owner_id = (box or {}).get("owner_user_id")
-            member_ids = [owner_id] if owner_id and owner_id != author_id else []
-        if not member_ids:
+        owner_id = (box or {}).get("owner_user_id")
+        member_ids = []
+        if not is_owner_only(box):
+            member_ids = [m["user_id"] async for m in db.community_members.find(
+                {"community_id": community_id, "user_id": {"$nin": [author_id, owner_id]}},
+                {"_id": 0, "user_id": 1})]
+        candidates = member_ids + ([owner_id] if owner_id and owner_id != author_id else [])
+        if not candidates:
             return
 
-        # Filter to those who have local_new_frikts enabled (or no settings → default True)
-        settings_cursor = db.notification_settings.find(
-            {"user_id": {"$in": member_ids}},
-            {"_id": 0, "user_id": 1, "push_notifications": 1, "local_new_frikts": 1}
-        )
-        opted_out = set()
-        async for s in settings_cursor:
-            if s.get("push_notifications") is False:
-                opted_out.add(s["user_id"])
-            elif s.get("local_new_frikts") is False:
-                opted_out.add(s["user_id"])
-
-        target_ids = [uid for uid in member_ids if uid not in opted_out]
+        settings = {s["user_id"]: s async for s in db.notification_settings.find(
+            {"user_id": {"$in": candidates}},
+            {"_id": 0, "user_id": 1, "push_notifications": 1, "local_new_frikts": 1, "community_new_frikts": 1})}
+        target_ids = []
+        for uid in candidates:
+            st = settings.get(uid, {})
+            if st.get("push_notifications") is False:
+                continue
+            if uid == owner_id:
+                if st.get("local_new_frikts", True):
+                    target_ids.append(uid)
+            elif st.get("community_new_frikts", False):
+                target_ids.append(uid)
         if not target_ids:
             return
 
@@ -5512,6 +5522,7 @@ async def get_push_settings(user: dict = Depends(require_auth)):
         "follows": settings.get("follows", True),
         "trending": settings.get("trending", True),
         "local_new_frikts": settings.get("local_new_frikts", True),
+        "community_new_frikts": settings.get("community_new_frikts", False),
     }
 
 @api_router.put("/push/settings")
@@ -5664,12 +5675,12 @@ async def delete_feedback(feedback_id: str, admin: dict = Depends(require_admin)
 COMMUNITY_VISIBILITIES = ("public", "unlisted", "private")
 
 # Never returned to regular users (owners get the access code via owner_community()).
-COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email", "blocked_user_ids")
+COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email", "blocked_user_ids", "invite_key")
 
 # Slugs that would collide with frikt.com pages or are otherwise confusing.
 RESERVED_SLUGS = {
     # current frikt.com (Lovable) pages
-    "letitgo", "privacy", "terms", "vision", "f",
+    "letitgo", "privacy", "terms", "vision", "f", "notify", "claim", "email",
     # likely future pages / infrastructure
     "api", "app", "www", "admin", "administrator", "login", "logout", "signin", "signup",
     "register", "account", "settings", "profile", "dashboard", "about", "help", "support",
@@ -5978,6 +5989,7 @@ class CommunityUpdate(BaseModel):
 
 class CommunityAccessRequest(BaseModel):
     code: Optional[str] = None
+    key: Optional[str] = None  # invite key from a link with the code included
 
 
 def generate_access_code() -> str:
@@ -6237,6 +6249,9 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
             await ensure_codes_available([code], exclude_community_id=community_id)
             updates["active_code"] = code
             updates["access_codes"] = [code]
+    if new_visibility != "private" or "active_code" in updates:
+        # A new code (or no code at all) makes old "code included" links stop working
+        updates["invite_key"] = None
     if data.prompt is not None:
         prompt = data.prompt.strip()
         check_profanity(prompt)
@@ -6271,7 +6286,8 @@ async def access_community(request: Request, community_id: str, data: CommunityA
     if not await user_has_community_access(user, community):
         code = (data.code or "").strip().upper()
         codes = community.get("access_codes") or [community.get("active_code")]
-        if not code or code not in codes:
+        key_ok = bool(data.key) and bool(community.get("invite_key")) and secrets.compare_digest(data.key, community["invite_key"])
+        if not key_ok and (not code or code not in codes):
             raise HTTPException(status_code=403, detail="Invalid access code")
     await add_community_access(user["id"], community_id)
     item = public_community(await community_stats(community))
@@ -6645,7 +6661,7 @@ async def get_guest_from_credentials(credentials: Optional[HTTPAuthorizationCred
         return None
     if not payload.get("guest") or not payload.get("sub"):
         return None
-    guest = await db.users.find_one({"id": payload["sub"], "is_guest": True})
+    guest = await db.users.find_one({"id": payload["sub"], "is_guest": True, "status": {"$ne": "merged"}})
     return guest
 
 
@@ -6741,6 +6757,8 @@ def web_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
         "author_avatar_url": problem.get("user_avatar_url"),
         "is_mine": bool(guest) and problem.get("user_id") == guest["id"],
         "user_has_related": problem["id"] in related_ids,
+        # Suggestion boxes: whether the owner has opened it (shown to the sender only)
+        "seen_by_owner": bool(problem.get("owner_seen_at")) if bool(guest) and problem.get("user_id") == guest["id"] else None,
     }
 
 
@@ -6749,7 +6767,9 @@ class WebFriktCreate(BaseModel):
 
 
 class WebUnlockRequest(BaseModel):
-    code: str = Field(..., min_length=1, max_length=32)
+    code: Optional[str] = Field(None, max_length=32)
+    # Invite key from a "QR with the code included" link (frikt.com/<slug>?k=...)
+    key: Optional[str] = Field(None, max_length=64)
 
 
 @api_router.get("/web/communities/{slug}")
@@ -6799,10 +6819,15 @@ async def web_unlock_community(slug: str, data: WebUnlockRequest, request: Reque
     community = await get_web_community(slug)
     if not community_requires_code(community):
         return {"access_token": None, "unlocked": True}
-    code = data.code.strip().upper()
     codes = community.get("access_codes") or [community.get("active_code")]
-    if code not in codes:
-        raise HTTPException(status_code=403, detail="Invalid access code")
+    if data.key:
+        if not community.get("invite_key") or not secrets.compare_digest(data.key, community["invite_key"]):
+            raise HTTPException(status_code=403, detail="This invite link has expired. Ask for a new one or enter the code.")
+        code = codes[0]
+    else:
+        code = (data.code or "").strip().upper()
+        if not code or code not in codes:
+            raise HTTPException(status_code=403, detail="Invalid access code")
     return {"access_token": create_community_access_token(community["id"], code), "unlocked": True}
 
 
@@ -6998,6 +7023,50 @@ async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Req
     return {"reported": True, "guest_token": new_token, "guest_name": guest["displayName"]}
 
 
+@api_router.get("/web/frikts/{problem_id}/comments")
+async def web_list_comments(problem_id: str, request: Request,
+                            credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Comments, read-only, for the web. Global frikts: everyone. Community frikts: whoever
+    can open the community. Suggestion boxes: only the sender, who sees the owner's replies."""
+    problem = await db.problems.find_one({"id": problem_id}, {"_id": 0})
+    if not problem or problem.get("is_hidden") or problem.get("status") != "active":
+        raise HTTPException(status_code=404, detail="Frikt not found")
+    guest = await get_guest_from_credentials(credentials)
+    owner_id = None
+    only_owner_replies = False
+    if problem.get("is_local"):
+        community = await db.communities.find_one({"id": problem.get("community_id")}, {"_id": 0})
+        if not community:
+            raise HTTPException(status_code=404, detail="Frikt not found")
+        owner_id = community.get("owner_user_id")
+        if is_owner_only(community):
+            if not guest or guest["id"] != problem["user_id"]:
+                raise HTTPException(status_code=404, detail="Frikt not found")
+            only_owner_replies = True
+        else:
+            require_web_access(request, community)
+    query = {"problem_id": problem_id, "status": "active"}
+    if only_owner_replies:
+        query["user_id"] = owner_id
+    else:
+        shadowbanned = await get_shadowbanned_user_ids()
+        if shadowbanned:
+            query["user_id"] = {"$nin": shadowbanned}
+    comments = await db.comments.find(query, {"_id": 0}).sort("created_at", 1).to_list(200)
+    return [
+        {
+            "id": c["id"],
+            "content": c["content"],
+            "author_name": c.get("user_name"),
+            "created_at": c.get("created_at"),
+            "is_reply": bool(c.get("parent_comment_id")),
+            "by_owner": bool(owner_id) and c.get("user_id") == owner_id,
+            "is_mine": bool(guest) and c.get("user_id") == guest["id"],
+        }
+        for c in comments
+    ]
+
+
 # ---------- Global frikts from the web (frikt.com landing and frikt.com/f/<id>) ----------
 
 GUEST_DAILY_GLOBAL_LIMIT = 5
@@ -7085,6 +7154,332 @@ async def web_get_global_frikt(problem_id: str, credentials: HTTPAuthorizationCr
     if problem["user_id"] in await get_shadowbanned_user_ids() and not (guest and guest["id"] == problem["user_id"]):
         raise HTTPException(status_code=404, detail="Frikt not found")
     return web_global_frikt(problem, guest, await web_related_ids(guest, [problem_id]))
+
+
+# ===================== EMAIL, WEB-TO-APP, INVITE KEYS, WEEKLY SUMMARIES =====================
+
+WEB_BASE_URL = os.environ.get("WEB_BASE_URL", "https://frikt.com").rstrip("/")
+
+
+def email_enabled() -> bool:
+    return bool(RESEND_AVAILABLE and RESEND_API_KEY)
+
+
+def email_layout(title: str, body_html: str, footer_html: str = "") -> str:
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{html_escape(title)}</title></head>
+<body style="margin:0;padding:24px;background:#F6F4F0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1E1E1E">
+<div style="max-width:560px;margin:0 auto">
+<p style="font-size:26px;font-weight:800;color:#D24E2B;margin:0 0 16px">frikt</p>
+<div style="background:#fff;border-radius:20px;padding:28px">{body_html}</div>
+<p style="font-size:12px;color:#8F8A84;line-height:1.5;margin:16px 4px 0">{footer_html}</p>
+</div></body></html>"""
+
+
+def email_button(url: str, label: str) -> str:
+    return (f'<a href="{html_escape(url)}" style="display:inline-block;background:#D24E2B;color:#fff;'
+            f'text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">{html_escape(label)}</a>')
+
+
+async def send_email(to: str, subject: str, html: str, text: str) -> bool:
+    if not email_enabled():
+        logger.warning("Email not configured (RESEND_API_KEY): not sending")
+        return False
+    try:
+        await asyncio.to_thread(resend.Emails.send, {"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": html, "text": text})
+        return True
+    except Exception as e:
+        logger.error(f"Email send failed: {e}")
+        return False
+
+
+def html_escape(value) -> str:
+    import html as _html
+    return _html.escape(str(value or ""), quote=True)
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_purpose_token(subject_id: str, purpose: str, days: Optional[int] = None) -> str:
+    payload = {"sub": subject_id, "type": purpose}
+    if days:
+        payload["exp"] = datetime.utcnow() + timedelta(days=days)
+    return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def read_purpose_token(token: str, purpose: str) -> Optional[str]:
+    try:
+        payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    return payload.get("sub") if payload.get("type") == purpose else None
+
+
+def frikt_web_url(problem: dict, slugs: dict) -> str:
+    if not problem.get("is_local"):
+        return f"{WEB_BASE_URL}/f/{problem['id']}"
+    slug = slugs.get(problem.get("community_id"))
+    return f"{WEB_BASE_URL}/{slug}" if slug else WEB_BASE_URL
+
+
+# ---------- 1. Email updates for people who post on the web (double opt-in) ----------
+
+class WebNotifyRequest(BaseModel):
+    email: EmailStr
+
+
+class WebTokenRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=2000)
+
+
+def mask_email(email: str) -> str:
+    name, _, domain = (email or "").partition("@")
+    return f"{name[:2]}{'*' * max(1, len(name) - 2)}@{domain}" if domain else ""
+
+
+@api_router.get("/web/notify")
+async def web_notify_status(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    guest = await get_guest_from_credentials(credentials)
+    if not guest:
+        return {"email": None, "confirmed": False, "available": email_enabled()}
+    email = guest.get("notify_email") or guest.get("notify_email_pending")
+    return {"email": mask_email(email) if email else None, "confirmed": bool(guest.get("notify_email")),
+            "available": email_enabled()}
+
+
+@api_router.post("/web/notify")
+@limiter.limit("3/hour;6/day")
+async def web_notify_subscribe(data: WebNotifyRequest, request: Request,
+                               credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """'Email me when people relate': sends a confirmation link first (nothing else is sent
+    until it's confirmed). Only for a browser that has posted something."""
+    guest = await get_guest_from_credentials(credentials)
+    if not guest:
+        raise HTTPException(status_code=400, detail="Post something first, then we can tell you when people relate")
+    if not email_enabled():
+        raise HTTPException(status_code=503, detail="Email updates aren't available right now")
+    email = data.email.lower().strip()
+    token = secrets.token_urlsafe(24)
+    await db.users.update_one({"id": guest["id"]}, {"$set": {
+        "notify_email_pending": email, "notify_confirm_hash": _token_hash(token),
+        "notify_confirm_expires": datetime.utcnow() + timedelta(days=3)}})
+    link = f"{WEB_BASE_URL}/notify?confirm={token}"
+    html = email_layout("Confirm your email", f"""
+<h1 style="font-size:22px;margin:0 0 10px">One tap to get updates</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 20px">Confirm and we'll email you when people relate to or comment on what you posted on Frikt, at most once a day.</p>
+{email_button(link, "Confirm my email")}""", "If you didn't ask for this, ignore this email and nothing will be sent.")
+    sent = await send_email(email, "Confirm to get updates from Frikt", html,
+                            f"Confirm to get updates about what you posted on Frikt: {link}")
+    if not sent:
+        raise HTTPException(status_code=503, detail="We couldn't send the email. Try again later.")
+    return {"sent": True, "email": mask_email(email)}
+
+
+@api_router.post("/web/notify/confirm")
+@limiter.limit("20/hour")
+async def web_notify_confirm(data: WebTokenRequest, request: Request):
+    guest = await db.users.find_one({"notify_confirm_hash": _token_hash(data.token), "is_guest": True})
+    if not guest or (guest.get("notify_confirm_expires") and guest["notify_confirm_expires"] < datetime.utcnow()):
+        raise HTTPException(status_code=400, detail="This link has expired. Ask for a new one from the page where you posted.")
+    await db.users.update_one({"id": guest["id"]}, {
+        "$set": {"notify_email": guest.get("notify_email_pending"), "notify_last_digest_at": datetime.utcnow()},
+        "$unset": {"notify_confirm_hash": "", "notify_confirm_expires": "", "notify_email_pending": ""}})
+    return {"confirmed": True}
+
+
+@api_router.post("/web/notify/unsubscribe")
+@limiter.limit("20/hour")
+async def web_notify_unsubscribe(data: WebTokenRequest, request: Request):
+    guest_id = read_purpose_token(data.token, "unsubscribe")
+    if not guest_id:
+        raise HTTPException(status_code=400, detail="Invalid link")
+    await db.users.update_one({"id": guest_id}, {"$unset": {"notify_email": "", "notify_email_pending": ""}})
+    return {"unsubscribed": True}
+
+
+async def send_guest_digests():
+    """At most one email a day to web posters with a confirmed email, only when something
+    new happened on what they posted (relates or comments by others)."""
+    if not email_enabled():
+        return
+    cutoff = datetime.utcnow() - timedelta(hours=24)
+    guests = await db.users.find({"is_guest": True, "status": {"$ne": "merged"}, "notify_email": {"$exists": True, "$ne": None},
+                                  "$or": [{"notify_last_digest_at": {"$lt": cutoff}}, {"notify_last_digest_at": None}]},
+                                 {"_id": 0}).to_list(500)
+    for g in guests:
+        try:
+            since = g.get("notify_last_digest_at") or cutoff
+            problems = await db.problems.find({"user_id": g["id"], "status": "active", "is_hidden": {"$ne": True}},
+                                              {"_id": 0, "id": 1, "title": 1, "is_local": 1, "community_id": 1}).to_list(200)
+            if not problems:
+                continue
+            ids = [p["id"] for p in problems]
+            relates = await db.relates.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": g["id"]}, "created_at": {"$gt": since}})
+            comments = await db.comments.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": g["id"]}, "status": "active", "created_at": {"$gt": since}})
+            if relates + comments == 0:
+                continue
+            slugs = {c["id"]: c.get("slug") async for c in db.communities.find(
+                {"id": {"$in": list({p.get("community_id") for p in problems if p.get("community_id")})}}, {"_id": 0, "id": 1, "slug": 1})}
+            parts = []
+            if relates:
+                parts.append(f"{relates} {'person related' if relates == 1 else 'people related'}")
+            if comments:
+                parts.append(f"{comments} new {'comment' if comments == 1 else 'comments'}")
+            summary = " and ".join(parts)
+            items = "".join(
+                f'<p style="margin:0 0 10px"><a href="{html_escape(frikt_web_url(p, slugs))}" style="color:#1E1E1E;font-weight:700">'
+                f'{html_escape(p["title"])}</a></p>' for p in problems[:5])
+            claim = f"{WEB_BASE_URL}/claim/{create_purpose_token(g['id'], 'claim', days=30)}"
+            unsub = f"{WEB_BASE_URL}/notify?unsubscribe={create_purpose_token(g['id'], 'unsubscribe')}"
+            html = email_layout("Updates on what you posted", f"""
+<h1 style="font-size:22px;margin:0 0 10px">{html_escape(summary)} on what you posted</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 18px">See who feels the same:</p>
+{items}
+<p style="line-height:1.6;color:#5F5A55;margin:22px 0 14px">Get the Frikt app to reply and get told right away. Your frikts come with you:</p>
+{email_button(claim, "Keep my frikts in the app")}""",
+                f'You get this because you asked for updates on frikt.com. <a href="{html_escape(unsub)}" style="color:#8F8A84">Unsubscribe</a>')
+            sent = await send_email(g["notify_email"], f"{summary.capitalize()} on Frikt", html,
+                                    f"{summary} on what you posted on Frikt. {frikt_web_url(problems[0], slugs)}\nUnsubscribe: {unsub}")
+            if sent:
+                await db.users.update_one({"id": g["id"]}, {"$set": {"notify_last_digest_at": datetime.utcnow()}})
+        except Exception as e:
+            logger.error(f"Guest digest failed for {g.get('id')}: {e}")
+
+
+# ---------- 2. From the web to the app: keep what you posted as a guest ----------
+
+@api_router.post("/web/claim-link")
+@limiter.limit("20/hour")
+async def web_claim_link(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """A link that moves this browser's frikts into the visitor's app account."""
+    guest = await get_guest_from_credentials(credentials)
+    if not guest:
+        raise HTTPException(status_code=400, detail="Nothing to keep yet")
+    token = create_purpose_token(guest["id"], "claim", days=30)
+    return {"token": token, "url": f"{WEB_BASE_URL}/claim/{token}", "app_url": f"frikt://claim/{token}"}
+
+
+class ClaimGuestRequest(BaseModel):
+    token: str = Field(..., min_length=10, max_length=2000)
+
+
+@api_router.post("/auth/claim-guest")
+@limiter.limit("10/hour")
+async def claim_guest(request: Request, data: ClaimGuestRequest, user: dict = Depends(require_auth)):
+    """Move what a web visitor posted (frikts, relates, communities) into this account.
+    Frikts keep the anonymous name they were posted with."""
+    guest_id = read_purpose_token(data.token, "claim")
+    if not guest_id:
+        raise HTTPException(status_code=400, detail="This link has expired")
+    guest = await db.users.find_one({"id": guest_id, "is_guest": True}, {"_id": 0})
+    if not guest:
+        raise HTTPException(status_code=404, detail="Nothing to keep")
+    if guest.get("status") == "merged":
+        if guest.get("merged_into") == user["id"]:
+            return {"claimed_frikts": 0, "communities": [], "already": True}
+        raise HTTPException(status_code=409, detail="These frikts were already moved to another account")
+    if guest.get("status") == "banned":
+        raise HTTPException(status_code=403, detail="These frikts can't be moved")
+
+    moved = await db.problems.update_many({"user_id": guest_id}, {"$set": {"user_id": user["id"], "claimed_from_guest": guest_id}})
+    # Relates: keep them unless that would be a duplicate or a relate to the user's own frikt
+    async for r in db.relates.find({"user_id": guest_id}, {"_id": 0}):
+        problem = await db.problems.find_one({"id": r["problem_id"]}, {"_id": 0, "user_id": 1})
+        duplicate = await db.relates.find_one({"problem_id": r["problem_id"], "user_id": user["id"]}, {"_id": 1})
+        if duplicate or (problem and problem.get("user_id") == user["id"]):
+            await db.relates.delete_one({"problem_id": r["problem_id"], "user_id": guest_id})
+            await db.problems.update_one({"id": r["problem_id"], "relates_count": {"$gt": 0}}, {"$inc": {"relates_count": -1}})
+        else:
+            await db.relates.update_one({"problem_id": r["problem_id"], "user_id": guest_id}, {"$set": {"user_id": user["id"]}})
+    # Communities they posted in join their list; removals follow them
+    community_ids = await db.problems.distinct("community_id", {"user_id": user["id"], "claimed_from_guest": guest_id, "community_id": {"$ne": None}})
+    joined = []
+    for cid in community_ids:
+        community = await db.communities.find_one({"id": cid}, {"_id": 0})
+        if community and not is_blocked_from_community(guest, community):
+            await add_community_access(user["id"], cid)
+            joined.append(cid)
+    await db.communities.update_many({"blocked_user_ids": guest_id}, {"$addToSet": {"blocked_user_ids": user["id"]}})
+    await db.users.update_one({"id": guest_id}, {"$set": {"status": "merged", "merged_into": user["id"], "merged_at": datetime.utcnow()},
+                                                "$unset": {"notify_email": "", "notify_email_pending": ""}})
+    logger.info(f"Guest {guest_id} merged into {user['id']} ({moved.modified_count} frikts)")
+    return {"claimed_frikts": moved.modified_count, "communities": joined}
+
+
+# ---------- 3. Private communities: a link/QR with the code included ----------
+
+@api_router.post("/communities/{community_id}/invite-key")
+async def create_invite_key(community_id: str, rotate: bool = False, user: dict = Depends(require_auth)):
+    """Owner: a link that opens a private community without typing the code.
+    Anyone with it can get in; changing the code (or rotate=true) stops old links."""
+    community = await get_owned_community_or_403(community_id, user)
+    if not community_requires_code(community):
+        raise HTTPException(status_code=400, detail="Only private communities need this")
+    key = community.get("invite_key")
+    if rotate or not key:
+        key = secrets.token_urlsafe(9)
+        await db.communities.update_one({"id": community_id}, {"$set": {"invite_key": key}})
+    return {"key": key, "url": f"{WEB_BASE_URL}/{community['slug']}?k={key}"}
+
+
+@api_router.delete("/communities/{community_id}/invite-key")
+async def delete_invite_key(community_id: str, user: dict = Depends(require_auth)):
+    await get_owned_community_or_403(community_id, user)
+    await db.communities.update_one({"id": community_id}, {"$set": {"invite_key": None}})
+    return {"success": True}
+
+
+# ---------- 4. Weekly summary for community owners ----------
+
+async def send_weekly_owner_summaries():
+    now = datetime.utcnow()
+    week_ago = now - timedelta(days=7)
+    communities = await db.communities.find(
+        {"owner_user_id": {"$ne": None},
+         "$or": [{"last_summary_at": {"$lt": week_ago}}, {"last_summary_at": None, "created_at": {"$lt": week_ago}}]},
+        {"_id": 0}).to_list(200)
+    for c in communities:
+        try:
+            await db.communities.update_one({"id": c["id"]}, {"$set": {"last_summary_at": now}})
+            frikts = await db.problems.find({"community_id": c["id"], "is_local": True, "status": "active", "created_at": {"$gte": week_ago}},
+                                            {"_id": 0, "id": 1, "title": 1, "relates_count": 1}).to_list(1000)
+            if not frikts:
+                continue
+            top = sorted(frikts, key=lambda p: -(p.get("relates_count") or 0))[:3]
+            n = len(frikts)
+            message = f"This week in {c['name']}: {n} new {'frikt' if n == 1 else 'frikts'}. Most related: “{top[0]['title'][:70]}”"
+            await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": c["owner_user_id"], "type": "weekly_summary",
+                                               "problem_id": top[0]["id"], "message": message, "is_read": False, "created_at": now})
+            settings = await db.notification_settings.find_one({"user_id": c["owner_user_id"]}) or {}
+            if settings.get("push_notifications") is not False:
+                await send_notification_to_user(c["owner_user_id"], f"Your week in {c['name']}", message,
+                                                {"type": "weekly_summary", "communityId": c["id"]})
+            owner = await db.users.find_one({"id": c["owner_user_id"]}, {"_id": 0, "email": 1, "is_guest": 1})
+            email = c.get("owner_email") or (owner or {}).get("email")
+            if email and not (owner or {}).get("is_guest") and email_enabled():
+                items = "".join(f'<p style="margin:0 0 10px"><b>{html_escape(p["title"])}</b> '
+                                f'<span style="color:#D24E2B">{p.get("relates_count", 0)} relate</span></p>' for p in top)
+                html = email_layout(f"Your week in {c['name']}", f"""
+<h1 style="font-size:22px;margin:0 0 6px">Your week in {html_escape(c['name'])}</h1>
+<p style="color:#5F5A55;margin:0 0 18px">{n} new {'frikt' if n == 1 else 'frikts'}. What people related to most:</p>
+{items}
+<p style="color:#5F5A55;margin:18px 0 0">See everything in Insights, in the Frikt app.</p>""",
+                    "You get this weekly because you run this community on Frikt.")
+                await send_email(email, f"Your week in {c['name']}: {n} new frikts", html, message)
+        except Exception as e:
+            logger.error(f"Weekly summary failed for {c.get('id')}: {e}")
+
+
+async def engagement_loop():
+    """Background: guest email digests and weekly owner summaries, every 30 minutes."""
+    while True:
+        await asyncio.sleep(1800)
+        for job in (send_guest_digests, send_weekly_owner_summaries):
+            try:
+                await job()
+            except Exception as e:
+                logger.error(f"{job.__name__} failed: {e}")
 
 
 # ===================== ADMIN COMMUNITY ROUTES =====================
@@ -7630,6 +8025,7 @@ async def log_storage_report():
 async def startup_event():
     """Start background tasks on app startup."""
     asyncio.create_task(notification_batch_processor())
+    asyncio.create_task(engagement_loop())
     
     # Communities v2: users can be in many communities. Replace the old one-community-per-user
     # index with one-row-per-(user, community), and give existing communities a slug.

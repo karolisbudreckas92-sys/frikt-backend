@@ -1,10 +1,23 @@
 import React from 'react';
-import { Tabs } from 'expo-router';
+import { Tabs, useRouter } from 'expo-router';
+import { useAuth } from '@/src/context/AuthContext';
+import { requireAccount } from '@/src/services/browse';
 import { View, StyleSheet, Platform } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 
 export default function TabsLayout() {
+  const { user } = useAuth();
+  const router = useRouter();
+  // Looking around without an account: posting and the profile need one
+  const gate = (action: string) => ({
+    tabPress: (e: any) => {
+      if (!user) {
+        e.preventDefault();
+        requireAccount(user, router, action);
+      }
+    },
+  });
   return (
     <Tabs
       screenOptions={{
@@ -35,6 +48,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="post"
+        listeners={gate('post a frikt')}
         options={{
           title: 'Post',
           tabBarIcon: ({ color, focused }) => (
@@ -47,6 +61,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="search"
+        listeners={gate('search')}
         options={{
           title: 'Search',
           tabBarIcon: ({ color, size }) => (
@@ -56,6 +71,7 @@ export default function TabsLayout() {
       />
       <Tabs.Screen
         name="profile"
+        listeners={gate('have a profile')}
         options={{
           title: 'Profile',
           tabBarIcon: ({ color, size }) => (

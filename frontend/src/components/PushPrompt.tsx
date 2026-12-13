@@ -1,0 +1,71 @@
+import React, { useEffect, useState } from 'react';
+import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, fonts } from '@/src/theme/colors';
+import { enablePushNotifications, setPushPromptListener, PushPromptReason } from '@/src/services/notifications';
+
+const COPY: Record<PushPromptReason, { title: string; body: string }> = {
+  post: {
+    title: 'Want to know when people relate?',
+    body: "We'll tell you when someone relates to or comments on your frikt. Nothing else unless you turn it on.",
+  },
+  join: {
+    title: 'Hear back from your community?',
+    body: 'Get told when people relate to or reply to what you post here. You can choose more in Settings.',
+  },
+  create: {
+    title: 'Know when your people post?',
+    body: "We'll tell you when someone posts in your community, so you never miss what's bothering them.",
+  },
+};
+
+/** Our own explanation before the one-time system permission prompt. Mounted once in the root layout. */
+export default function PushPrompt() {
+  const [reason, setReason] = useState<PushPromptReason | null>(null);
+
+  useEffect(() => {
+    setPushPromptListener((r) => setReason(r));
+    return () => setPushPromptListener(null);
+  }, []);
+
+  if (!reason) return null;
+  const copy = COPY[reason];
+  return (
+    <Modal transparent animationType="fade" visible onRequestClose={() => setReason(null)}>
+      <View style={styles.backdrop}>
+        <View style={styles.card}>
+          <View style={styles.icon}>
+            <Ionicons name="notifications" size={28} color="#fff" />
+          </View>
+          <Text style={styles.title}>{copy.title}</Text>
+          <Text style={styles.body}>{copy.body}</Text>
+          <TouchableOpacity
+            style={styles.primary}
+            onPress={async () => {
+              setReason(null);
+              await enablePushNotifications();
+            }}
+            data-testid="push-prompt-yes"
+          >
+            <Text style={styles.primaryText}>Turn on notifications</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.secondary} onPress={() => setReason(null)} data-testid="push-prompt-no">
+            <Text style={styles.secondaryText}>Not now</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
+  card: { backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, paddingBottom: 40, alignItems: 'center' },
+  icon: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#E85D3A', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  title: { fontSize: 22, fontFamily: fonts.bold, color: colors.text, textAlign: 'center' },
+  body: { fontSize: 15, color: colors.textSecondary, textAlign: 'center', marginTop: 8, lineHeight: 21 },
+  primary: { backgroundColor: '#E85D3A', borderRadius: 24, paddingVertical: 15, alignSelf: 'stretch', alignItems: 'center', marginTop: 22 },
+  primaryText: { color: '#fff', fontSize: 16, fontFamily: fonts.bold },
+  secondary: { paddingVertical: 14, alignSelf: 'stretch', alignItems: 'center' },
+  secondaryText: { color: colors.textSecondary, fontSize: 15, fontFamily: fonts.bold },
+});

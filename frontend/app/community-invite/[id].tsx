@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, ActivityIndicator, TextInput, Linking, Share, Alert,
-  KeyboardAvoidingView, Platform,
+  KeyboardAvoidingView, Platform, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -41,6 +41,9 @@ export default function CommunityInvite() {
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState(false);
   const cardRef = useRef<View>(null);
+  // Private communities: optionally put the code in the link/QR so people get straight in
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [keyBusy, setKeyBusy] = useState(false);
 
   useEffect(() => {
     api.getCommunity(id!).then((c) => {
@@ -57,7 +60,25 @@ export default function CommunityInvite() {
     );
   }
 
-  const url = `https://frikt.com/${community.slug}`;
+  const url = inviteUrl || `https://frikt.com/${community.slug}`;
+  const isPrivateOwner = community.requires_code && community.is_owner;
+  const toggleCodeInLink = async (on: boolean) => {
+    setKeyBusy(true);
+    try {
+      if (on) {
+        const r = await api.getInviteKey(community.id);
+        setInviteUrl(r.url);
+      } else {
+        await api.deleteInviteKey(community.id);
+        setInviteUrl(null);
+        showToast('Old links with the code stopped working');
+      }
+    } catch (e: any) {
+      showToast(e?.response?.data?.detail || 'Could not change the link', true);
+    } finally {
+      setKeyBusy(false);
+    }
+  };
   const question = community.prompt || `What's bugging you about ${community.name}?`;
   const subline = community.read_mode === 'owner'
     ? `Only ${community.name} reads it. No app needed.`
@@ -176,6 +197,22 @@ export default function CommunityInvite() {
             )
           ) : null}
 
+          {isPrivateOwner ? (
+            <View style={styles.codeRow} data-testid="invite-code-in-link">
+              <View style={{ flex: 1 }}>
+                <Text style={styles.codeRowTitle}>Include the code in the QR and link</Text>
+                <Text style={styles.codeRowText}>
+                  {inviteUrl
+                    ? 'Anyone with this QR or link gets in without typing the code. Turn it off to stop old ones working.'
+                    : `People will need the code (${community.access_code || 'see Manage'}) after scanning.`}
+                </Text>
+              </View>
+              {keyBusy ? <ActivityIndicator color="#E85D3A" /> : (
+                <Switch value={!!inviteUrl} onValueChange={toggleCodeInLink} trackColor={{ false: colors.border, true: '#E85D3A' }} thumbColor="#fff" />
+              )}
+            </View>
+          ) : null}
+
           {/* Colors */}
           <View style={styles.themes}>
             {THEMES.map((t) => (
@@ -211,6 +248,9 @@ export default function CommunityInvite() {
 }
 
 const styles = StyleSheet.create({
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch', backgroundColor: colors.surface, borderRadius: 16, padding: 14, marginTop: 16 },
+  codeRowTitle: { fontSize: 15, fontFamily: fonts.bold, color: colors.text },
+  codeRowText: { fontSize: 13, color: colors.textSecondary, marginTop: 3, lineHeight: 18 },
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 8 },
