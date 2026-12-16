@@ -18,12 +18,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { formatDistanceToNow } from 'date-fns';
 import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import Toast from 'react-native-root-toast';
 import * as ImagePicker from 'expo-image-picker';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
 
 type Tab = 'overview' | 'feedback' | 'reports' | 'broadcast' | 'users' | 'audit' | 'communities' | 'activity';
 
@@ -177,16 +179,16 @@ export default function AdminPanel() {
     try {
       await api.dismissReport(reportId);
       setReports(reports.filter(r => r.id !== reportId));
-      Alert.alert('Success', 'Report dismissed');
+      showToast('Report dismissed');
     } catch (error: any) {
       const status = error?.response?.status;
       if (status === 404) {
         // Stale state — report no longer exists; just remove from list and refresh
         setReports(reports.filter(r => r.id !== reportId));
-        Alert.alert('Already actioned', 'This report was already handled. Refreshing the list.');
+        showToast('This report was already handled. Refreshing the list.');
         loadData(true);
       } else {
-        Alert.alert('Error', 'Failed to dismiss report');
+        showToast("Couldn't dismiss report. Try again.", true);
       }
     }
   };
@@ -200,16 +202,16 @@ export default function AdminPanel() {
       }
       await api.markReportReviewed(report.id);
       setReports(reports.filter(r => r.id !== report.id));
-      Alert.alert('Success', 'Content hidden');
+      showToast('Content hidden');
     } catch (error: any) {
       const status = error?.response?.status;
       if (status === 404) {
         // Content or report already gone — clean up stale UI
         setReports(reports.filter(r => r.id !== report.id));
-        Alert.alert('Already actioned', 'This content was already removed or the report was handled. Refreshing the list.');
+        showToast('This content was already removed or the report was handled. Refreshing the list.');
         loadData(true);
       } else {
-        Alert.alert('Error', 'Failed to hide content');
+        showToast("Couldn't hide content. Try again.", true);
       }
     }
   };
@@ -228,7 +230,7 @@ export default function AdminPanel() {
               await api.deleteProblemAdmin(report.target_id);
               try { await api.markReportReviewed(report.id); } catch (_) {}
               setReports(reports.filter(r => r.id !== report.id));
-              Alert.alert('Success', 'Frikt deleted permanently');
+              showToast('Frikt deleted permanently');
             } catch (error: any) {
               const status = error?.response?.status;
               if (status === 404) {
@@ -238,7 +240,7 @@ export default function AdminPanel() {
                 Alert.alert('Already deleted', 'This frikt was already removed. Refreshing the list.');
                 loadData(true);
               } else {
-                Alert.alert('Error', 'Failed to delete frikt');
+                showToast("Couldn't delete frikt. Try again.", true);
               }
             }
           },
@@ -260,9 +262,9 @@ export default function AdminPanel() {
             try {
               await api.banUser(userId);
               loadData();
-              Alert.alert('Success', 'User banned');
+              showToast('User banned');
             } catch (error: any) {
-              Alert.alert('Error', error.response?.data?.detail || 'Failed to ban user');
+              showToast(error.response?.data?.detail || "Couldn't ban user. Try again.", true);
             }
           }
         }
@@ -274,9 +276,9 @@ export default function AdminPanel() {
     try {
       await api.unbanUser(userId);
       loadData();
-      Alert.alert('Success', 'User unbanned');
+      showToast('User unbanned');
     } catch (error) {
-      Alert.alert('Error', 'Failed to unban user');
+      showToast("Couldn't unban user. Try again.", true);
     }
   };
 
@@ -301,7 +303,7 @@ export default function AdminPanel() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadData(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
       >
@@ -338,7 +340,7 @@ export default function AdminPanel() {
         <Text style={styles.sectionTitle}>Totals</Text>
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
-            <Ionicons name="people" size={20} color={colors.primary} />
+            <Ionicons name="people" size={20} color={colors.coral} />
             <Text style={styles.statValue}>{analytics.users?.total || 0}</Text>
             <Text style={styles.statLabel}>Users</Text>
           </View>
@@ -361,7 +363,7 @@ export default function AdminPanel() {
             onPress={() => setActiveTab('reports')}
             activeOpacity={0.7}
           >
-            <Ionicons name="warning" size={24} color={colors.primary} />
+            <Ionicons name="warning" size={24} color={colors.coral} />
             <View style={styles.alertContent}>
               <Text style={styles.alertTitle}>{analytics.pending_reports} Pending Reports</Text>
               <Text style={styles.alertText}>Tap to review</Text>
@@ -439,27 +441,27 @@ export default function AdminPanel() {
           <>
             <Text style={[styles.sectionTitle, { marginTop: 16 }]}>LOCAL Communities</Text>
             <View style={styles.statsGrid}>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.total_communities}</Text>
                 <Text style={styles.statLabel}>Communities</Text>
               </View>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.total_members}</Text>
                 <Text style={styles.statLabel}>Members</Text>
               </View>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.local_frikts_total}</Text>
                 <Text style={styles.statLabel}>Local Frikts</Text>
               </View>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.local_frikts_today}</Text>
                 <Text style={styles.statLabel}>Local Today</Text>
               </View>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.local_frikts_week}</Text>
                 <Text style={styles.statLabel}>Local This Week</Text>
               </View>
-              <View style={[styles.statCard, { borderLeftColor: '#E85D3A' }]}>
+              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
                 <Text style={styles.statValue}>{analytics.local.pending_join_requests}</Text>
                 <Text style={styles.statLabel}>Pending Joins</Text>
               </View>
@@ -480,7 +482,7 @@ export default function AdminPanel() {
       ));
       setUnreadFeedbackCount(prev => Math.max(0, prev - 1));
     } catch (error) {
-      Alert.alert('Error', 'Failed to mark as read');
+      showToast("Couldn't mark as read. Try again.", true);
     }
   };
 
@@ -492,7 +494,7 @@ export default function AdminPanel() {
       ));
       setUnreadFeedbackCount(prev => prev + 1);
     } catch (error) {
-      Alert.alert('Error', 'Failed to mark as unread');
+      showToast("Couldn't mark as unread. Try again.", true);
     }
   };
 
@@ -513,9 +515,9 @@ export default function AdminPanel() {
               if (deleted && !deleted.is_read) {
                 setUnreadFeedbackCount(prev => Math.max(0, prev - 1));
               }
-              Alert.alert('Success', 'Feedback deleted');
+              showToast('Feedback deleted');
             } catch (error) {
-              Alert.alert('Error', 'Failed to delete feedback');
+              showToast("Couldn't delete feedback. Try again.", true);
             }
           }
         }
@@ -546,7 +548,7 @@ export default function AdminPanel() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadData(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
       >
@@ -692,8 +694,8 @@ export default function AdminPanel() {
                     style={[styles.actionBtn, styles.actionBtnDanger]}
                     onPress={() => handleHideContent(report)}
                   >
-                    <Ionicons name="eye-off-outline" size={18} color={colors.primary} />
-                    <Text style={[styles.actionBtnText, { color: colors.primary }]}>Hide</Text>
+                    <Ionicons name="eye-off-outline" size={18} color={colors.coral} />
+                    <Text style={[styles.actionBtnText, { color: colors.accentText }]}>Hide</Text>
                   </TouchableOpacity>
                   {report.target_type === 'problem' && (
                     <TouchableOpacity 
@@ -716,7 +718,7 @@ export default function AdminPanel() {
   const renderUsers = () => (
     <View style={styles.tabContent}>
       <View style={styles.totalCountBanner}>
-        <Ionicons name="people" size={20} color={colors.primary} />
+        <Ionicons name="people" size={20} color={colors.coral} />
         <Text style={styles.totalCountText}>Total Users: {users.length}</Text>
       </View>
       
@@ -760,7 +762,7 @@ export default function AdminPanel() {
             
             {user.role === 'admin' && (
               <View style={styles.adminBadge}>
-                <Ionicons name="shield-checkmark" size={14} color={colors.primary} />
+                <Ionicons name="shield-checkmark" size={14} color={colors.coral} />
                 <Text style={styles.adminBadgeText}>Admin</Text>
               </View>
             )}
@@ -801,7 +803,7 @@ export default function AdminPanel() {
   // Broadcast notification handlers
   const handleSendBroadcast = () => {
     if (!broadcastTitle.trim() || !broadcastBody.trim()) {
-      Alert.alert('Error', 'Please enter both title and body');
+      showToast('Please enter both title and body', true);
       return;
     }
     
@@ -834,7 +836,7 @@ export default function AdminPanel() {
       setBroadcastBody('');
       loadData(); // Refresh history
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to send notification');
+      showToast(error.response?.data?.detail || "Couldn't send notification. Try again.", true);
     } finally {
       setIsSendingBroadcast(false);
     }
@@ -914,7 +916,7 @@ export default function AdminPanel() {
           <Text style={styles.previewTitle}>Preview</Text>
           <View style={styles.previewNotification}>
             <View style={styles.previewIcon}>
-              <Ionicons name="notifications" size={20} color={colors.white} />
+              <Ionicons name="notifications" size={20} color={colors.onButton} />
             </View>
             <View style={styles.previewContent}>
               <Text style={styles.previewAppName}>FRIKT</Text>
@@ -939,10 +941,10 @@ export default function AdminPanel() {
           data-testid="broadcast-send-button"
         >
           {isSendingBroadcast ? (
-            <ActivityIndicator color={colors.white} size="small" />
+            <ActivityIndicator color={colors.onButton} size="small" />
           ) : (
             <>
-              <Ionicons name="send" size={18} color={colors.white} />
+              <Ionicons name="send" size={18} color={colors.onButton} />
               <Text style={styles.sendButtonText}>Send to all {totalUsers} users</Text>
             </>
           )}
@@ -991,7 +993,7 @@ export default function AdminPanel() {
                 <Ionicons 
                   name={getAuditIcon(log.action)} 
                   size={16} 
-                  color={colors.primary} 
+                  color={colors.coral} 
                 />
               </View>
               <Text style={styles.auditAction}>{formatAction(log.action)}</Text>
@@ -1039,10 +1041,10 @@ export default function AdminPanel() {
     try {
       await api.adminCreateCommunity(newCommName.trim(), newCommCode.trim(), newCommEmail.trim());
       setNewCommName(''); setNewCommCode(''); setNewCommEmail('');
-      Alert.alert('Success', 'Community created');
+      showToast('Community created');
       loadData();
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to create community');
+      showToast(error.response?.data?.detail || "Couldn't create community. Try again.", true);
     } finally {
       setIsCreatingComm(false);
     }
@@ -1053,10 +1055,10 @@ export default function AdminPanel() {
     try {
       await api.adminUpdateCommunityCode(communityId, newCode.trim());
       setChangeCodeId(null); setNewCode('');
-      Alert.alert('Success', 'Code updated');
+      showToast('Code updated');
       loadData();
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Failed to update code');
+      showToast(error.response?.data?.detail || "Couldn't update code. Try again.", true);
     }
   };
 
@@ -1072,7 +1074,7 @@ export default function AdminPanel() {
       const data = await api.adminExportCommunityData(communityId, period);
       await Share.share({ message: data.content, title: data.filename });
     } catch (error) {
-      Alert.alert('Error', 'Failed to export');
+      showToast("Couldn't export. Try again.", true);
     }
   };
 
@@ -1097,9 +1099,9 @@ export default function AdminPanel() {
           result.assets[0].mimeType || 'image/jpeg'
         );
         loadData();
-        Toast.show('Avatar updated', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: '#E85D3A', textColor: '#fff' });
+        Toast.show('Avatar updated', { duration: Toast.durations.SHORT, position: Toast.positions.BOTTOM, backgroundColor: colors.button, textColor: '#fff' });
       } catch (error) {
-        Alert.alert('Error', 'Failed to upload avatar');
+        showToast("Couldn't upload avatar. Try again.", true);
       }
     }
   };
@@ -1114,7 +1116,7 @@ export default function AdminPanel() {
     }
   };
 
-  const CORAL = '#E85D3A';
+  const CORAL = colors.coral;
 
   const renderCommunities = () => (
     <ScrollView
@@ -1133,7 +1135,7 @@ export default function AdminPanel() {
             {req.description && <Text style={{ fontSize: 13, color: colors.textSecondary, marginTop: 4 }}>{req.description}</Text>}
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
               <TouchableOpacity
-                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.button, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 }}
                 onPress={() => {
                   const subject = encodeURIComponent(`Re: Community request - ${req.community_name}`);
                   const body = encodeURIComponent(`Hi!\n\nRegarding your request to create the community "${req.community_name}" on Frikt:\n\n`);
@@ -1141,8 +1143,8 @@ export default function AdminPanel() {
                 }}
                 data-testid={`contact-request-${req.id}`}
               >
-                <Ionicons name="mail" size={14} color="#fff" />
-                <Text style={{ color: '#fff', fontSize: 12 }}>Contact</Text>
+                <Ionicons name="mail" size={14} color={colors.onButton} />
+                <Text style={{ color: colors.onButton, fontSize: 13 }}>Contact</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 }}
@@ -1151,13 +1153,13 @@ export default function AdminPanel() {
                     await api.adminDismissCommunityRequest(req.id);
                     loadData();
                   } catch (error) {
-                    Alert.alert('Error', 'Failed to dismiss request');
+                    showToast("Couldn't dismiss request. Try again.", true);
                   }
                 }}
                 data-testid={`dismiss-request-${req.id}`}
               >
                 <Ionicons name="close-circle" size={14} color={colors.textMuted} />
-                <Text style={{ color: colors.textMuted, fontSize: 12 }}>Dismiss</Text>
+                <Text style={{ color: colors.textMuted, fontSize: 13 }}>Dismiss</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1195,13 +1197,13 @@ export default function AdminPanel() {
           data-testid="admin-comm-email"
         />
         <TouchableOpacity
-          style={[styles.primaryButton, { backgroundColor: CORAL }, (!newCommName.trim() || !newCommCode.trim() || !newCommEmail.trim()) && { opacity: 0.5 }]}
+          style={[styles.primaryButton, { backgroundColor: colors.button }, (!newCommName.trim() || !newCommCode.trim() || !newCommEmail.trim()) && { opacity: 0.5 }]}
           onPress={handleCreateCommunity}
           disabled={!newCommName.trim() || !newCommCode.trim() || !newCommEmail.trim() || isCreatingComm}
           data-testid="admin-create-comm-btn"
         >
           {isCreatingComm ? (
-            <ActivityIndicator size="small" color="#fff" />
+            <ActivityIndicator size="small" color={colors.onButton} />
           ) : (
             <Text style={styles.primaryButtonText}>Create Community</Text>
           )}
@@ -1240,7 +1242,7 @@ export default function AdminPanel() {
             >
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 15, color: colors.text }}>{comm.name}</Text>
-                <Text style={{ fontSize: 12, color: colors.textMuted, marginTop: 2 }}>
+                <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 2 }}>
                   Code{(comm.access_codes && comm.access_codes.length > 1) ? 's' : ''}: {(comm.access_codes && comm.access_codes.length > 0) ? comm.access_codes.join(', ') : comm.active_code} | {comm.member_count} members | {comm.frikt_count} frikts
                   {comm.pending_join_requests > 0 && ` | ${comm.pending_join_requests} pending`}
                 </Text>
@@ -1258,24 +1260,24 @@ export default function AdminPanel() {
                     activeOpacity={0.7}
                     data-testid={`comm-avatar-picker-${comm.id}`}
                   >
-                    <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: CORAL, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
+                    <View style={{ width: 64, height: 64, borderRadius: 32, backgroundColor: colors.button, justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
                       {comm.avatar_url ? (
                         <Image source={{ uri: comm.avatar_url }} style={{ width: 64, height: 64, borderRadius: 32 }} />
                       ) : (
-                        <Ionicons name="location" size={28} color="#fff" />
+                        <Ionicons name="location" size={28} color={colors.onButton} />
                       )}
                     </View>
-                    <View style={{ position: 'absolute', bottom: 0, right: 0, backgroundColor: CORAL, borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.surface }}>
-                      <Ionicons name="camera" size={10} color="#fff" />
+                    <View style={{ position: 'absolute', bottom: 0, right: 0, backgroundColor: colors.button, borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center', borderWidth: 2, borderColor: colors.surface }}>
+                      <Ionicons name="camera" size={10} color={colors.onButton} />
                     </View>
                   </TouchableOpacity>
-                  <Text style={{ fontSize: 11, color: colors.textMuted, marginTop: 4 }}>Tap to change avatar</Text>
+                  <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 4 }}>Tap to change avatar</Text>
                 </View>
 
                 {/* Change Code */}
                 <View style={{ marginBottom: 12 }}>
                   <Text style={{ fontSize: 13, color: colors.text, marginBottom: 6 }}>Invite Codes</Text>
-                  <Text style={{ fontSize: 11, color: colors.textMuted, marginBottom: 6 }}>
+                  <Text style={{ fontSize: 13, color: colors.textMuted, marginBottom: 6 }}>
                     Separate multiple codes with commas. Each works independently.
                   </Text>
                   {changeCodeId === comm.id ? (
@@ -1289,7 +1291,7 @@ export default function AdminPanel() {
                         data-testid={`comm-code-input-${comm.id}`}
                       />
                       <TouchableOpacity
-                        style={[styles.primaryButton, { backgroundColor: CORAL, paddingHorizontal: 16 }]}
+                        style={[styles.primaryButton, { backgroundColor: colors.button, paddingHorizontal: 16 }]}
                         onPress={() => handleChangeCode(comm.id)}
                         data-testid={`comm-code-save-${comm.id}`}
                       >
@@ -1315,7 +1317,7 @@ export default function AdminPanel() {
                       }}
                       data-testid={`comm-code-edit-${comm.id}`}
                     >
-                      <Text style={{ fontSize: 15, color: CORAL }}>
+                      <Text style={{ fontSize: 15, color: colors.accentText }}>
                         {(comm.access_codes && comm.access_codes.length > 0)
                           ? comm.access_codes.join(', ')
                           : comm.active_code}
@@ -1330,24 +1332,24 @@ export default function AdminPanel() {
                   Join Requests ({joinReqs.length})
                 </Text>
                 {joinReqs.length === 0 ? (
-                  <Text style={{ fontSize: 12, color: colors.textMuted, marginBottom: 12 }}>No pending join requests</Text>
+                  <Text style={{ fontSize: 13, color: colors.textMuted, marginBottom: 12 }}>No pending join requests</Text>
                 ) : (
                   joinReqs.map((jr) => (
                     <View key={jr.id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border, opacity: jr.status === 'sent' ? 0.5 : 1 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontSize: 13, color: colors.text }}>{jr.user_email}</Text>
-                        {jr.message && <Text style={{ fontSize: 12, color: colors.textMuted }}>{jr.message}</Text>}
+                        {jr.message && <Text style={{ fontSize: 13, color: colors.textMuted }}>{jr.message}</Text>}
                       </View>
                       {jr.status === 'sent' ? (
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.border, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8 }}>
                           <Ionicons name="checkmark-circle" size={14} color={colors.textMuted} />
-                          <Text style={{ color: colors.textMuted, fontSize: 12 }}>Sent</Text>
+                          <Text style={{ color: colors.textMuted, fontSize: 13 }}>Sent</Text>
                         </View>
                       ) : (
                         <TouchableOpacity
                           style={{
                             flexDirection: 'row', alignItems: 'center', gap: 4,
-                            backgroundColor: CORAL, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8,
+                            backgroundColor: colors.button, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 8,
                           }}
                           onPress={() => {
                             handleSendCode(jr.user_email, comm.active_code, comm.name);
@@ -1355,8 +1357,8 @@ export default function AdminPanel() {
                           }}
                           data-testid={`send-code-${jr.id}`}
                         >
-                          <Ionicons name="mail" size={14} color="#fff" />
-                          <Text style={{ color: '#fff', fontSize: 12 }}>Send Code</Text>
+                          <Ionicons name="mail" size={14} color={colors.onButton} />
+                          <Text style={{ color: colors.onButton, fontSize: 13 }}>Send Code</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -1381,15 +1383,15 @@ export default function AdminPanel() {
                     data-testid={`member-search-${comm.id}`}
                   />
                   {(commMembers[comm.id]?.members || []).length === 0 ? (
-                    <Text style={{ fontSize: 12, color: colors.textMuted, marginBottom: 12 }}>No members found</Text>
+                    <Text style={{ fontSize: 13, color: colors.textMuted, marginBottom: 12 }}>No members found</Text>
                   ) : (
                     (commMembers[comm.id]?.members || []).map((member: any) => (
                       <View key={member.user_id} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
                         <View style={{ flex: 1 }}>
                           <Text style={{ fontSize: 13, color: colors.text }}>{member.username}</Text>
-                          <Text style={{ fontSize: 11, color: colors.textMuted }}>{member.email}</Text>
+                          <Text style={{ fontSize: 13, color: colors.textMuted }}>{member.email}</Text>
                         </View>
-                        <Text style={{ fontSize: 11, color: colors.textMuted }}>
+                        <Text style={{ fontSize: 13, color: colors.textMuted }}>
                           {member.joined_at ? new Date(member.joined_at).toLocaleDateString() : ''}
                         </Text>
                       </View>
@@ -1411,7 +1413,7 @@ export default function AdminPanel() {
                         }}
                         onPress={() => setExportPeriod(prev => ({ ...prev, [comm.id]: p }))}
                       >
-                        <Text style={{ fontSize: 12, color: period === p ? '#fff' : colors.textSecondary }}>
+                        <Text style={{ fontSize: 13, color: period === p ? '#fff' : colors.textSecondary }}>
                           {p === 'all' ? 'All time' : p === '7d' ? '7 days' : p === '30d' ? '30 days' : '90 days'}
                         </Text>
                       </TouchableOpacity>
@@ -1423,7 +1425,7 @@ export default function AdminPanel() {
                     data-testid={`export-${comm.id}`}
                   >
                     <Ionicons name="download-outline" size={16} color={CORAL} />
-                    <Text style={{ fontSize: 13, color: CORAL }}>Export {period === 'all' ? 'All' : period}</Text>
+                    <Text style={{ fontSize: 13, color: colors.accentText }}>Export {period === 'all' ? 'All' : period}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
@@ -1440,7 +1442,7 @@ export default function AdminPanel() {
     const iconFor = (type: string) => {
       switch (type) {
         case 'user_joined': return { name: 'person-add', color: '#4ECDC4' };
-        case 'problem_posted': return { name: 'create', color: '#E85D3A' };
+        case 'problem_posted': return { name: 'create', color: colors.accentText };
         case 'comment_posted': return { name: 'chatbubble', color: '#FFB347' };
         case 'relate_added': return { name: 'heart', color: '#FF6B6B' };
         default: return { name: 'ellipse', color: colors.textMuted };
@@ -1502,17 +1504,9 @@ export default function AdminPanel() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Admin Panel</Text>
-        <View style={styles.adminBadgeHeader}>
-          <Ionicons name="shield-checkmark" size={16} color={colors.primary} />
-        </View>
-      </View>
+      <ScreenHeader title="Admin Panel" />
 
-      <View style={styles.tabs}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabs} contentContainerStyle={styles.tabsContent}>
         {[
           { key: 'overview', label: 'Overview', icon: 'stats-chart' },
           { key: 'feedback', label: 'Feedback', icon: 'chatbox-ellipses' },
@@ -1527,12 +1521,15 @@ export default function AdminPanel() {
             key={tab.key}
             style={[styles.tab, activeTab === tab.key && styles.tabActive]}
             onPress={() => setActiveTab(tab.key as Tab)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: activeTab === tab.key }}
+            hitSlop={{ top: 4, bottom: 4 }}
           >
             <View style={styles.tabInner}>
               <Ionicons 
                 name={tab.icon as any} 
-                size={18} 
-                color={activeTab === tab.key ? colors.primary : colors.textMuted} 
+                size={16} 
+                color={activeTab === tab.key ? colors.coral : colors.secondary} 
               />
               {tab.key === 'feedback' && unreadFeedbackCount > 0 && (
                 <View style={styles.tabBadge}>
@@ -1547,11 +1544,11 @@ export default function AdminPanel() {
             </Text>
           </TouchableOpacity>
         ))}
-      </View>
+      </ScrollView>
 
       {isLoading ? (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.coral} />
         </View>
       ) : (
         <View style={styles.content}>
@@ -1588,8 +1585,8 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
   adminBadgeHeader: {
@@ -1597,52 +1594,22 @@ const styles = StyleSheet.create({
     padding: 6,
     borderRadius: radius.sm,
   },
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    paddingHorizontal: 4,
-  },
-  tab: {
-    flex: 1,
-    flexDirection: 'column',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 10,
-    gap: 2,
-  },
+  tabs: { flexGrow: 0, flexShrink: 0 },
+  tabsContent: { paddingHorizontal: 16, paddingBottom: 12, gap: 8 },
+  tab: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: colors.fill },
   tabInner: {
     position: 'relative',
   },
-  tabBadge: {
-    position: 'absolute',
-    top: -4,
-    right: -10,
-    backgroundColor: colors.error,
-    borderRadius: 8,
-    minWidth: 16,
-    height: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-  },
+  tabBadge: { position: 'absolute', top: -8, right: -10, backgroundColor: colors.button, borderRadius: 9, minWidth: 18, height: 18, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 4 },
   tabBadgeText: {
-    color: colors.white,
-    fontSize: 9,
-    fontFamily: fonts.bold,
+    color: colors.onButton,
+    fontSize: 11,
+    fontWeight: '700',
   },
-  tabActive: {
-    borderBottomWidth: 2,
-    borderBottomColor: colors.primary,
-  },
-  tabText: {
-    fontSize: 10,
-    fontFamily: fonts.medium,
-    color: colors.textMuted,
-  },
+  tabActive: { backgroundColor: colors.tint },
+  tabText: { fontSize: 15, fontWeight: '600', color: colors.label },
   tabTextActive: {
-    color: colors.primary,
+    color: colors.accentText,
   },
   loadingContainer: {
     flex: 1,
@@ -1657,12 +1624,11 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   sectionTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.textSecondary,
     marginBottom: 12,
     marginTop: 16,
-    textTransform: 'uppercase',
     letterSpacing: 0.5,
   },
   metricsGrid: {
@@ -1682,12 +1648,12 @@ const styles = StyleSheet.create({
   },
   metricValue: {
     fontSize: 28,
-    fontFamily: fonts.bold,
+    fontWeight: '700',
     color: colors.text,
   },
   metricLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 4,
   },
   statsGrid: {
@@ -1717,8 +1683,8 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   noDataText: {
-    fontSize: 14,
-    color: colors.textMuted,
+    fontSize: 15,
+    color: colors.secondary,
   },
   statsRow: {
     flexDirection: 'row',
@@ -1734,13 +1700,13 @@ const styles = StyleSheet.create({
   },
   statValue: {
     fontSize: 20,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
     marginTop: 8,
   },
   statLabel: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 2,
   },
   alertCard: {
@@ -1756,12 +1722,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   alertTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   alertText: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
   },
   infoCard: {
@@ -1790,17 +1756,17 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   rankNumber: {
-    fontSize: 16,
-    fontFamily: fonts.bold,
-    color: colors.primary,
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.accentText,
     width: 30,
   },
   topProblemContent: {
     flex: 1,
   },
   topProblemTitle: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
+    fontSize: 15,
+    fontWeight: '500',
     color: colors.text,
   },
   topProblemStats: {
@@ -1809,13 +1775,13 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   signalScore: {
-    fontSize: 11,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   topProblemStat: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   filterRow: {
     flexDirection: 'row',
@@ -1835,7 +1801,7 @@ const styles = StyleSheet.create({
   },
   totalCountText: {
     fontSize: 15,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   filterChip: {
@@ -1851,12 +1817,12 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   filterChipText: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.textSecondary,
   },
   filterChipTextActive: {
-    color: colors.white,
+    color: colors.onButton,
   },
   listContainer: {
     flex: 1,
@@ -1868,13 +1834,13 @@ const styles = StyleSheet.create({
     paddingVertical: 60,
   },
   emptyStateText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
     marginTop: 12,
-    fontFamily: fonts.medium,
+    fontWeight: '500',
   },
   emptyTitle: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
     marginTop: 12,
   },
@@ -1898,9 +1864,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   reportTypeText: {
-    fontSize: 10,
-    fontFamily: fonts.semibold,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '600',
   },
   reasonBadge: {
     backgroundColor: colors.softAmber,
@@ -1909,18 +1874,17 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   reasonText: {
-    fontSize: 10,
-    fontFamily: fonts.semibold,
+    fontSize: 11,
+    fontWeight: '600',
     color: colors.amber,
-    textTransform: 'uppercase',
   },
   reportTime: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginLeft: 'auto',
   },
   reporterInfo: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
     marginBottom: 8,
   },
@@ -1935,12 +1899,12 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   targetAuthor: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 4,
   },
   reportDetails: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
     fontStyle: 'italic',
     marginBottom: 8,
@@ -1963,8 +1927,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.softRed,
   },
   actionBtnText: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.textSecondary,
   },
   userCard: {
@@ -1988,22 +1952,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   userAvatarText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.onButton,
   },
   userInfo: {
     flex: 1,
     marginLeft: 12,
   },
   userName: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.text,
   },
   userEmail: {
-    fontSize: 12,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   statusBadge: {
     paddingHorizontal: 8,
@@ -2011,9 +1975,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   statusText: {
-    fontSize: 10,
-    fontFamily: fonts.semibold,
-    textTransform: 'uppercase',
+    fontSize: 11,
+    fontWeight: '600',
   },
   adminBadge: {
     flexDirection: 'row',
@@ -2027,13 +1990,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   adminBadgeText: {
-    fontSize: 10,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   userJoined: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 8,
   },
   userActions: {
@@ -2051,8 +2014,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
   },
   userActionText: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
+    fontSize: 13,
+    fontWeight: '500',
   },
   auditCard: {
     backgroundColor: colors.surface,
@@ -2078,22 +2041,22 @@ const styles = StyleSheet.create({
   auditAction: {
     flex: 1,
     fontSize: 13,
-    fontFamily: fonts.medium,
+    fontWeight: '500',
     color: colors.text,
   },
   auditTime: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   auditAdmin: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 6,
     marginLeft: 36,
   },
   auditTarget: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginLeft: 36,
   },
   definitionCard: {
@@ -2106,7 +2069,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   definitionText: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     flex: 1,
   },
@@ -2119,19 +2082,19 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   formulaTitle: {
-    fontSize: 12,
-    fontFamily: fonts.semibold,
+    fontSize: 13,
+    fontWeight: '600',
     color: colors.text,
     marginBottom: 4,
   },
   formulaText: {
-    fontSize: 11,
-    color: colors.primary,
+    fontSize: 13,
+    color: colors.accentText,
     fontFamily: 'monospace',
   },
   formulaNotes: {
-    fontSize: 10,
-    color: colors.textMuted,
+    fontSize: 11,
+    color: colors.secondary,
     marginTop: 4,
     fontStyle: 'italic',
   },
@@ -2145,8 +2108,8 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   breakdownItem: {
-    fontSize: 10,
-    color: colors.textMuted,
+    fontSize: 11,
+    color: colors.secondary,
     backgroundColor: colors.background,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -2187,18 +2150,18 @@ const styles = StyleSheet.create({
     marginRight: 10,
   },
   feedbackAvatarText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.onButton,
   },
   feedbackUserName: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.text,
   },
   feedbackEmail: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   feedbackMeta: {
     flexDirection: 'row',
@@ -2212,11 +2175,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   feedbackTime: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   feedbackMessage: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.text,
     lineHeight: 20,
     marginBottom: 12,
@@ -2230,8 +2193,8 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   feedbackVersion: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     backgroundColor: colors.background,
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -2247,13 +2210,13 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   feedbackActionText: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.textSecondary,
   },
   emptySubtitle: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.secondary,
     marginTop: 4,
   },
   // Broadcast styles
@@ -2271,12 +2234,12 @@ const styles = StyleSheet.create({
   },
   broadcastStatValue: {
     fontSize: 24,
-    fontFamily: fonts.bold,
-    color: colors.primary,
+    fontWeight: '700',
+    color: colors.accentText,
   },
   broadcastStatLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 4,
   },
   broadcastCard: {
@@ -2286,8 +2249,8 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   broadcastSectionTitle: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
     marginBottom: 16,
   },
@@ -2301,13 +2264,13 @@ const styles = StyleSheet.create({
     marginBottom: 8,
   },
   inputLabel: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
+    fontSize: 15,
+    fontWeight: '500',
     color: colors.text,
   },
   charCount: {
-    fontSize: 12,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   charCountOver: {
     color: colors.error,
@@ -2333,11 +2296,10 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   previewTitle: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
-    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '500',
+    color: colors.secondary,
     marginBottom: 10,
-    textTransform: 'uppercase',
     letterSpacing: 1,
   },
   previewNotification: {
@@ -2364,14 +2326,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   previewAppName: {
-    fontSize: 11,
-    fontFamily: fonts.semibold,
-    color: colors.textMuted,
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.secondary,
     marginBottom: 2,
   },
   previewNotifTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.text,
     marginBottom: 2,
   },
@@ -2393,9 +2355,9 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   sendButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.onButton,
   },
   historyItem: {
     paddingVertical: 12,
@@ -2409,14 +2371,14 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   historyTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    fontSize: 15,
+    fontWeight: '600',
     color: colors.text,
     flex: 1,
   },
   historyRecipients: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
+    fontSize: 13,
+    fontWeight: '500',
     color: colors.accent,
     marginLeft: 8,
   },
@@ -2427,8 +2389,8 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   historyTime: {
-    fontSize: 11,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
   },
   card: {
     marginHorizontal: 16,
@@ -2445,7 +2407,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     padding: 12,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.text,
   },
   primaryButton: {
@@ -2456,9 +2418,9 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   primaryButtonText: {
-    color: '#fff',
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+    color: colors.onButton,
+    fontSize: 15,
+    fontWeight: '600',
   },
   // Activity feed
   activityHeader: {
@@ -2467,14 +2429,14 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   activityHeaderTitle: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
+    fontSize: 17,
+    fontWeight: '700',
     color: colors.text,
   },
   activityHeaderSubtitle: {
     fontSize: 13,
-    fontFamily: fonts.regular,
-    color: colors.textMuted,
+    fontWeight: '400',
+    color: colors.secondary,
     marginTop: 2,
   },
   activityItem: {
@@ -2500,17 +2462,17 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   activityText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.text,
     lineHeight: 20,
   },
   activityUsername: {
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   activityTime: {
-    fontSize: 12,
-    color: colors.textMuted,
+    fontSize: 13,
+    color: colors.secondary,
     marginTop: 4,
   },
 });

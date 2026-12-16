@@ -18,9 +18,12 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { colors, radius, fonts} from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
 import Toast from 'react-native-root-toast';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassTextButton } from '@/src/components/ui/Glass';
 
 export default function EditProfile() {
   const router = useRouter();
@@ -67,23 +70,6 @@ export default function EditProfile() {
 
   const isNameValid = validateName(displayName);
 
-  const showToast = (message: string, isError: boolean = false) => {
-    Toast.show(message, {
-      duration: Toast.durations.SHORT,
-      position: Toast.positions.BOTTOM,
-      shadow: true,
-      animation: true,
-      hideOnPress: true,
-      backgroundColor: isError ? colors.error : colors.accent,
-      textColor: colors.white,
-      containerStyle: {
-        borderRadius: 8,
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        marginBottom: 80,
-      },
-    });
-  };
 
   const pickImage = async () => {
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -121,7 +107,7 @@ export default function EditProfile() {
 
   const handleSave = async () => {
     if (!isNameValid) {
-      Alert.alert('Invalid name', 'Name must be 2-20 characters and contain at least one letter or number.');
+      showToast('Name must be 2-20 characters and contain at least one letter or number.', true);
       return;
     }
 
@@ -138,7 +124,7 @@ export default function EditProfile() {
       await refreshUser();
       
       // Show success toast
-      showToast('Profile updated ✅');
+      showToast('Profile updated');
       
       // Navigate back immediately
       router.back();
@@ -164,7 +150,7 @@ export default function EditProfile() {
 
   const getSaveButtonText = () => {
     if (isLoading) return 'Saving…';
-    if (isUploading) return 'Uploading photo…';
+    if (isUploading) return 'Uploading…';
     return 'Save';
   };
 
@@ -174,26 +160,19 @@ export default function EditProfile() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.keyboardView}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerButton}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Edit profile</Text>
-          <TouchableOpacity 
-            onPress={handleSave} 
-            style={[styles.headerButton, (!isNameValid || isLoading || isUploading) && styles.headerButtonDisabled]}
-            disabled={!isNameValid || isLoading || isUploading}
-          >
-            {isLoading ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <Text style={[styles.saveText, (!isNameValid || isUploading) && styles.saveTextDisabled]}>
-                {getSaveButtonText()}
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        <ScreenHeader
+          title="Edit Profile"
+          close
+          right={
+            <GlassTextButton
+              title={getSaveButtonText()}
+              primary
+              onPress={handleSave}
+              disabled={!isNameValid || isLoading || isUploading}
+              testID="edit-profile-save"
+            />
+          }
+        />
 
         <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
           {/* Avatar Section */}
@@ -209,17 +188,17 @@ export default function EditProfile() {
                 )}
                 {isUploading && (
                   <View style={styles.uploadingOverlay}>
-                    <ActivityIndicator color={colors.white} />
+                    <ActivityIndicator color={colors.onButton} />
                   </View>
                 )}
                 <View style={styles.cameraIcon}>
-                  <Ionicons name="camera" size={16} color={colors.white} />
+                  <Ionicons name="camera" size={16} color={colors.onButton} />
                 </View>
               </View>
             </TouchableOpacity>
             <TouchableOpacity onPress={pickImage} disabled={isUploading}>
               <Text style={styles.changePhotoText}>
-                {avatarUrl ? 'Change photo' : 'Add photo'}
+                {avatarUrl ? 'Change Photo' : 'Add Photo'}
               </Text>
             </TouchableOpacity>
           </View>
@@ -228,7 +207,7 @@ export default function EditProfile() {
           <View style={styles.form}>
             {/* Name Field */}
             <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>Name or nickname</Text>
+              <Text style={styles.fieldLabel}>Name or Nickname</Text>
               <TextInput
                 style={[styles.input, ((!isNameValid && displayName.length > 0) || nameError) && styles.inputError]}
                 value={displayName}
@@ -237,7 +216,7 @@ export default function EditProfile() {
                   setNameError(null); // Clear error when typing
                 }}
                 placeholder="Pick a name people will recognize"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 maxLength={20}
                 autoCapitalize="words"
                 autoComplete="off"
@@ -264,7 +243,7 @@ export default function EditProfile() {
                 value={bio}
                 onChangeText={setBio}
                 placeholder="Tell others about yourself"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 maxLength={80}
                 multiline={false}
                 autoComplete="off"
@@ -282,7 +261,7 @@ export default function EditProfile() {
                 value={city}
                 onChangeText={setCity}
                 placeholder="Your city"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 maxLength={50}
                 autoComplete="off"
                 autoCorrect={false}
@@ -299,8 +278,9 @@ export default function EditProfile() {
               <Switch
                 value={showCity}
                 onValueChange={setShowCity}
-                trackColor={{ false: colors.border, true: colors.primary + '60' }}
-                thumbColor={showCity ? colors.primary : colors.textMuted}
+                trackColor={{ false: colors.fill, true: colors.button }}
+                thumbColor="#FFFFFF"
+                accessibilityLabel="Show my city on my profile"
               />
             </View>
           </View>
@@ -311,10 +291,7 @@ export default function EditProfile() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   keyboardView: {
     flex: 1,
   },
@@ -336,53 +313,31 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   cancelText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
   },
   saveText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.accentText,
     textAlign: 'right',
   },
   saveTextDisabled: {
-    color: colors.textMuted,
+    color: colors.secondary,
   },
-  content: {
-    flex: 1,
-  },
-  avatarSection: {
-    alignItems: 'center',
-    paddingVertical: 32,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
+  content: { flex: 1 },
+  avatarSection: { alignItems: 'center', paddingTop: 12, paddingBottom: 8 },
   avatarContainer: {
     position: 'relative',
     marginBottom: 12,
   },
-  avatar: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-  },
-  avatarPlaceholder: {
-    width: 100,
-    height: 100,
-    borderRadius: 50,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarInitial: {
-    fontSize: 40,
-    fontFamily: fonts.bold,
-    color: colors.white,
-  },
+  avatar: { width: 96, height: 96, borderRadius: 48 },
+  avatarPlaceholder: { width: 96, height: 96, borderRadius: 48, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center' },
+  avatarInitial: { fontSize: 40, fontWeight: '700', color: colors.onButton },
   uploadingOverlay: {
     position: 'absolute',
     top: 0,
@@ -394,95 +349,20 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  cameraIcon: {
-    position: 'absolute',
-    bottom: 0,
-    right: 0,
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: colors.background,
-  },
-  changePhotoText: {
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
-  },
-  form: {
-    padding: 16,
-  },
-  fieldContainer: {
-    marginBottom: 24,
-  },
-  fieldLabel: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.textSecondary,
-    marginBottom: 8,
-  },
-  input: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: radius.md,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    fontSize: 16,
-    color: colors.text,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  inputError: {
-    borderColor: colors.error,
-  },
-  bioInput: {
-    height: 48,
-  },
-  errorText: {
-    fontSize: 12,
-    color: colors.error,
-    marginTop: 4,
-  },
-  charCount: {
-    fontSize: 12,
-    color: colors.textMuted,
-    textAlign: 'right',
-    marginTop: 4,
-  },
-  fieldFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 4,
-  },
-  helperText: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  toggleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  toggleInfo: {
-    flex: 1,
-    marginRight: 16,
-  },
-  toggleLabel: {
-    fontSize: 15,
-    fontFamily: fonts.medium,
-    color: colors.text,
-  },
-  toggleDescription: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
+  cameraIcon: { position: 'absolute', right: 0, bottom: 0, width: 32, height: 32, borderRadius: 16, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', borderWidth: 3, borderColor: colors.bg },
+  changePhotoText: { fontSize: 17, fontWeight: '600', color: colors.accentText, marginTop: 10, paddingVertical: 6 },
+  form: { paddingHorizontal: 16, paddingBottom: 40 },
+  fieldContainer: { marginTop: 22 },
+  fieldLabel: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.label, marginLeft: 4, marginBottom: 8 },
+  input: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
+  inputError: { borderWidth: 1, borderColor: colors.destructive },
+  bioInput: { },
+  errorText: { fontSize: 13, lineHeight: 18, color: colors.destructive, marginTop: 6, marginLeft: 4 },
+  charCount: { fontSize: 13, color: colors.secondary, textAlign: 'right', marginTop: 6, marginRight: 4 },
+  fieldFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  helperText: { fontSize: 13, color: colors.secondary, marginTop: 6, marginLeft: 4 },
+  toggleContainer: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 28, paddingHorizontal: 18, paddingVertical: 14, marginTop: 22, gap: 12 },
+  toggleInfo: { flex: 1 },
+  toggleLabel: { fontSize: 17, lineHeight: 22, color: colors.label },
+  toggleDescription: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
 });

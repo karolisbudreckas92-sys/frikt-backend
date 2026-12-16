@@ -14,6 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
 
 export default function MyPosts() {
   const router = useRouter();
@@ -65,29 +67,15 @@ export default function MyPosts() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>My Frikts</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <ScreenHeader title="My Frikts" />
+        <SkeletonCards count={3} />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>My Frikts</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="My Frikts" />
 
       <FlatList
         data={problems}
@@ -104,22 +92,16 @@ export default function MyPosts() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadMyPosts(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="document-text-outline" size={64} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No Frikts yet</Text>
-            <Text style={styles.emptyText}>Share your first friction!</Text>
-            <TouchableOpacity 
-              style={styles.postButton}
-              onPress={() => router.push('/(tabs)/post')}
-            >
-              <Ionicons name="add" size={20} color={colors.white} />
-              <Text style={styles.postButtonText}>Drop a Frikt</Text>
-            </TouchableOpacity>
-          </View>
+          <EmptyState
+            title="No Frikts yet"
+            message="Be the first to share a friction."
+            actionTitle="Drop a Frikt"
+            onAction={() => router.push('/new-frikt')}
+          />
         }
       />
     </SafeAreaView>
@@ -129,7 +111,7 @@ export default function MyPosts() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.bg,
   },
   header: {
     flexDirection: 'row',
@@ -144,8 +126,8 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
   loadingContainer: {
@@ -163,13 +145,13 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
     marginTop: 16,
   },
   emptyText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.textSecondary,
     marginTop: 8,
   },
@@ -184,8 +166,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   postButtonText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.onButton,
   },
 });

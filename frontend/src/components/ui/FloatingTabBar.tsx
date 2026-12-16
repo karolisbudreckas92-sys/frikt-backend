@@ -1,0 +1,90 @@
+import React from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { colors } from '@/src/theme/colors';
+import { GlassSurface } from './Glass';
+import { tapHaptic } from '@/src/services/haptics';
+
+/**
+ * iOS 26 style floating tab bar: a glass capsule with Home, Categories, Post and Profile,
+ * and Search as its own glass circle on the right. Post opens the New Frikt sheet.
+ * Tab presses still go through each screen's listeners (sign-in gate for visitors).
+ */
+const ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
+  { name: 'home', label: 'Home', icon: 'home-outline', iconOn: 'home' },
+  { name: 'categories', label: 'Categories', icon: 'grid-outline', iconOn: 'grid' },
+  { name: 'post', label: 'Post', icon: 'add-circle-outline', iconOn: 'add-circle' },
+  { name: 'profile', label: 'Profile', icon: 'person-outline', iconOn: 'person' },
+];
+
+export const TAB_BAR_HEIGHT = 62;
+
+export default function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
+  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const bottom = Math.max(insets.bottom - 10, 14);
+  const current = state.routes[state.index]?.name;
+
+  const press = (name: string) => {
+    const route = state.routes.find((r) => r.name === name);
+    if (!route) return;
+    const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
+    if (event.defaultPrevented) return;
+    tapHaptic();
+    if (name === 'post') {
+      router.push('/new-frikt');
+      return;
+    }
+    if (current !== name) navigation.navigate(route.name, route.params as any);
+  };
+
+  return (
+    <View style={[styles.wrap, { bottom }]} pointerEvents="box-none">
+      <GlassSurface radius={TAB_BAR_HEIGHT / 2} style={styles.capsule}>
+        {ITEMS.map((it) => {
+          const selected = current === it.name;
+          return (
+            <TouchableOpacity
+              key={it.name}
+              style={[styles.item, selected && styles.itemSelected]}
+              onPress={() => press(it.name)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={it.label}
+              testID={`tab-${it.name}`}
+            >
+              <Ionicons name={selected ? it.iconOn : it.icon} size={25} color={selected ? colors.coral : colors.label} />
+              <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1} allowFontScaling={false}>
+                {it.label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </GlassSurface>
+      <TouchableOpacity
+        onPress={() => press('search')}
+        accessibilityRole="tab"
+        accessibilityState={{ selected: current === 'search' }}
+        accessibilityLabel="Search"
+        testID="tab-search"
+      >
+        <GlassSurface radius={TAB_BAR_HEIGHT / 2} style={[styles.search, current === 'search' && { backgroundColor: colors.tint }]}>
+          <Ionicons name="search" size={25} color={current === 'search' ? colors.coral : colors.label} />
+        </GlassSurface>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  wrap: { position: 'absolute', left: 16, right: 16, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  capsule: { flex: 1, height: TAB_BAR_HEIGHT, flexDirection: 'row', padding: 4 },
+  item: { flex: 1, borderRadius: (TAB_BAR_HEIGHT - 8) / 2, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  itemSelected: { backgroundColor: colors.tint },
+  label: { fontSize: 10, fontWeight: '600', color: colors.label },
+  labelSelected: { color: colors.accentText },
+  search: { width: TAB_BAR_HEIGHT, height: TAB_BAR_HEIGHT, alignItems: 'center', justifyContent: 'center' },
+});

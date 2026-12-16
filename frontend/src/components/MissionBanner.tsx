@@ -1,121 +1,53 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { colors, shadows, radius, fonts} from '../theme/colors';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { colors } from '../theme/colors';
 import { api } from '../services/api';
 
-interface MissionBannerProps {
-  onDismiss: () => void;
-}
+type Mission = { id: string; theme: string; prompt: string; posted_today?: number };
 
-export default function MissionBanner({ onDismiss }: MissionBannerProps) {
+/**
+ * Today's theme: solid card, white text, one action. It changes at the person's midnight,
+ * and "N posted today" is the real count (shown only when there is one).
+ */
+export default function MissionBanner({ onPost }: { onPost?: () => void }) {
   const router = useRouter();
-  const [mission, setMission] = useState<any>(null);
+  const [mission, setMission] = useState<Mission | null>(null);
 
-  useEffect(() => {
-    loadMission();
-  }, []);
-
-  const loadMission = async () => {
-    try {
-      const data = await api.getMission();
-      setMission(data);
-    } catch (error) {
-      console.error('Error loading mission:', error);
-    }
-  };
+  useFocusEffect(
+    useCallback(() => {
+      api.getMission().then(setMission).catch(() => {});
+    }, [])
+  );
 
   if (!mission) return null;
+  const count = mission.posted_today || 0;
 
   return (
-    <View style={styles.container}>
-      <TouchableOpacity style={styles.dismissButton} onPress={onDismiss}>
-        <Ionicons name="close" size={18} color={colors.textMuted} />
-      </TouchableOpacity>
-      
-      <View style={styles.content}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="sunny" size={24} color={colors.accent} />
-        </View>
-        <View style={styles.textContainer}>
-          <Text style={styles.label}>Today's theme: {mission.theme}</Text>
-          <Text style={styles.prompt}>{mission.prompt}</Text>
-        </View>
+    <View style={styles.card} accessibilityRole="summary">
+      <Text style={styles.label}>Today's theme · ends tonight</Text>
+      <Text style={styles.question}>{mission.prompt}</Text>
+      <View style={styles.row}>
+        <TouchableOpacity
+          style={styles.button}
+          onPress={() => (onPost ? onPost() : router.push({ pathname: '/new-frikt', params: { theme: '1' } }))}
+          accessibilityRole="button"
+          testID="theme-post-btn"
+        >
+          <Text style={styles.buttonText}>Post in This Theme</Text>
+        </TouchableOpacity>
+        {count > 0 ? <Text style={styles.count}>{count} posted today</Text> : null}
       </View>
-      
-      <TouchableOpacity 
-        style={styles.button}
-        onPress={() => router.push('/(tabs)/post')}
-      >
-        <Text style={styles.buttonText}>Post in this theme</Text>
-      </TouchableOpacity>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    backgroundColor: colors.surface,
-    marginHorizontal: 16,
-    marginTop: 8,
-    borderRadius: radius.lg,
-    padding: 12,
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    ...shadows.subtle,
-  },
-  dismissButton: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    padding: 4,
-    zIndex: 1,
-  },
-  content: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-  },
-  iconContainer: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: colors.softGreen,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  textContainer: {
-    flex: 1,
-    paddingRight: 20,
-  },
-  label: {
-    fontSize: 12,
-    fontFamily: fonts.semibold,
-    color: colors.accent,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-  prompt: {
-    fontSize: 15,
-    fontFamily: fonts.medium,
-    color: colors.text,
-    lineHeight: 21,
-  },
-  button: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 12,
-    gap: 8,
-  },
-  buttonText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
+  card: { backgroundColor: colors.heroCard, borderRadius: 28, padding: 20, marginHorizontal: 16, marginTop: 14 },
+  label: { fontSize: 13, lineHeight: 18, fontWeight: '700', color: '#FFFFFF' },
+  question: { fontSize: 24, lineHeight: 30, fontWeight: '700', color: '#FFFFFF', marginTop: 6 },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginTop: 16, flexWrap: 'wrap' },
+  button: { minHeight: 44, paddingHorizontal: 20, borderRadius: 22, backgroundColor: '#FFFFFF', justifyContent: 'center' },
+  buttonText: { fontSize: 17, fontWeight: '600', color: '#B9442A' },
+  count: { fontSize: 15, fontWeight: '600', color: '#FFFFFF' },
 });

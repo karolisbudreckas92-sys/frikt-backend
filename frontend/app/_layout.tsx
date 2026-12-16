@@ -5,6 +5,7 @@ import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { usePushNotifications, syncBadgeWithUnreadCount } from '@/src/services/notifications';
 import PushPrompt from '@/src/components/PushPrompt';
+import { ActionSheetHost } from '@/src/components/ui/ActionSheet';
 import { setBrowsing } from '@/src/services/browse';
 import * as Notifications from 'expo-notifications';
 import { RootSiblingParent } from 'react-native-root-siblings';
@@ -100,7 +101,7 @@ function RootLayoutNav() {
 
   return (
     <>
-      <StatusBar style="dark" />
+      <StatusBar style="auto" />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="index" />
         <Stack.Screen name="(auth)" />
@@ -114,18 +115,19 @@ function RootLayoutNav() {
         <Stack.Screen name="edit-profile" options={{ presentation: 'card' }} />
         <Stack.Screen name="edit-problem" options={{ presentation: 'card' }} />
         <Stack.Screen name="onboarding" options={{ presentation: 'card', gestureEnabled: false }} />
+        <Stack.Screen name="new-frikt" options={{ presentation: 'modal' }} />
       </Stack>
       {user ? <PushPrompt /> : null}
+      <ActionSheetHost />
     </>
   );
 }
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    'PlusJakartaSans_400Regular': require('../assets/fonts/PlusJakartaSans_400Regular.ttf'),
-    'PlusJakartaSans_500Medium': require('../assets/fonts/PlusJakartaSans_500Medium.ttf'),
-    'PlusJakartaSans_600SemiBold': require('../assets/fonts/PlusJakartaSans_600SemiBold.ttf'),
-    'PlusJakartaSans_700Bold': require('../assets/fonts/PlusJakartaSans_700Bold.ttf'),
+    // The UI uses the system font; Plus Jakarta Sans 800 is only for the "frikt." wordmark
+    // and community initials
+    'PlusJakartaSans_800ExtraBold': require('../assets/fonts/PlusJakartaSans_800ExtraBold.ttf'),
   });
 
   useEffect(() => {

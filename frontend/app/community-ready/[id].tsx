@@ -9,20 +9,12 @@ import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import Toast from 'react-native-root-toast';
 import { colors, fonts, radius } from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { maybeAskForPush } from '@/src/services/notifications';
 
-const CORAL = '#E85D3A';
+const CORAL = colors.coral;
 
-const showToast = (msg: string, isError = false) => {
-  Toast.show(msg, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    backgroundColor: isError ? colors.error : CORAL,
-    textColor: '#fff',
-    containerStyle: { borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 80 },
-  });
-};
 
 /** Shown right after creating a community: the link and QR, ready to share. */
 export default function CommunityReady() {
@@ -80,7 +72,7 @@ export default function CommunityReady() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll}>
         <View style={styles.check}>
-          <Ionicons name="checkmark" size={28} color="#fff" />
+          <Ionicons name="checkmark" size={28} color={colors.onButton} />
         </View>
         <Text style={styles.title}>Your community is ready!</Text>
         <Text style={styles.subtitle}>
@@ -97,29 +89,29 @@ export default function CommunityReady() {
 
         <View style={styles.actions}>
           <TouchableOpacity style={styles.primaryBtn} onPress={shareLink} data-testid="ready-share-link">
-            <Ionicons name="share-outline" size={18} color="#fff" />
-            <Text style={styles.primaryBtnText}>Share link</Text>
+            <Ionicons name="share-outline" size={18} color={colors.onButton} />
+            <Text style={styles.primaryBtnText}>Share Link</Text>
           </TouchableOpacity>
           <View style={styles.row}>
             <TouchableOpacity style={styles.secondaryBtn} onPress={copyLink} data-testid="ready-copy-link">
-              <Ionicons name="copy-outline" size={18} color={CORAL} />
-              <Text style={styles.secondaryBtnText}>Copy link</Text>
+              <Ionicons name="copy-outline" size={18} color={colors.label} />
+              <Text style={styles.secondaryBtnText}>Copy Link</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.secondaryBtn} onPress={shareQR} data-testid="ready-share-qr">
-              <Ionicons name="qr-code-outline" size={18} color={CORAL} />
+              <Ionicons name="qr-code-outline" size={18} color={colors.label} />
               <Text style={styles.secondaryBtnText}>Save QR</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         <TouchableOpacity onPress={() => router.push(`/community-invite/${community.id}`)} style={styles.linkBtn} data-testid="ready-invite-card">
-          <Text style={styles.linkBtnText}>Make an invite card for Instagram</Text>
+          <Text style={styles.linkBtnText}>Make an Invite Card</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace(`/community/${community.id}`)} style={styles.linkBtn} data-testid="ready-open">
-          <Text style={styles.linkBtnText}>Open community</Text>
+          <Text style={styles.linkBtnText}>Open Community</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace(`/community-edit/${community.id}`)} style={styles.linkBtn} data-testid="ready-manage">
-          <Text style={[styles.linkBtnText, { color: colors.textSecondary }]}>Settings</Text>
+          <Text style={[styles.linkBtnText, { color: colors.secondary }]}>Settings</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
@@ -127,31 +119,22 @@ export default function CommunityReady() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
-  scroll: { padding: 24, alignItems: 'center', paddingBottom: 60 },
-  check: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#2E9F5F', alignItems: 'center', justifyContent: 'center', marginTop: 12 },
-  title: { fontSize: 24, fontFamily: fonts.bold, color: colors.text, marginTop: 16, textAlign: 'center' },
-  subtitle: { fontSize: 14, color: colors.textSecondary, marginTop: 8, textAlign: 'center', lineHeight: 20 },
-  qrCard: {
-    marginTop: 24, padding: 20, borderRadius: radius.lg, backgroundColor: '#fff', alignItems: 'center',
-    borderWidth: 1, borderColor: colors.border, alignSelf: 'stretch',
-  },
-  url: { marginTop: 14, fontSize: 16, fontFamily: fonts.semibold, color: colors.text },
-  code: { marginTop: 6, fontSize: 13, color: colors.textSecondary },
-  codeValue: { fontFamily: fonts.bold, color: colors.text, letterSpacing: 1 },
+  container: { flex: 1, backgroundColor: colors.bg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
+  scroll: { paddingHorizontal: 16, paddingTop: 24, alignItems: 'center', paddingBottom: 60 },
+  check: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.green, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label, marginTop: 16, textAlign: 'center' },
+  subtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 8, textAlign: 'center', paddingHorizontal: 8 },
+  qrCard: { marginTop: 24, padding: 22, borderRadius: 28, backgroundColor: colors.card, alignItems: 'center', alignSelf: 'stretch' },
+  url: { marginTop: 14, fontSize: 17, fontWeight: '600', color: colors.label },
+  code: { marginTop: 6, fontSize: 15, color: colors.secondary },
+  codeValue: { fontWeight: '700', color: colors.label, letterSpacing: 1 },
   actions: { alignSelf: 'stretch', marginTop: 20, gap: 10 },
-  primaryBtn: {
-    flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: CORAL, borderRadius: radius.md, paddingVertical: 14,
-  },
-  primaryBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
+  primaryBtn: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.button, borderRadius: 26, height: 52 },
+  primaryBtnText: { color: colors.onButton, fontSize: 17, fontWeight: '600' },
   row: { flexDirection: 'row', gap: 10 },
-  secondaryBtn: {
-    flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center',
-    borderWidth: 1, borderColor: CORAL, borderRadius: radius.md, paddingVertical: 12,
-  },
-  secondaryBtnText: { color: CORAL, fontSize: 14, fontFamily: fonts.semibold },
-  linkBtn: { marginTop: 14, padding: 6 },
-  linkBtnText: { color: CORAL, fontSize: 15, fontFamily: fonts.semibold },
+  secondaryBtn: { flex: 1, flexDirection: 'row', gap: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.fill, borderRadius: 22, minHeight: 44 },
+  secondaryBtnText: { color: colors.label, fontSize: 15, fontWeight: '600' },
+  linkBtn: { marginTop: 10, minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+  linkBtnText: { color: colors.accentText, fontSize: 17, fontWeight: '600' },
 });

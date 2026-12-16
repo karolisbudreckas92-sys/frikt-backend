@@ -16,12 +16,14 @@ import { colors, shadows, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import Toast from 'react-native-root-toast';
 import Constants from 'expo-constants';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassTextButton } from '@/src/components/ui/Glass';
+import { showToast } from '@/src/services/toast';
 
 export default function FeedbackScreen() {
   const router = useRouter();
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSent, setIsSent] = useState(false);
 
   const appVersion = Constants.expoConfig?.version || '1.0.0';
 
@@ -35,33 +37,14 @@ export default function FeedbackScreen() {
         appVersion,
       });
       
-      setIsSent(true);
-      
-      // Auto-close after 0.8s
-      setTimeout(() => {
-        router.back();
-      }, 800);
+      showToast('Thanks! Feedback sent.');
+      router.back();
     } catch (error) {
       console.error('Feedback error:', error);
-      Toast.show('Something went wrong. Try again.', {
-        duration: Toast.durations.SHORT,
-        position: Toast.positions.BOTTOM,
-        backgroundColor: colors.error,
-      });
+      showToast("Couldn't send it. Check your connection and try again.", true);
       setIsSubmitting(false);
     }
   };
-
-  if (isSent) {
-    return (
-      <SafeAreaView style={styles.container}>
-        <View style={styles.successContainer}>
-          <Ionicons name="checkmark-circle" size={64} color={colors.accent} />
-          <Text style={styles.successText}>Sent ✓</Text>
-        </View>
-      </SafeAreaView>
-    );
-  }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
@@ -70,20 +53,27 @@ export default function FeedbackScreen() {
         style={styles.keyboardView}
       >
         {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="close" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Send feedback</Text>
-          <View style={styles.placeholder} />
-        </View>
+        <ScreenHeader
+          title="Send Feedback"
+          close
+          right={
+            <GlassTextButton
+              title={isSubmitting ? 'Sending…' : 'Send'}
+              primary
+              onPress={handleSubmit}
+              disabled={!message.trim() || isSubmitting}
+              testID="feedback-send"
+            />
+          }
+        />
 
         {/* Content */}
         <View style={styles.content}>
           <TextInput
             style={styles.input}
-            placeholder="What's annoying / confusing / missing?"
-            placeholderTextColor={colors.textMuted}
+            placeholder="What's annoying, confusing or missing?"
+            placeholderTextColor={colors.secondary}
+            accessibilityLabel="Your feedback"
             value={message}
             onChangeText={setMessage}
             multiline
@@ -92,22 +82,8 @@ export default function FeedbackScreen() {
             autoFocus
           />
           
-          <Text style={styles.helperText}>Short is fine.</Text>
+          <Text style={styles.helperText}>Short is fine. We read every message.</Text>
 
-          <TouchableOpacity
-            style={[
-              styles.submitButton,
-              (!message.trim() || isSubmitting) && styles.submitButtonDisabled
-            ]}
-            onPress={handleSubmit}
-            disabled={!message.trim() || isSubmitting}
-          >
-            {isSubmitting ? (
-              <ActivityIndicator color={colors.white} />
-            ) : (
-              <Text style={[styles.submitButtonText, (!message.trim() || isSubmitting) && styles.submitButtonTextDisabled]}>Send</Text>
-            )}
-          </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -115,10 +91,7 @@ export default function FeedbackScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   keyboardView: {
     flex: 1,
   },
@@ -136,32 +109,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   placeholder: {
     width: 32,
   },
-  content: {
-    flex: 1,
-    padding: 16,
-  },
-  input: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 16,
-    fontSize: 16,
-    color: colors.text,
-    minHeight: 150,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  helperText: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginTop: 8,
-    marginLeft: 4,
-  },
+  content: { paddingHorizontal: 16, paddingTop: 4 },
+  input: { backgroundColor: colors.card, borderRadius: 28, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 16, minHeight: 180, fontSize: 17, lineHeight: 22, color: colors.label },
+  helperText: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 8, marginLeft: 4 },
   submitButton: {
     backgroundColor: colors.primary,
     borderRadius: radius.md,
@@ -176,9 +132,9 @@ const styles = StyleSheet.create({
     color: colors.disabledText,
   },
   submitButtonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    color: colors.onButton,
+    fontSize: 17,
+    fontWeight: '600',
   },
   successContainer: {
     flex: 1,
@@ -187,7 +143,7 @@ const styles = StyleSheet.create({
   },
   successText: {
     fontSize: 24,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.accent,
     marginTop: 16,
   },

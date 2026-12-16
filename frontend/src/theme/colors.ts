@@ -1,88 +1,96 @@
+import { palette } from './tokens';
+
+/**
+ * App colors, from the design tokens (light or dark, picked when the app starts).
+ * The newer names (bg, card, label, secondary, coral, accentText, button, onButton, tint…)
+ * follow FRIKT_DESIGN_GUIDE.md; the older names below map onto them so every screen
+ * follows the same palette.
+ */
 export const colors = {
-  // Primary Accent (FRIKT Coral)
-  primary: '#E85D3A',
-  primaryDark: '#C94A30',
-  primaryLight: '#FFF1EB',
-  
-  // Disabled button
-  disabledBg: '#E7E3DC',
-  disabledText: '#A19A90',
-  
-  // Background (Warm Paper)
-  background: '#FAF8F3',
-  surface: '#FFFFFF',
-  surfaceLight: '#FAFAF8',
-  
-  // Text
-  text: '#2D2D2D',
-  textSecondary: '#6B6B6B',
-  textMuted: '#9A9A9A',
-  
-  // Accent (Olive/Green for calm elements)
-  accent: '#2F6F5E',
-  accentLight: '#E8F5F1',
-  amber: '#B45309',
-  
-  // Status
-  error: '#B00020',
-  warning: '#B45309',
-  success: '#2F6F5E',
-  info: '#4B5563',
-  
-  // Relates (using primary red)
-  relateActive: '#E85D3A',
-  relateInactive: '#9A9A9A',
-  
-  // Borders & Dividers
-  border: '#E8E1D6',
-  borderLight: '#EFE9DF',
-  divider: '#EFE9DF',
-  
-  // Card specific
-  cardBorder: '#E8E1D6',
-  
-  // Misc
-  overlay: 'rgba(45, 45, 45, 0.5)',
+  // ─── Design tokens ───
+  bg: palette.bg,
+  card: palette.card,
+  label: palette.label,
+  secondary: palette.secondary,
+  body: palette.body,
+  separator: palette.separator,
+  fill: palette.fill,
+  coral: palette.coral, // icons and badges only (never behind white text)
+  accentText: palette.accentText, // coral text
+  button: palette.button, // filled primary buttons
+  onButton: palette.onButton, // text/icons on `button`
+  tint: palette.tint, // soft coral backgrounds
+  heroCard: palette.heroCard,
+  destructive: palette.destructive,
+  segmentSelected: palette.segmentSelected,
+  green: palette.green,
+  greenBg: palette.greenBg,
+  glassBorder: palette.glassBorder,
+
+  // ─── Older names, mapped onto the tokens ───
+  primary: palette.button, // backgrounds of primary actions
+  primaryDark: palette.accentText,
+  primaryLight: palette.tint,
+  disabledBg: palette.fill,
+  disabledText: palette.secondary,
+  background: palette.bg,
+  surface: palette.card,
+  surfaceLight: palette.fill,
+  text: palette.label,
+  textSecondary: palette.secondary,
+  textMuted: palette.secondary, // the old #9A9A9A failed contrast
+  accent: palette.green, // calm/positive accents
+  accentLight: palette.greenBg,
+  amber: palette.amber,
+  error: palette.destructive,
+  warning: palette.amber,
+  success: palette.green,
+  info: palette.secondary,
+  relateActive: palette.coral,
+  relateInactive: palette.secondary,
+  border: palette.separator,
+  borderLight: palette.separator,
+  divider: palette.separator,
+  cardBorder: palette.separator,
+  overlay: palette.overlay,
   white: '#FFFFFF',
-  black: '#2D2D2D',
-  
-  // Soft backgrounds for chips/badges
-  softRed: '#FFF1EB',
-  softGreen: '#E8F5F1',
-  softAmber: '#FFF1EB',
-  softCoral: '#FFF1EB',
+  black: palette.label,
+  softRed: palette.tint,
+  softGreen: palette.greenBg,
+  softAmber: palette.tint,
+  softCoral: palette.tint,
 };
 
-// Shadow styles for cards
+// Cards have no shadow (white on light gray is enough). Only floating glass gets one.
 export const shadows = {
-  card: {
-    shadowColor: '#2D2D2D',
+  card: {},
+  subtle: {},
+  glass: {
+    shadowColor: '#000000',
     shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.08,
+    shadowOpacity: 0.12,
     shadowRadius: 30,
-    elevation: 3,
-  },
-  subtle: {
-    shadowColor: '#2D2D2D',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.04,
-    shadowRadius: 12,
-    elevation: 2,
+    elevation: 8,
   },
 };
 
-// Border radius
+// Corner radius: nothing square. Cards 28, buttons are capsules (height / 2).
 export const radius = {
-  sm: 8,
-  md: 12,
-  lg: 16,
-  xl: 20,
+  sm: 12,
+  md: 16,
+  lg: 28,
+  xl: 28,
+  pill: 999,
 };
 
-// Font families (Plus Jakarta Sans)
+/**
+ * The UI uses the system font (San Francisco) with fontWeight. Plus Jakarta Sans is only
+ * for the "frikt." wordmark and community initials. These names are kept for that.
+ */
 export const fonts = {
   regular: 'PlusJakartaSans_400Regular',
   medium: 'PlusJakartaSans_500Medium',
   semibold: 'PlusJakartaSans_600SemiBold',
   bold: 'PlusJakartaSans_700Bold',
+  wordmark: 'PlusJakartaSans_800ExtraBold',
 };

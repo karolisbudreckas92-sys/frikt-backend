@@ -7,6 +7,7 @@ import Constants from 'expo-constants';
 import { Ionicons } from '@expo/vector-icons';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { isDark } from '@/src/theme/tokens';
 import { colors, fonts, radius } from '../theme/colors';
 
 // NOTE: Replace at integration time (or inject via EAS env vars). These are placeholders
@@ -124,8 +125,8 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
               ? AppleAuthentication.AppleAuthenticationButtonType.SIGN_UP
               : AppleAuthentication.AppleAuthenticationButtonType.SIGN_IN
           }
-          buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
-          cornerRadius={radius.md}
+          buttonStyle={isDark ? AppleAuthentication.AppleAuthenticationButtonStyle.WHITE : AppleAuthentication.AppleAuthenticationButtonStyle.BLACK}
+          cornerRadius={26}
           style={styles.appleButton}
           onPress={handleApple}
         />
@@ -140,12 +141,12 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
           data-testid="google-signin-btn"
         >
           {busy === 'google' ? (
-            <ActivityIndicator color="#111" />
+            <ActivityIndicator color={colors.label} />
           ) : (
             <>
-              <Ionicons name="logo-google" size={18} color="#111" />
+              <Ionicons name="logo-google" size={18} color={colors.label} />
               <Text style={styles.googleText}>
-                {mode === 'register' ? 'Sign up with Google' : 'Continue with Google'}
+                {mode === 'register' ? 'Sign Up with Google' : 'Continue with Google'}
               </Text>
             </>
           )}
@@ -160,7 +161,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
 
       <View style={styles.divider} data-testid="or-divider">
         <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>or continue with email</Text>
+        <Text style={styles.dividerText}>or use email</Text>
         <View style={styles.dividerLine} />
       </View>
     </View>
@@ -168,17 +169,17 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
 }
 
 const styles = StyleSheet.create({
-  wrap: { width: '100%', marginBottom: 20 },
-  appleButton: { width: '100%', height: 50, marginBottom: 10 },
+  wrap: { width: '100%', marginBottom: 18 },
+  appleButton: { width: '100%', height: 52, marginBottom: 10 },
   googleButton: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10,
-    width: '100%', height: 50, backgroundColor: '#FFFFFF',
-    borderWidth: 1, borderColor: '#DADCE0', borderRadius: radius.md,
+    width: '100%', height: 52, backgroundColor: colors.card,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator, borderRadius: 26,
   },
-  googleText: { fontSize: 15, color: '#111', fontFamily: fonts.semibold },
-  consent: { marginTop: 10, fontSize: 11, lineHeight: 16, color: colors.textMuted, textAlign: 'center' },
-  consentLink: { color: colors.text, textDecorationLine: 'underline' },
+  googleText: { fontSize: 17, color: colors.label, fontWeight: '600' },
+  consent: { marginTop: 12, fontSize: 13, lineHeight: 18, color: colors.secondary, textAlign: 'center' },
+  consentLink: { color: colors.label, textDecorationLine: 'underline' },
   divider: { flexDirection: 'row', alignItems: 'center', marginTop: 18 },
-  dividerLine: { flex: 1, height: 1, backgroundColor: colors.border },
-  dividerText: { marginHorizontal: 10, fontSize: 12, color: colors.textMuted },
+  dividerLine: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.separator },
+  dividerText: { marginHorizontal: 10, fontSize: 13, color: colors.secondary },
 });

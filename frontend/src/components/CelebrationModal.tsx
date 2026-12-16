@@ -4,6 +4,9 @@ import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
 import { fonts } from '@/src/theme/colors';
 import { useAuth } from '@/src/context/AuthContext';
+import { colors as theme } from '@/src/theme/colors';
+import { Ionicons } from '@expo/vector-icons';
+import { badgeIconName } from './ui/BadgeIcon';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -18,15 +21,17 @@ if (Platform.OS !== 'web') {
 }
 
 const colors = {
-  background: '#F6F3EE',
-  cardBg: '#FFFFFF',
-  primary: '#E85D3A',
-  textPrimary: '#1A1A1A',
-  textSecondary: '#666666',
-  gold: '#FFD700',
+  ...theme,
+  background: theme.bg,
+  cardBg: theme.card,
+  primary: theme.button,
+  textPrimary: theme.label,
+  textSecondary: theme.secondary,
+  gold: theme.coral,
+  // The share image is always a dark card
   shareBg: '#0A0A0A',
   shareText: '#FFFFFF',
-  shareTagline: '#9A9A9A',
+  shareTagline: '#98989F',
 };
 
 // Off-screen render size for the share image (square)
@@ -154,7 +159,7 @@ export function CelebrationModal({
           <View style={styles.badgeIconContainer}>
             <View style={styles.badgeGlow} />
             <View style={styles.badgeIcon}>
-              <Text style={styles.badgeEmoji}>{badge.icon}</Text>
+              <Ionicons name={badgeIconName(badge as any)} size={44} color={colors.onButton} />
             </View>
           </View>
 
@@ -193,7 +198,7 @@ export function CelebrationModal({
             data-testid="celebration-share-btn"
           >
             <Text style={styles.shareButtonText}>
-              {isSharing ? 'Preparing…' : 'Share my badge'}
+              {isSharing ? 'Preparing…' : 'Share My Badge'}
             </Text>
           </TouchableOpacity>
         </Animated.View>
@@ -207,7 +212,7 @@ export function CelebrationModal({
           <View style={styles.shareIconWrap}>
             <View style={styles.shareIconGlow} />
             <View style={styles.shareIconCircle}>
-              <Text style={styles.shareIconEmoji}>{badge.icon}</Text>
+              <Ionicons name={badgeIconName(badge as any)} size={190} color="#FFFFFF" />
             </View>
           </View>
           <Text style={styles.shareName}>{badge.name}</Text>
@@ -261,17 +266,15 @@ const styles = StyleSheet.create({
     left: -10,
     right: -10,
     bottom: -10,
-    backgroundColor: colors.gold,
+    backgroundColor: 'transparent',
     borderRadius: 70,
-    opacity: 0.3,
+    opacity: 0,
   },
   badgeIcon: {
     width: 100,
     height: 100,
     borderRadius: 50,
-    backgroundColor: colors.gold + '30',
-    borderWidth: 3,
-    borderColor: colors.gold,
+    backgroundColor: colors.button,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -279,22 +282,21 @@ const styles = StyleSheet.create({
     fontSize: 52,
   },
   congratsText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
-    textTransform: 'uppercase',
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.accentText,
     letterSpacing: 2,
     marginBottom: 8,
   },
   badgeName: {
-    fontSize: 26,
-    fontFamily: fonts.bold,
+    fontSize: 28,
+    fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: 12,
     textAlign: 'center',
   },
   description: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
     textAlign: 'center',
     lineHeight: 24,
@@ -308,9 +310,9 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   additionalBadgesText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   dismissButton: {
     backgroundColor: colors.primary,
@@ -321,9 +323,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   dismissText: {
-    color: '#FFFFFF',
-    fontSize: 18,
-    fontFamily: fonts.bold,
+    color: colors.onButton,
+    fontSize: 17,
+    fontWeight: '700',
   },
   shareButton: {
     marginTop: 12,
@@ -339,7 +341,7 @@ const styles = StyleSheet.create({
   shareButtonText: {
     color: colors.textSecondary,
     fontSize: 15,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
   },
   // Off-screen share card (1080x1080 PNG export target)
   shareCard: {
@@ -365,17 +367,15 @@ const styles = StyleSheet.create({
     left: -40,
     right: -40,
     bottom: -40,
-    backgroundColor: colors.gold,
+    backgroundColor: 'transparent',
     borderRadius: 240,
-    opacity: 0.18,
+    opacity: 0,
   },
   shareIconCircle: {
     width: 400,
     height: 400,
     borderRadius: 200,
-    backgroundColor: 'rgba(255, 215, 0, 0.18)',
-    borderWidth: 8,
-    borderColor: colors.gold,
+    backgroundColor: '#C94A30',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -385,14 +385,14 @@ const styles = StyleSheet.create({
   shareName: {
     color: colors.shareText,
     fontSize: 88,
-    fontFamily: fonts.bold,
+    fontWeight: '700',
     textAlign: 'center',
     marginBottom: 28,
   },
   shareTagline: {
     color: colors.shareTagline,
     fontSize: 36,
-    fontFamily: fonts.regular,
+    fontWeight: '400',
     textAlign: 'center',
     lineHeight: 50,
     maxWidth: 880,
@@ -401,15 +401,15 @@ const styles = StyleSheet.create({
   shareUsername: {
     color: colors.shareText,
     fontSize: 28,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     textAlign: 'center',
     opacity: 0.85,
     marginBottom: 60,
   },
   shareFooter: {
-    color: colors.primary,
-    fontSize: 32,
-    fontFamily: fonts.semibold,
+    color: colors.accentText,
+    fontSize: 34,
+    fontWeight: '600',
     letterSpacing: 3,
     position: 'absolute',
     bottom: 80,

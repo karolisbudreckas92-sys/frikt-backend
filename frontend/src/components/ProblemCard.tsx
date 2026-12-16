@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, shadows, radius, fonts} from '../theme/colors';
-import { getCategoryStyle } from '../theme/categoryStyles';
+import { colors } from '../theme/colors';
 import { formatTimeAgo } from '../utils/formatTimeAgo';
+import CategoryChip from './ui/CategoryChip';
+import { tapHaptic } from '../services/haptics';
 
 interface Problem {
   id: string;
@@ -17,6 +18,7 @@ interface Problem {
   created_at: string;
   user_has_related: boolean;
   is_local?: boolean;
+  community_name?: string | null;
 }
 
 interface ProblemCardProps {
@@ -27,31 +29,35 @@ interface ProblemCardProps {
   hideCommunityTag?: boolean;
 }
 
+/** Feed card: chip + time (+ community), title, snippet, Relate · Comments · Share. */
 export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false }: ProblemCardProps) {
   const timeAgo = formatTimeAgo(problem.created_at);
-  const snippet = problem.when_happens && problem.when_happens.length > 80 
-    ? problem.when_happens.substring(0, 80) + '...' 
-    : (problem.when_happens || '');
-  
-  // Get consistent category styling
-  const categoryStyle = getCategoryStyle(problem.category_id || '');
+  const snippet = (problem.when_happens || '').trim();
+  const related = problem.user_has_related;
+  const showCategory = !(problem.is_local && (!problem.category_id || problem.category_id === 'local'));
+  const communityLabel = problem.is_local && !hideCommunityTag ? problem.community_name || 'Community' : null;
+
+  const share = () => {
+    // Global frikts have a public page on frikt.com
+    Share.share({ message: `"${problem.title}" Does this bug you too? https://frikt.com/f/${problem.id}` }).catch(() => {});
+  };
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.7}>
-      <View style={styles.header}>
-        {!(problem.is_local && (!problem.category_name || problem.category_name.toLowerCase() === 'local')) ? (
-          <View style={[styles.categoryPill, { backgroundColor: categoryStyle.bgColor }]}>
-            <Text style={[styles.categoryText, { color: categoryStyle.color }]}>
-              {problem.category_name || categoryStyle.name}
-            </Text>
-          </View>
-        ) : null}
-        {problem.is_local && !hideCommunityTag && (
-          <View style={styles.localTag} data-testid={`local-tag-${problem.id}`}>
-            <Ionicons name="people" size={11} color="#E85D3A" />
-            <Text style={styles.localTagText}>Community</Text>
-          </View>
-        )}
+    <TouchableOpacity
+      style={styles.card}
+      onPress={onPress}
+      activeOpacity={0.85}
+      accessibilityRole="button"
+      accessibilityLabel={problem.title}
+      accessibilityHint="Opens the frikt"
+    >
+      <View style={styles.meta}>
+        {showCategory ? <CategoryChip categoryId={problem.category_id} name={problem.category_name} /> : null}
+        <Text style={styles.time}>
+          {timeAgo}
+          {communityLabel ? ' · ' : ''}
+          {communityLabel ? <Text style={styles.community}>{communityLabel}</Text> : null}
+        </Text>
       </View>
 
       <Text style={styles.title} numberOfLines={2}>{problem.title}</Text>
@@ -59,35 +65,39 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
         <Text style={styles.snippet} numberOfLines={2}>{snippet}</Text>
       ) : null}
 
-      <View style={styles.footer}>
-        <View style={styles.footerLeft}>
-          <TouchableOpacity 
-            style={[styles.relateButton, problem.user_has_related && styles.relateButtonActive]} 
-            onPress={(e) => {
-              e.stopPropagation();
-              onRelate();
-            }}
-          >
-            <Ionicons 
-              name={problem.user_has_related ? 'heart' : 'heart-outline'} 
-              size={18} 
-              color={problem.user_has_related ? colors.primary : colors.textSecondary} 
-            />
-            <Text style={[
-              styles.relateText, 
-              problem.user_has_related && styles.relateTextActive
-            ]}>
-              {problem.relates_count} Relate{problem.relates_count !== 1 ? 's' : ''}
-            </Text>
-          </TouchableOpacity>
+      <View style={styles.actions}>
+        <TouchableOpacity
+          style={[styles.pill, related && styles.pillActive]}
+          onPress={() => {
+            tapHaptic();
+            onRelate();
+          }}
+          accessibilityRole="button"
+          accessibilityLabel={`Relate. ${problem.relates_count} ${problem.relates_count === 1 ? 'person relates' : 'people relate'}`}
+          accessibilityState={{ selected: related }}
+          testID={`relate-${problem.id}`}
+        >
+          <Ionicons name={related ? 'heart' : 'heart-outline'} size={20} color={related ? colors.coral : colors.secondary} />
+          <Text style={[styles.pillText, related && styles.pillTextActive]}>{problem.relates_count}</Text>
+        </TouchableOpacity>
 
-          <View style={styles.statItem}>
-            <Ionicons name="chatbubble-outline" size={16} color={colors.textSecondary} />
-            <Text style={styles.statText}>{problem.comments_count}</Text>
-          </View>
-        </View>
-        
-        <Text style={styles.timeText}>{timeAgo}</Text>
+        <TouchableOpacity
+          style={styles.pill}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={`${problem.comments_count} comments`}
+        >
+          <Ionicons name="chatbubble-outline" size={18} color={colors.secondary} />
+          <Text style={styles.pillText}>{problem.comments_count}</Text>
+        </TouchableOpacity>
+
+        <View style={{ flex: 1 }} />
+
+        {!problem.is_local ? (
+          <TouchableOpacity style={styles.shareCircle} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
+            <Ionicons name="share-outline" size={20} color={colors.secondary} />
+          </TouchableOpacity>
+        ) : null}
       </View>
     </TouchableOpacity>
   );
@@ -95,106 +105,31 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     marginHorizontal: 16,
     marginTop: 12,
-    borderRadius: radius.lg,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: '#E8E1D6',
-    ...shadows.card,
+    borderRadius: 28,
+    paddingTop: 18,
+    paddingHorizontal: 18,
+    paddingBottom: 14,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'flex-start',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  categoryPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-    backgroundColor: colors.softRed,
-  },
-  categoryText: {
-    fontSize: 12,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
-  },
-  localTag: {
+  meta: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
+  time: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  community: { color: colors.accentText, fontWeight: '600' },
+  title: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label, marginTop: 10 },
+  snippet: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 6 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
+  pill: {
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    backgroundColor: colors.fill,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: radius.sm,
-    backgroundColor: '#FFF3EF',
-    borderWidth: 1,
-    borderColor: '#E85D3A30',
-    marginLeft: 6,
+    gap: 8,
   },
-  localTagText: {
-    fontSize: 11,
-    fontFamily: fonts.semibold,
-    color: '#E85D3A',
-  },
-  title: {
-    fontSize: 16,
-    fontFamily: fonts.medium,
-    color: colors.text,
-    lineHeight: 22,
-    marginBottom: 6,
-  },
-  snippet: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    lineHeight: 20,
-    marginBottom: 12,
-  },
-  footer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  footerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-  },
-  relateButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 6,
-    paddingHorizontal: 12,
-    borderRadius: radius.xl,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.divider,
-  },
-  relateButtonActive: {
-    backgroundColor: colors.softRed,
-    borderColor: colors.primary,
-  },
-  relateText: {
-    fontSize: 13,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  relateTextActive: {
-    color: colors.primary,
-  },
-  statItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  statText: {
-    fontSize: 13,
-    color: '#6B6B6B',
-  },
-  timeText: {
-    fontSize: 11,
-    color: '#9A9A9A',
-  },
+  pillActive: { backgroundColor: colors.tint },
+  pillText: { fontSize: 15, fontWeight: '600', color: colors.secondary },
+  pillTextActive: { color: colors.accentText },
+  shareCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
 });

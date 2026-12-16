@@ -31,7 +31,7 @@ export default function CommunityLink() {
         }
         router.replace(`/community/${c.id}`);
       } catch (e: any) {
-        setError(e?.response?.status === 404 ? "This community doesn't exist" : e?.response?.data?.detail || 'Could not open this link');
+        setError(e?.response?.status === 404 ? "This community doesn't exist" : e?.response?.data?.detail || "Couldn't open this link. Check it and try again.");
       }
     })();
   }, [slug, k, user, isLoading]);
@@ -42,19 +42,19 @@ export default function CommunityLink() {
         <>
           <Text style={styles.title}>{error}</Text>
           <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={styles.btn}>
-            <Text style={styles.btnText}>Go home</Text>
+            <Text style={styles.btnText}>Go Home</Text>
           </TouchableOpacity>
         </>
       ) : (
-        <ActivityIndicator color="#E85D3A" />
+        <ActivityIndicator color={colors.coral} />
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, padding: 24 },
-  title: { fontSize: 18, fontFamily: fonts.bold, color: colors.text, textAlign: 'center' },
-  btn: { marginTop: 16, backgroundColor: '#E85D3A', borderRadius: 20, paddingHorizontal: 20, paddingVertical: 10 },
-  btnText: { color: '#fff', fontFamily: fonts.bold },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 24 },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, textAlign: 'center' },
+  btn: { marginTop: 20, backgroundColor: colors.button, borderRadius: 26, height: 52, paddingHorizontal: 28, alignItems: 'center', justifyContent: 'center' },
+  btnText: { color: colors.onButton, fontWeight: '600', fontSize: 17 },
 });

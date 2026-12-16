@@ -12,27 +12,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
 import Toast from 'react-native-root-toast';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
 
 export default function SavedProblems() {
   const router = useRouter();
@@ -77,7 +63,6 @@ export default function SavedProblems() {
         await api.unrelateToProblem(problemId);
       } else {
         await api.relateToProblem(problemId);
-        showToast('Relates +1 ❤️');
       }
     } catch (error) {
       // Rollback
@@ -98,29 +83,15 @@ export default function SavedProblems() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Saved Frikts</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <ScreenHeader title="Saved Frikts" />
+        <SkeletonCards count={3} />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Saved Frikts</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Saved Frikts" />
 
       <FlatList
         data={problems}
@@ -137,15 +108,14 @@ export default function SavedProblems() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadSaved(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="bookmark-outline" size={64} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No saved Frikts</Text>
-            <Text style={styles.emptyText}>Save Frikts to revisit later</Text>
-          </View>
+          <EmptyState
+            title="No saved Frikts"
+            message="Tap the bookmark on a Frikt to keep it here."
+          />
         }
       />
     </SafeAreaView>
@@ -155,7 +125,7 @@ export default function SavedProblems() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: colors.bg,
   },
   header: {
     flexDirection: 'row',
@@ -170,8 +140,8 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
   loadingContainer: {
@@ -189,13 +159,13 @@ const styles = StyleSheet.create({
     paddingVertical: 80,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
     marginTop: 16,
   },
   emptyText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.textSecondary,
     marginTop: 8,
   },

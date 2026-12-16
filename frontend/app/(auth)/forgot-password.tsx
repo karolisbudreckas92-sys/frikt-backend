@@ -15,6 +15,9 @@ import { useRouter, Link } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
+import WordMark from '@/src/components/ui/WordMark';
+import { GlassButton } from '@/src/components/ui/Glass';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 
 type Step = 'email' | 'code' | 'newPassword';
@@ -28,24 +31,23 @@ export default function ForgotPassword() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleRequestReset = async () => {
     if (!email.trim()) {
-      Alert.alert('Error', 'Please enter your email address');
+      setError('Enter the email you signed up with.');
       return;
     }
+    setError('');
 
     setIsLoading(true);
     try {
       await api.forgotPassword(email.trim().toLowerCase());
-      Alert.alert(
-        'Check Your Email',
-        'If an account exists with this email, you will receive a 6-digit reset code.',
-        [{ text: 'OK', onPress: () => setStep('code') }]
-      );
+      if (step === 'code') showToast('We sent a new code');
+      setStep('code');
     } catch (error: any) {
-      const errorMessage = error.response?.data?.detail || 'Failed to send reset code';
-      Alert.alert('Error', errorMessage);
+      const detail = error.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : "Couldn't send the code. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -53,9 +55,10 @@ export default function ForgotPassword() {
 
   const handleVerifyCode = async () => {
     if (code.length !== 6) {
-      Alert.alert('Error', 'Please enter the 6-digit code');
+      setError('Enter the 6-digit code from the email.');
       return;
     }
+    setError('');
 
     setIsLoading(true);
     try {
@@ -63,11 +66,11 @@ export default function ForgotPassword() {
       if (result.valid) {
         setStep('newPassword');
       } else {
-        Alert.alert('Invalid Code', result.message || 'Please check your code and try again');
+        setError(result.message || "That code didn't work. Check it and try again.");
       }
     } catch (error: any) {
-      const errorMessage = error.response?.data?.detail || 'Failed to verify code';
-      Alert.alert('Error', errorMessage);
+      const detail = error.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : "Couldn't check the code. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -75,31 +78,29 @@ export default function ForgotPassword() {
 
   const handleResetPassword = async () => {
     if (!newPassword.trim()) {
-      Alert.alert('Error', 'Please enter a new password');
+      setError('Enter a new password.');
       return;
     }
 
     if (newPassword.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters');
+      setError('Use at least 6 characters for your password.');
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
+      setError("The passwords don't match. Type the same password twice.");
       return;
     }
+    setError('');
 
     setIsLoading(true);
     try {
       await api.resetPassword(code, newPassword, email.trim().toLowerCase());
-      Alert.alert(
-        'Success',
-        'Your password has been reset. You can now log in with your new password.',
-        [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }]
-      );
+      showToast('Password reset. Sign in with your new password.');
+      router.replace('/(auth)/login');
     } catch (error: any) {
-      const errorMessage = error.response?.data?.detail || 'Failed to reset password';
-      Alert.alert('Error', errorMessage);
+      const detail = error.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : "Couldn't reset your password. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -108,30 +109,37 @@ export default function ForgotPassword() {
   const renderEmailStep = () => (
     <>
       <View style={styles.header}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="mail-outline" size={40} color={colors.primary} />
-        </View>
         <Text style={styles.title}>Forgot Password?</Text>
         <Text style={styles.subtitle}>
-          Enter your email address and we'll send you a code to reset your password.
+          Enter your email and we'll send you a code to reset your password.
         </Text>
       </View>
 
       <View style={styles.form}>
-        <View style={styles.inputContainer}>
-          <Ionicons name="mail-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+        <View style={styles.group}>
           <TextInput
             style={styles.input}
             placeholder="Email"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.secondary}
             value={email}
-            onChangeText={setEmail}
+            onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            autoComplete="email"
+            textContentType="emailAddress"
+            accessibilityLabel="Email"
+            onSubmitEditing={handleRequestReset}
+            returnKeyType="send"
             autoFocus
           />
         </View>
+        {error ? (
+          <Text style={styles.errorText} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+
 
         <TouchableOpacity
           style={[styles.button, isLoading && styles.buttonDisabled]}
@@ -139,7 +147,7 @@ export default function ForgotPassword() {
           disabled={isLoading}
         >
           {isLoading ? (
-            <ActivityIndicator color={colors.white} />
+            <ActivityIndicator color={colors.onButton} />
           ) : (
             <Text style={styles.buttonText}>Send Reset Code</Text>
           )}
@@ -151,29 +159,34 @@ export default function ForgotPassword() {
   const renderCodeStep = () => (
     <>
       <View style={styles.header}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="keypad-outline" size={40} color={colors.primary} />
-        </View>
         <Text style={styles.title}>Enter Code</Text>
         <Text style={styles.subtitle}>
-          We sent a 6-digit code to {email}. Enter it below.
+          If an account exists for {email.trim()}, we sent it a 6-digit code. Enter it below.
         </Text>
       </View>
 
       <View style={styles.form}>
-        <View style={styles.inputContainer}>
-          <Ionicons name="key-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+        <View style={styles.group}>
           <TextInput
             style={[styles.input, styles.codeInput]}
             placeholder="000000"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.secondary}
             value={code}
-            onChangeText={(text) => setCode(text.replace(/[^0-9]/g, '').slice(0, 6))}
+            onChangeText={(text) => { setCode(text.replace(/[^0-9]/g, '').slice(0, 6)); if (error) setError(''); }}
             keyboardType="number-pad"
+            textContentType="oneTimeCode"
+            autoComplete="one-time-code"
+            accessibilityLabel="6-digit code"
             maxLength={6}
             autoFocus
           />
         </View>
+        {error ? (
+          <Text style={styles.errorText} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
+
 
         <TouchableOpacity
           style={[styles.button, isLoading && styles.buttonDisabled]}
@@ -181,7 +194,7 @@ export default function ForgotPassword() {
           disabled={isLoading}
         >
           {isLoading ? (
-            <ActivityIndicator color={colors.white} />
+            <ActivityIndicator color={colors.onButton} />
           ) : (
             <Text style={styles.buttonText}>Verify Code</Text>
           )}
@@ -189,6 +202,7 @@ export default function ForgotPassword() {
 
         <TouchableOpacity
           style={styles.resendButton}
+          accessibilityRole="button"
           onPress={() => {
             setCode('');
             handleRequestReset();
@@ -203,9 +217,6 @@ export default function ForgotPassword() {
   const renderNewPasswordStep = () => (
     <>
       <View style={styles.header}>
-        <View style={styles.iconContainer}>
-          <Ionicons name="lock-closed-outline" size={40} color={colors.primary} />
-        </View>
         <Text style={styles.title}>New Password</Text>
         <Text style={styles.subtitle}>
           Enter your new password. Make it at least 6 characters.
@@ -213,37 +224,51 @@ export default function ForgotPassword() {
       </View>
 
       <View style={styles.form}>
-        <View style={styles.inputContainer}>
-          <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-          <TextInput
-            style={styles.input}
-            placeholder="New Password"
-            placeholderTextColor={colors.textMuted}
-            value={newPassword}
-            onChangeText={setNewPassword}
-            secureTextEntry={!showPassword}
-            autoFocus
-          />
-          <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-            <Ionicons
-              name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-              size={20}
-              color={colors.textMuted}
+        <View style={styles.group}>
+          <View style={styles.passwordRow}>
+            <TextInput
+              style={[styles.input, { flex: 1 }]}
+              placeholder="New Password"
+              placeholderTextColor={colors.secondary}
+              value={newPassword}
+              onChangeText={(t) => { setNewPassword(t); if (error) setError(''); }}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              textContentType="newPassword"
+              accessibilityLabel="New password"
+              autoFocus
             />
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.inputContainer}>
-          <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+            <TouchableOpacity
+              onPress={() => setShowPassword(!showPassword)}
+              style={styles.eyeButton}
+              accessibilityRole="button"
+              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+            >
+              <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.separator} />
           <TextInput
             style={styles.input}
             placeholder="Confirm Password"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.secondary}
             value={confirmPassword}
-            onChangeText={setConfirmPassword}
+            onChangeText={(t) => { setConfirmPassword(t); if (error) setError(''); }}
             secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="new-password"
+            textContentType="newPassword"
+            accessibilityLabel="Confirm password"
           />
         </View>
+        {error ? (
+          <Text style={styles.errorText} accessibilityLiveRegion="polite">
+            {error}
+          </Text>
+        ) : null}
 
         <TouchableOpacity
           style={[styles.button, isLoading && styles.buttonDisabled]}
@@ -251,7 +276,7 @@ export default function ForgotPassword() {
           disabled={isLoading}
         >
           {isLoading ? (
-            <ActivityIndicator color={colors.white} />
+            <ActivityIndicator color={colors.onButton} />
           ) : (
             <Text style={styles.buttonText}>Reset Password</Text>
           )}
@@ -270,9 +295,12 @@ export default function ForgotPassword() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          <TouchableOpacity
+          <GlassButton
+            icon="chevron-back"
+            label="Back"
             style={styles.backButton}
             onPress={() => {
+              setError('');
               if (step === 'email') {
                 router.back();
               } else if (step === 'code') {
@@ -284,9 +312,11 @@ export default function ForgotPassword() {
                 setConfirmPassword('');
               }
             }}
-          >
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
+          />
+
+          <View style={styles.brand}>
+            <WordMark size={34} />
+          </View>
 
           {step === 'email' && renderEmailStep()}
           {step === 'code' && renderCodeStep()}
@@ -295,7 +325,7 @@ export default function ForgotPassword() {
           <View style={styles.footer}>
             <Text style={styles.footerText}>Remember your password? </Text>
             <Link href="/(auth)/login" asChild>
-              <TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
                 <Text style={styles.footerLink}>Sign In</Text>
               </TouchableOpacity>
             </Link>
@@ -307,118 +337,28 @@ export default function ForgotPassword() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    padding: 24,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 32,
-  },
-  iconContainer: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: colors.primaryLight || '#FFF0ED',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 24,
-  },
-  title: {
-    fontSize: 28,
-    fontFamily: fonts.bold,
-    color: '#2B2F36',
-    marginBottom: 8,
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    lineHeight: 24,
-    paddingHorizontal: 20,
-  },
-  form: {
-    width: '100%',
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  inputIcon: {
-    paddingLeft: 16,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: '#2B2F36',
-  },
-  codeInput: {
-    textAlign: 'center',
-    fontSize: 24,
-    fontFamily: fonts.semibold,
-    letterSpacing: 8,
-  },
-  eyeButton: {
-    padding: 16,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    backgroundColor: colors.disabledBg,
-  },
-  buttonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-  },
-  resendButton: {
-    alignItems: 'center',
-    marginTop: 20,
-    padding: 8,
-  },
-  resendText: {
-    color: colors.primary,
-    fontSize: 14,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 'auto',
-    paddingTop: 24,
-  },
-  footerText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-  },
-  footerLink: {
-    color: colors.primary,
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  keyboardView: { flex: 1 },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 24 },
+  backButton: { alignSelf: 'flex-start' },
+  brand: { alignItems: 'center', marginTop: 12, marginBottom: 18 },
+  header: { alignItems: 'center', marginBottom: 22, maxWidth: 440, alignSelf: 'center' },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label, textAlign: 'center' },
+  subtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, textAlign: 'center', marginTop: 6, paddingHorizontal: 12 },
+  form: { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  group: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 18 },
+  input: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 14, fontSize: 17, color: colors.label },
+  codeInput: { fontSize: 24, fontWeight: '600', letterSpacing: 8, textAlign: 'center' },
+  passwordRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
+  eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  errorText: { fontSize: 15, lineHeight: 20, color: colors.destructive, marginTop: 10, marginHorizontal: 4 },
+  button: { height: 52, borderRadius: 26, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
+  buttonDisabled: { opacity: 0.6 },
+  buttonText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
+  resendButton: { alignSelf: 'center', paddingVertical: 12, marginTop: 6 },
+  resendText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 22, flexWrap: 'wrap' },
+  footerText: { fontSize: 15, color: colors.secondary },
+  footerLink: { fontSize: 15, fontWeight: '600', color: colors.accentText },
 });

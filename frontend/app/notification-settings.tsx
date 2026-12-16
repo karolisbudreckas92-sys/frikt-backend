@@ -16,6 +16,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { hasPushPermission, enablePushNotifications } from '@/src/services/notifications';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
+import Button from '@/src/components/ui/Button';
+import { iconColors } from '@/src/theme/tokens';
+import { showToast } from '@/src/services/toast';
 
 export default function NotificationSettings() {
   const router = useRouter();
@@ -82,7 +87,7 @@ export default function NotificationSettings() {
       console.error('Error saving settings:', error);
       // Revert on error
       setSettings(settings);
-      Alert.alert('Error', 'Failed to save settings');
+      showToast("Couldn't save. Check your connection and try again.", true);
     } finally {
       setIsSaving(false);
     }
@@ -91,15 +96,9 @@ export default function NotificationSettings() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Notification Settings</Text>
-          <View style={{ width: 32 }} />
-        </View>
+        <ScreenHeader title="Notification Settings" />
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.coral} />
         </View>
       </SafeAreaView>
     );
@@ -107,213 +106,128 @@ export default function NotificationSettings() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Notification Settings</Text>
-        {isSaving ? (
-          <ActivityIndicator size="small" color={colors.primary} />
-        ) : (
-          <View style={{ width: 32 }} />
-        )}
-      </View>
+      <ScreenHeader
+        title="Notification Settings"
+        right={isSaving ? <ActivityIndicator size="small" color={colors.coral} /> : null}
+      />
 
-      <ScrollView style={styles.content}>
-        <View style={styles.statusCard}>
-          <View style={[styles.statusIcon, { backgroundColor: pushEnabled ? colors.accent + '20' : colors.warning + '20' }]}>
-            <Ionicons 
-              name={pushEnabled ? 'notifications' : 'notifications-off'} 
-              size={24} 
-              color={pushEnabled ? colors.accent : colors.warning} 
+      <ScrollView contentContainerStyle={styles.content}>
+        {pushEnabled ? (
+          <Group style={{ marginTop: 4 }}>
+            <Row
+              title="Notifications Are On"
+              subtitle="You'll get notifications on this device."
+              icon="notifications"
+              iconBg={iconColors.green}
             />
-          </View>
-          <View style={styles.statusInfo}>
-            <Text style={styles.statusTitle}>
-              {pushEnabled ? 'Push Notifications Enabled' : 'Push Notifications Limited'}
-            </Text>
+          </Group>
+        ) : (
+          <View style={styles.statusCard}>
+            <Text style={styles.statusTitle}>Notifications Are Off on This Device</Text>
             <Text style={styles.statusText}>
-              {pushEnabled 
-                ? 'You will receive push notifications on this device' 
-                : 'Turn them on to hear when people relate to or comment on your frikts'}
+              Turn them on to hear when people relate to or comment on your Frikts.
             </Text>
-          </View>
-          {!pushEnabled && (
-            <TouchableOpacity
+            <Button
+              title="Turn On Notifications"
+              size="medium"
               onPress={async () => {
                 const ok = await enablePushNotifications();
                 if (ok) setPushEnabled(true);
                 else Linking.openSettings().catch(() => {});
               }}
-              style={{ backgroundColor: colors.primary, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16 }}
-              data-testid="enable-push-btn"
-            >
-              <Text style={{ color: colors.white, fontWeight: '700' }}>Turn on</Text>
-            </TouchableOpacity>
-          )}
-        </View>
-
-        <Text style={styles.sectionTitle}>Master Toggle</Text>
-
-        <View style={styles.settingCard}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.accent + '20' }]}>
-              <Ionicons name="notifications" size={20} color={colors.accent} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>Push Notifications</Text>
-              <Text style={styles.settingDesc}>Enable or disable all push notifications</Text>
-            </View>
+              style={{ marginTop: 14, alignSelf: 'flex-start' }}
+              testID="enable-push-btn"
+            />
           </View>
-          <Switch
-            value={settings.pushNotifications}
-            onValueChange={(value) => handleToggle('pushNotifications', value)}
-            trackColor={{ false: colors.border, true: colors.accent }}
-            thumbColor={colors.white}
-          />
-        </View>
+        )}
 
-        <Text style={styles.sectionTitle}>Notification Types</Text>
-
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons name="chatbubble" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>New Comments</Text>
-              <Text style={styles.settingDesc}>When someone comments on your problem</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.newComments}
-            onValueChange={(value) => handleToggle('newComments', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
+        <SectionHeader title="Push Notifications" />
+        <Group>
+          <Row
+            title="Allow Notifications"
+            subtitle="Turn all FRIKT notifications on or off."
+            switchValue={settings.pushNotifications}
+            onSwitch={(value) => handleToggle('pushNotifications', value)}
           />
-        </View>
+        </Group>
 
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.relateActive + '20' }]}>
-              <Ionicons name="heart" size={20} color={colors.relateActive} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>New Relates</Text>
-              <Text style={styles.settingDesc}>When someone relates to your problem</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.newRelates}
-            onValueChange={(value) => handleToggle('newRelates', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
+        <SectionHeader title="Your Frikts" />
+        <Group style={!settings.pushNotifications ? styles.disabled : undefined}>
+          <Row
+            title="New Comments"
+            subtitle="When someone comments on your Frikt"
+            icon="chatbubble"
+            iconBg={iconColors.blue}
+            switchValue={settings.newComments}
+            onSwitch={(value) => handleToggle('newComments', value)}
+            switchDisabled={!settings.pushNotifications}
           />
-        </View>
+          <Row
+            title="New Relates"
+            subtitle="When someone relates to your Frikt"
+            icon="heart"
+            iconBg={colors.button}
+            switchValue={settings.newRelates}
+            onSwitch={(value) => handleToggle('newRelates', value)}
+            switchDisabled={!settings.pushNotifications}
+          />
+          <Row
+            title="Comment Replies"
+            subtitle="When someone replies to your comment"
+            icon="arrow-undo"
+            iconBg={iconColors.blue}
+            switchValue={settings.commentReplies}
+            onSwitch={(value) => handleToggle('commentReplies', value)}
+            switchDisabled={!settings.pushNotifications}
+          />
+          <Row
+            title="New Followers"
+            subtitle="When someone follows you"
+            icon="person-add"
+            iconBg={iconColors.purple}
+            switchValue={settings.follows}
+            onSwitch={(value) => handleToggle('follows', value)}
+            switchDisabled={!settings.pushNotifications}
+          />
+          <Row
+            title="Trending Updates"
+            subtitle="When your Frikt starts trending"
+            icon="trending-up"
+            iconBg={colors.button}
+            switchValue={settings.trending}
+            onSwitch={(value) => handleToggle('trending', value)}
+            switchDisabled={!settings.pushNotifications}
+          />
+        </Group>
 
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons name="return-down-forward" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>Comment Replies</Text>
-              <Text style={styles.settingDesc}>When someone replies to your comment</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.commentReplies}
-            onValueChange={(value) => handleToggle('commentReplies', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
+        <SectionHeader title="Communities" />
+        <Group style={!settings.pushNotifications ? styles.disabled : undefined}>
+          <Row
+            title="Communities You Run"
+            subtitle="When someone posts a new Frikt in a community you created"
+            icon="people"
+            iconBg={iconColors.green}
+            switchValue={settings.localNewFrikts}
+            onSwitch={(value) => handleToggle('localNewFrikts', value)}
+            switchDisabled={!settings.pushNotifications}
+            testID="toggle-local-new-frikts"
           />
-        </View>
-
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.accent + '20' }]}>
-              <Ionicons name="person-add" size={20} color={colors.accent} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>New Followers</Text>
-              <Text style={styles.settingDesc}>When someone follows you</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.follows}
-            onValueChange={(value) => handleToggle('follows', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
+          <Row
+            title="Communities You Joined"
+            subtitle="Every new Frikt in communities you're part of. Off by default so busy communities don't flood you."
+            icon="people-outline"
+            iconBg={iconColors.green}
+            switchValue={settings.communityNewFrikts}
+            onSwitch={(value) => handleToggle('communityNewFrikts', value)}
+            switchDisabled={!settings.pushNotifications}
+            testID="toggle-community-new-frikts"
           />
-        </View>
-
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.accent + '20' }]}>
-              <Ionicons name="trending-up" size={20} color={colors.accent} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>Trending Updates</Text>
-              <Text style={styles.settingDesc}>When your problem starts trending</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.trending}
-            onValueChange={(value) => handleToggle('trending', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
-          />
-        </View>
-
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons name="location" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>Communities you run</Text>
-              <Text style={styles.settingDesc}>When someone posts a new frikt in a community you created</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.localNewFrikts}
-            onValueChange={(value) => handleToggle('localNewFrikts', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
-            data-testid="toggle-local-new-frikts"
-          />
-        </View>
-
-        <View style={[styles.settingCard, !settings.pushNotifications && styles.settingDisabled]}>
-          <View style={styles.settingInfo}>
-            <View style={[styles.settingIcon, { backgroundColor: colors.primary + '20' }]}>
-              <Ionicons name="people" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.settingText}>
-              <Text style={styles.settingTitle}>Communities you joined</Text>
-              <Text style={styles.settingDesc}>Every new frikt in communities you're part of. Off by default so busy communities don't flood you</Text>
-            </View>
-          </View>
-          <Switch
-            value={settings.communityNewFrikts}
-            onValueChange={(value) => handleToggle('communityNewFrikts', value)}
-            trackColor={{ false: colors.border, true: colors.primary }}
-            thumbColor={colors.white}
-            disabled={!settings.pushNotifications}
-            data-testid="toggle-community-new-frikts"
-          />
-        </View>
+        </Group>
 
         <Text style={styles.footerText}>
-          {settings.pushNotifications 
-            ? 'Push notifications will be sent to your device when enabled.'
-            : 'All push notifications are disabled. Enable the master toggle to receive alerts.'}
+          {settings.pushNotifications
+            ? 'Notifications are sent to this device for the types you turn on.'
+            : 'All notifications are off. Turn on Allow Notifications to get alerts again.'}
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -323,114 +237,42 @@ export default function NotificationSettings() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {
-    padding: 4,
-  },
-  title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: colors.bg,
   },
   content: {
-    flex: 1,
-    padding: 16,
+    paddingBottom: 40,
   },
   statusCard: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 24,
-    alignItems: 'center',
-  },
-  statusIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  statusInfo: {
-    flex: 1,
-    marginLeft: 14,
+    backgroundColor: colors.card,
+    borderRadius: 28,
+    marginHorizontal: 16,
+    marginTop: 4,
+    padding: 18,
   },
   statusTitle: {
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    color: colors.text,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    color: colors.label,
   },
   statusText: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.textSecondary,
-    marginBottom: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  settingCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
-  },
-  settingDisabled: {
-    opacity: 0.5,
-  },
-  settingInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  settingIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  settingText: {
-    flex: 1,
-    marginLeft: 12,
-  },
-  settingTitle: {
     fontSize: 15,
-    fontFamily: fonts.semibold,
-    color: colors.text,
+    lineHeight: 20,
+    color: colors.secondary,
+    marginTop: 4,
   },
-  settingDesc: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
+  disabled: {
+    opacity: 0.45,
+  },
+  loadingContainer: {
+    paddingTop: 60,
+    alignItems: 'center',
   },
   footerText: {
-    fontSize: 12,
-    color: colors.textMuted,
-    textAlign: 'center',
-    marginTop: 24,
+    fontSize: 13,
     lineHeight: 18,
+    color: colors.secondary,
+    marginHorizontal: 32,
+    marginTop: 10,
   },
 });

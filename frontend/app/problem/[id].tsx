@@ -19,9 +19,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatTimeAgo } from '@/src/utils/formatTimeAgo';
 import { colors, radius, fonts} from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
 import { requireAccount } from '@/src/services/browse';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassIconGroup, GlassSurface } from '@/src/components/ui/Glass';
+import Button from '@/src/components/ui/Button';
+import CategoryChip from '@/src/components/ui/CategoryChip';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { showActionSheet, SheetOption } from '@/src/components/ui/ActionSheet';
+import { tapHaptic } from '@/src/services/haptics';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import Toast from 'react-native-root-toast';
 
@@ -39,23 +47,6 @@ const REPORT_REASONS = [
   { id: 'other', label: 'Other' },
 ];
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
 
 // Must match the server's minimum (CommentCreate.content min_length)
 const MIN_COMMENT_LENGTH = 10;
@@ -117,7 +108,7 @@ export default function ProblemDetail() {
       }
     } catch (error) {
       console.error('Error loading problem:', error);
-      Alert.alert('Error', 'Failed to load problem');
+      showToast("Couldn't load this Frikt. Check your connection and try again.", true);
     } finally {
       setIsLoading(false);
     }
@@ -148,7 +139,6 @@ export default function ProblemDetail() {
         await api.unrelateToProblem(problem.id);
       } else {
         const response = await api.relateToProblem(problem.id);
-        showToast('Relates +1 ❤️');
         
         // Show celebration if badges were awarded
         if (response.newly_awarded_badges && response.newly_awarded_badges.length > 0) {
@@ -179,7 +169,7 @@ export default function ProblemDetail() {
         showToast('Removed from saved');
       } else {
         await api.saveProblem(problem.id);
-        showToast('Saved 🔖');
+        showToast('Saved');
       }
     } catch (error) {
       setProblem({ ...problem, user_has_saved: wasSaved });
@@ -200,7 +190,7 @@ export default function ProblemDetail() {
         showToast('Unfollowed');
       } else {
         await api.followProblem(problem.id);
-        showToast('Following 🔔');
+        showToast("Following. We'll tell you about updates.");
       }
     } catch (error) {
       setProblem({ ...problem, user_is_following: wasFollowing });
@@ -318,7 +308,7 @@ export default function ProblemDetail() {
   const handleAddComment = async () => {
     if (!requireAccount(user, router, 'comment')) return;
     if (!commentText.trim() || commentText.trim().length < MIN_COMMENT_LENGTH) {
-      Alert.alert('Too Short', `Comment must be at least ${MIN_COMMENT_LENGTH} characters`);
+      showToast(`Comment must be at least ${MIN_COMMENT_LENGTH} characters`, true);
       return;
     }
     
@@ -353,7 +343,7 @@ export default function ProblemDetail() {
       
       setCommentText('');
       setProblem({ ...problem, comments_count: problem.comments_count + 1 });
-      showToast(replyingTo ? 'Reply added ✓' : 'Comment added ✓');
+      showToast(replyingTo ? 'Reply added' : 'Comment added');
       
       // Show celebration if badges were awarded
       if (response.newly_awarded_badges && response.newly_awarded_badges.length > 0) {
@@ -440,9 +430,9 @@ export default function ProblemDetail() {
     } catch (error: any) {
       const detail = error?.response?.data?.detail;
       if (error?.response?.status === 400 && detail) {
-        Alert.alert('Cannot save', detail);
+        showToast(detail, true);
       } else {
-        Alert.alert('Error', 'Failed to update comment');
+        showToast("Couldn't update comment. Try again.", true);
       }
     }
   };
@@ -495,16 +485,15 @@ export default function ProblemDetail() {
       }
       Toast.show('Comment deleted', { duration: Toast.durations.SHORT });
     } catch (error) {
-      Alert.alert('Error', 'Failed to delete comment');
+      showToast("Couldn't delete comment. Try again.", true);
     }
   };
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <ScreenHeader />
+        <SkeletonCards count={2} />
       </SafeAreaView>
     );
   }
@@ -512,251 +501,161 @@ export default function ProblemDetail() {
   if (!problem) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Frikt</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.errorContainer}>
-          <Ionicons name="alert-circle-outline" size={64} color={colors.textMuted} />
-          <Text style={styles.errorText}>Frikt not found</Text>
-          <TouchableOpacity 
-            style={styles.retryButton}
-            onPress={() => router.back()}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.retryButtonText}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
+        <ScreenHeader />
+        <EmptyState
+          title="This frikt isn't here anymore"
+          message="It may have been deleted."
+          actionTitle="Go Back"
+          onAction={() => router.back()}
+        />
       </SafeAreaView>
     );
   }
 
   const timeAgo = formatTimeAgo(problem.created_at);
+  const FREQ: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', rare: 'Rarely' };
+  const stats = [
+    { value: String(problem.relates_count), label: problem.relates_count === 1 ? 'Relate' : 'Relates' },
+    { value: String(problem.comments_count), label: problem.comments_count === 1 ? 'Comment' : 'Comments' },
+    ...(problem.frequency ? [{ value: FREQ[problem.frequency] || problem.frequency, label: 'How often' }] : []),
+    ...(problem.pain_level ? [{ value: `${problem.pain_level}/5`, label: 'Pain' }] : []),
+  ];
+
+  const openMore = () => {
+    const options: SheetOption[] = [];
+    if (user) {
+      options.push({ label: problem.user_is_following ? 'Stop Following' : 'Follow Updates', onPress: handleFollow });
+    }
+    if (isOwner || isAdmin) {
+      options.push({ label: 'Edit Frikt', onPress: handleEdit });
+      options.push({ label: 'Delete Frikt', destructive: true, onPress: handleDeleteProblem });
+    }
+    if (isCommunityOwner && !isOwner && !isAdmin) {
+      options.push({ label: 'Remove from Community', destructive: true, onPress: handleCommunityRemove });
+    }
+    if (!isOwner && !isAdmin && !isCommunityOwner) {
+      options.push({ label: 'Report', destructive: true, onPress: handleReportFrikt });
+    }
+    showActionSheet(options);
+  };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <KeyboardAvoidingView 
+      <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton} activeOpacity={0.7}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Frikt</Text>
-          <View style={styles.headerRight}>
-            {(isOwner || isAdmin) && (
-              <TouchableOpacity onPress={handleEdit} style={styles.headerIconButton} activeOpacity={0.7}>
-                <Ionicons name="pencil-outline" size={20} color={colors.text} />
-              </TouchableOpacity>
-            )}
-            {(isOwner || isAdmin) && (
-              <TouchableOpacity onPress={handleDeleteProblem} style={styles.headerIconButton} activeOpacity={0.7}>
-                <Ionicons name="trash-outline" size={20} color={colors.error} />
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity onPress={handleShare} style={styles.headerIconButton} activeOpacity={0.7}>
-              <Ionicons name="share-outline" size={22} color={colors.text} />
-            </TouchableOpacity>
-            {isCommunityOwner && !isOwner && !isAdmin && (
-              <TouchableOpacity onPress={handleCommunityRemove} style={styles.headerIconButton} activeOpacity={0.7} data-testid="community-remove-btn">
-                <Ionicons name="shield-outline" size={20} color={colors.error} />
-              </TouchableOpacity>
-            )}
-            {!isOwner && !isAdmin && !isCommunityOwner && (
-              <TouchableOpacity onPress={handleReportFrikt} style={styles.headerIconButton} activeOpacity={0.7}>
-                <Ionicons name="flag-outline" size={20} color={colors.textMuted} />
-              </TouchableOpacity>
-            )}
-          </View>
-        </View>
+        <ScreenHeader
+          right={
+            <GlassIconGroup
+              items={[
+                ...(problem.is_local && !problem.community_slug ? [] : [{ icon: 'share-outline' as const, label: 'Share', onPress: handleShare }]),
+                { icon: 'ellipsis-horizontal' as const, label: 'More', onPress: openMore, testID: 'frikt-more' },
+              ]}
+            />
+          }
+        />
 
-        <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent}>
+        <ScrollView style={styles.content} contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
           {justPosted && isOwner && !(problem.is_local && !problem.community_slug) ? (
-            <View style={styles.postedCard} data-testid="just-posted-card">
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <Ionicons name="checkmark-circle" size={22} color="#2E8B57" />
+            <View style={styles.postedCard} testID="just-posted-card">
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Ionicons name="checkmark-circle" size={22} color={colors.green} />
                 <Text style={styles.postedTitle}>Posted</Text>
               </View>
               <Text style={styles.postedText}>Ask your friends if it bugs them too. The more people relate, the higher it goes.</Text>
-              <TouchableOpacity style={styles.postedBtn} onPress={handleShare} data-testid="just-posted-share">
-                <Ionicons name="share-outline" size={18} color="#fff" />
-                <Text style={styles.postedBtnText}>Share</Text>
-              </TouchableOpacity>
+              <Button title="Share" icon="share-outline" onPress={handleShare} size="medium" style={{ marginTop: 12 }} testID="just-posted-share" />
             </View>
           ) : null}
-          {/* Category and Meta */}
+
+          {/* Category, author, time */}
           <View style={styles.metaRow}>
-            <View style={styles.categoryPill}>
-              <Text style={styles.categoryText}>
-                {problem.category_name}
-              </Text>
-            </View>
-            <Text style={styles.timeText}>{timeAgo}</Text>
-          </View>
-
-          {/* Title */}
-          <Text style={styles.title}>{problem.title}</Text>
-
-          {/* Author Row */}
-          <TouchableOpacity 
-            style={styles.authorRow}
-            onPress={() => router.push(`/user/${problem.user_id}`)}
-            activeOpacity={0.7}
-          >
-            {problem.user_avatar_url ? (
-              <Image source={{ uri: problem.user_avatar_url }} style={styles.authorAvatar} />
-            ) : (
-              <View style={[styles.authorAvatar, styles.authorAvatarPlaceholder]}>
-                <Text style={styles.authorAvatarText}>
-                  {(problem.user_name || 'U').charAt(0).toUpperCase()}
-                </Text>
-              </View>
-            )}
-            <Text style={styles.authorName}>{problem.user_name || 'Anonymous'}</Text>
-            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-          </TouchableOpacity>
-
-          {/* Signal Summary - Only show fields that have values */}
-          <View style={styles.signalSummary}>
-            <View style={styles.signalItem}>
-              <Text style={styles.signalValue}>{problem.relates_count}</Text>
-              <Text style={styles.signalLabel}>Relates</Text>
-            </View>
-            <View style={styles.signalDivider} />
-            <View style={styles.signalItem}>
-              <Text style={styles.signalValue}>{problem.comments_count}</Text>
-              <Text style={styles.signalLabel}>Comments</Text>
-            </View>
-            {problem.frequency && (
-              <>
-                <View style={styles.signalDivider} />
-                <View style={styles.signalItem}>
-                  <Text style={styles.signalValue}>{problem.frequency}</Text>
-                  <Text style={styles.signalLabel}>Frequency</Text>
-                </View>
-              </>
-            )}
-            {problem.pain_level && (
-              <>
-                <View style={styles.signalDivider} />
-                <View style={styles.signalItem}>
-                  <Text style={styles.signalValue}>{problem.pain_level}/5</Text>
-                  <Text style={styles.signalLabel}>Pain</Text>
-                </View>
-              </>
-            )}
-          </View>
-
-          {/* Actions */}
-          <View style={styles.actionsRow}>
-            <TouchableOpacity 
-              style={[styles.actionButton, problem.user_has_related && styles.actionButtonActive]} 
-              onPress={handleRelate}
-            >
-              <Ionicons 
-                name={problem.user_has_related ? 'heart' : 'heart-outline'} 
-                size={22} 
-                color={problem.user_has_related ? colors.primary : colors.primary} 
-              />
-              <Text style={[styles.actionText, { color: colors.primary }, problem.user_has_related && styles.actionTextActive]}>
-                Relate
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.actionButton, problem.user_has_saved && styles.actionButtonActive]} 
-              onPress={handleSave}
-            >
-              <Ionicons 
-                name={problem.user_has_saved ? 'bookmark' : 'bookmark-outline'} 
-                size={20} 
-                color={problem.user_has_saved ? colors.primary : '#9A9A9A'} 
-              />
-              <Text style={[styles.actionText, problem.user_has_saved && styles.actionTextActive]}>Save</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity 
-              style={[styles.actionButton, problem.user_is_following && styles.actionButtonActive]} 
-              onPress={handleFollow}
-            >
-              <Ionicons 
-                name={problem.user_is_following ? 'notifications' : 'notifications-outline'} 
-                size={20} 
-                color={problem.user_is_following ? colors.warning : '#9A9A9A'} 
-              />
-              <Text style={[styles.actionText, problem.user_is_following && styles.actionTextActive]}>Follow</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.actionButton} onPress={handleReportFrikt}>
-              <Ionicons name="flag-outline" size={20} color="#9A9A9A" />
-              <Text style={styles.actionText}>Report</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Comments Section */}
-          <View style={styles.commentsSection}>
-            <Text style={styles.sectionTitle}>Comments ({problem.comments_count})</Text>
-
-            {/* Comment Input */}
-            <View style={styles.commentInputContainer}>
-              {/* Reply indicator */}
-              {replyingTo && (
-                <View style={styles.replyIndicator}>
-                  <Text style={styles.replyIndicatorText}>
-                    Replying to @{replyingTo.userName}
-                  </Text>
-                  <TouchableOpacity onPress={cancelReply} style={styles.cancelReplyButton}>
-                    <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-                  </TouchableOpacity>
-                </View>
-              )}
-              <View style={styles.chipRow}>
-                {COMMENT_CHIPS.map((chip) => (
-                  <TouchableOpacity 
-                    key={chip} 
-                    style={styles.chip}
-                    onPress={() => insertChip(chip)}
-                  >
-                    <Text style={styles.chipText}>{chip}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <TextInput
-                style={styles.commentInput}
-                placeholder={replyingTo ? `Reply to @${replyingTo.userName}...` : "Add a comment..."}
-                placeholderTextColor={colors.textMuted}
-                value={commentText}
-                onChangeText={setCommentText}
-                multiline
-                maxLength={500}
-              />
-              <TouchableOpacity 
-                style={[styles.sendButton, (!commentText.trim() || isSubmitting) && styles.sendButtonDisabled]}
-                onPress={handleAddComment}
-                disabled={!commentText.trim() || isSubmitting}
+            <CategoryChip categoryId={problem.category_id} name={problem.category_name} />
+            <Text style={styles.metaText} numberOfLines={2}>
+              Posted by{' '}
+              <Text
+                style={styles.metaLink}
+                onPress={() => router.push(`/user/${problem.user_id}`)}
+                accessibilityRole="link"
               >
-                {isSubmitting ? (
-                  <ActivityIndicator size="small" color={colors.white} />
-                ) : (
-                  <Ionicons name="send" size={18} color={colors.white} />
-                )}
-              </TouchableOpacity>
-            </View>
+                {problem.user_name || 'Anonymous'}
+              </Text>
+              {' · '}{timeAgo}
+            </Text>
+          </View>
+          {problem.is_local && problem.community_name ? (
+            <Text style={styles.communityLine}>In {problem.community_name}</Text>
+          ) : null}
+
+          <Text style={styles.title} accessibilityRole="header">{problem.title}</Text>
+          {problem.when_happens ? <Text style={styles.body}>{problem.when_happens}</Text> : null}
+          {problem.who_affected ? (
+            <Text style={styles.body}><Text style={styles.bodyLabel}>Who it affects: </Text>{problem.who_affected}</Text>
+          ) : null}
+          {problem.what_tried ? (
+            <Text style={styles.body}><Text style={styles.bodyLabel}>What they've tried: </Text>{problem.what_tried}</Text>
+          ) : null}
+
+          {/* Signal summary: only what this frikt has */}
+          <View style={styles.statsCard}>
+            {stats.map((st, i) => (
+              <View key={st.label} style={[styles.statItem, i > 0 && styles.statDivider]}>
+                <Text style={styles.statValue} numberOfLines={1}>{st.value}</Text>
+                <Text style={styles.statLabel} numberOfLines={1}>{st.label}</Text>
+              </View>
+            ))}
+          </View>
+
+          {/* I Relate + Save */}
+          <View style={styles.primaryRow}>
+            <Button
+              title={problem.user_has_related ? 'You Relate' : 'I Relate'}
+              icon={problem.user_has_related ? 'heart' : 'heart'}
+              variant={problem.user_has_related ? 'tinted' : 'primary'}
+              onPress={() => {
+                tapHaptic();
+                handleRelate();
+              }}
+              style={{ flex: 1 }}
+              accessibilityLabel={problem.user_has_related ? 'You relate. Tap to undo' : 'I relate'}
+              testID="relate-button"
+            />
+            <TouchableOpacity
+              style={styles.saveCircle}
+              onPress={() => {
+                tapHaptic();
+                handleSave();
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={problem.user_has_saved ? 'Saved. Tap to remove' : 'Save'}
+              accessibilityState={{ selected: !!problem.user_has_saved }}
+              testID="save-button"
+            >
+              <Ionicons name={problem.user_has_saved ? 'bookmark' : 'bookmark-outline'} size={22} color={colors.coral} />
+            </TouchableOpacity>
+          </View>
+
+          {/* Comments */}
+          <View style={styles.commentsSection}>
+            <Text style={styles.sectionTitle} accessibilityRole="header">Comments</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
+              {COMMENT_CHIPS.map((chip) => (
+                <TouchableOpacity key={chip} style={styles.chip} onPress={() => insertChip(chip)} accessibilityRole="button">
+                  <Text style={styles.chipText}>{chip}</Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
 
             {/* Comments List */}
             {comments.length === 0 ? (
               <View style={styles.noComments}>
-                <Ionicons name="chatbubble-outline" size={32} color={colors.textMuted} />
                 <Text style={styles.noCommentsText}>No comments yet</Text>
-                <Text style={styles.noCommentsHint}>Be the first to share your thoughts</Text>
+                <Text style={styles.noCommentsHint}>Be the first to share your thoughts.</Text>
               </View>
             ) : (
-              comments.map((comment) => (
-                <View key={comment.id} style={styles.commentCard}>
+              <View style={styles.commentsCard}>
+              {comments.map((comment, ci) => (
+                <View key={comment.id} style={[styles.commentCard, ci > 0 && styles.commentDivider]}>
                   {/* Top-level comment */}
                   <View style={styles.commentHeader}>
                     <TouchableOpacity 
@@ -772,7 +671,7 @@ export default function ProblemDetail() {
                         <Text style={styles.commentAuthor}>{comment.user_name}</Text>
                         {problem.is_local && comment.is_community_member === false && comment.content !== '[deleted]' && (
                           <View style={{ backgroundColor: colors.border, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 10, color: colors.textMuted }}>visitor</Text>
+                            <Text style={{ fontSize: 11, color: colors.textMuted }}>visitor</Text>
                           </View>
                         )}
                       </View>
@@ -871,7 +770,7 @@ export default function ProblemDetail() {
                         styles.helpfulText,
                         comment.user_marked_helpful && styles.helpfulTextActive
                       ]}>
-                        Helpful ({comment.helpful_count})
+                        Helpful{comment.helpful_count ? ` · ${comment.helpful_count}` : ''}
                       </Text>
                     </TouchableOpacity>
                     
@@ -900,7 +799,7 @@ export default function ProblemDetail() {
                           <Text style={styles.viewRepliesText}>
                             View {comment.replies.length} replies
                           </Text>
-                          <Ionicons name="chevron-down" size={16} color={colors.primary} />
+                          <Ionicons name="chevron-down" size={16} color={colors.coral} />
                         </TouchableOpacity>
                       )}
                       
@@ -921,7 +820,7 @@ export default function ProblemDetail() {
                                 <Text style={styles.replyAuthor}>{reply.user_name}</Text>
                                 {problem.is_local && reply.is_community_member === false && reply.content !== '[deleted]' && (
                                   <View style={{ backgroundColor: colors.border, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                    <Text style={{ fontSize: 10, color: colors.textMuted }}>visitor</Text>
+                                    <Text style={{ fontSize: 11, color: colors.textMuted }}>visitor</Text>
                                   </View>
                                 )}
                                 {reply.reply_to_user_name && (
@@ -1046,18 +945,60 @@ export default function ProblemDetail() {
                           onPress={() => toggleReplies(comment.id)}
                         >
                           <Text style={styles.viewRepliesText}>Hide replies</Text>
-                          <Ionicons name="chevron-up" size={16} color={colors.primary} />
+                          <Ionicons name="chevron-up" size={16} color={colors.coral} />
                         </TouchableOpacity>
                       )}
                     </View>
                   )}
                 </View>
-              ))
+              ))}
+              </View>
             )}
           </View>
-
-          {/* Related Frikts removed for cleaner UX */}
         </ScrollView>
+
+        {/* Floating comment composer */}
+        <View style={styles.composerWrap}>
+          {replyingTo && (
+            <View style={styles.replyIndicator}>
+              <Text style={styles.replyIndicatorText} numberOfLines={1}>Replying to {replyingTo.userName}</Text>
+              <TouchableOpacity onPress={cancelReply} accessibilityRole="button" accessibilityLabel="Cancel reply" hitSlop={10}>
+                <Ionicons name="close-circle" size={20} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+          )}
+          <View style={styles.composerRow}>
+            <GlassSurface radius={26} style={styles.composer}>
+              <View style={{ flex: 1, justifyContent: 'center' }}>
+              <TextInput
+                style={styles.commentInput}
+                placeholder={replyingTo ? `Reply to ${replyingTo.userName}` : 'Add a comment'}
+                placeholderTextColor={colors.secondary}
+                value={commentText}
+                onChangeText={setCommentText}
+                multiline
+                maxLength={500}
+                accessibilityLabel={replyingTo ? `Reply to ${replyingTo.userName}` : 'Add a comment'}
+                testID="comment-input"
+              />
+              </View>
+            </GlassSurface>
+            <TouchableOpacity
+              style={[styles.sendButton, (!commentText.trim() || isSubmitting) && styles.sendButtonDisabled]}
+              onPress={() => (user ? handleAddComment() : requireAccount(user, router, 'comment'))}
+              disabled={!!user && (!commentText.trim() || isSubmitting)}
+              accessibilityRole="button"
+              accessibilityLabel="Send comment"
+              testID="comment-send"
+            >
+              {isSubmitting ? (
+                <ActivityIndicator size="small" color={colors.onButton} />
+              ) : (
+                <Ionicons name="arrow-up" size={24} color={colors.onButton} />
+              )}
+            </TouchableOpacity>
+          </View>
+        </View>
       </KeyboardAvoidingView>
 
       {/* Report Modal */}
@@ -1095,7 +1036,7 @@ export default function ProblemDetail() {
                   {reason.label}
                 </Text>
                 {selectedReason === reason.id && (
-                  <Ionicons name="checkmark" size={20} color={colors.primary} />
+                  <Ionicons name="checkmark" size={20} color={colors.coral} />
                 )}
               </TouchableOpacity>
             ))}
@@ -1106,7 +1047,7 @@ export default function ProblemDetail() {
               disabled={!selectedReason || isReporting}
             >
               {isReporting ? (
-                <ActivityIndicator color={colors.white} />
+                <ActivityIndicator color={colors.onButton} />
               ) : (
                 <Text style={styles.reportSubmitText}>Submit</Text>
               )}
@@ -1119,18 +1060,8 @@ export default function ProblemDetail() {
 }
 
 const styles = StyleSheet.create({
-  postedCard: { backgroundColor: '#E9F5EE', borderRadius: 18, padding: 16, marginBottom: 16 },
-  postedTitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text },
-  postedText: { fontSize: 14, color: colors.textSecondary, marginTop: 6, lineHeight: 20 },
-  postedBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#E85D3A', borderRadius: 22, paddingVertical: 12, marginTop: 12 },
-  postedBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
+  postedBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.button, borderRadius: 22, paddingVertical: 12, marginTop: 12 },
+  postedBtnText: { color: colors.onButton, fontSize: 15, fontWeight: '700' },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -1143,7 +1074,7 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   errorText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
     marginTop: 16,
   },
@@ -1155,9 +1086,9 @@ const styles = StyleSheet.create({
     marginTop: 20,
   },
   retryButtonText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.onButton,
   },
   header: {
     flexDirection: 'row',
@@ -1172,8 +1103,8 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   headerTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
   headerRight: {
@@ -1184,19 +1115,6 @@ const styles = StyleSheet.create({
   headerIconButton: {
     padding: 4,
   },
-  content: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 100,
-  },
-  metaRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 12,
-  },
   categoryPill: {
     paddingHorizontal: 12,
     paddingVertical: 5,
@@ -1205,19 +1123,12 @@ const styles = StyleSheet.create({
   },
   categoryText: {
     fontSize: 13,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   timeText: {
     fontSize: 13,
-    color: colors.textMuted,
-  },
-  title: {
-    fontSize: 22,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    lineHeight: 30,
-    marginBottom: 12,
+    color: colors.secondary,
   },
   authorRow: {
     flexDirection: 'row',
@@ -1240,14 +1151,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   authorAvatarText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.onButton,
   },
   authorName: {
     flex: 1,
-    fontSize: 14,
-    fontFamily: fonts.medium,
+    fontSize: 15,
+    fontWeight: '500',
     color: colors.text,
   },
   signalSummary: {
@@ -1262,12 +1173,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   signalValue: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
+    fontSize: 17,
+    fontWeight: '700',
     color: colors.text,
   },
   signalLabel: {
-    fontSize: 11,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 2,
   },
@@ -1290,135 +1201,18 @@ const styles = StyleSheet.create({
     backgroundColor: colors.softRed,
   },
   actionText: {
-    fontSize: 12,
+    fontSize: 13,
     color: colors.textSecondary,
     marginTop: 4,
   },
   actionTextActive: {
-    color: colors.primary,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginBottom: 12,
-  },
-  commentsSection: {
-    marginTop: 8,
+    color: colors.accentText,
   },
   commentInputContainer: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
     padding: 12,
     marginBottom: 16,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginBottom: 10,
-  },
-  chip: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontSize: 12,
-    fontFamily: fonts.medium,
-    color: colors.primary,
-  },
-  commentInput: {
-    fontSize: 14,
-    color: colors.text,
-    minHeight: 60,
-    textAlignVertical: 'top',
-    backgroundColor: '#FFFFFF',
-  },
-  sendButton: {
-    position: 'absolute',
-    bottom: 12,
-    right: 12,
-    backgroundColor: colors.primary,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  sendButtonDisabled: {
-    backgroundColor: colors.textMuted,
-  },
-  noComments: {
-    alignItems: 'center',
-    paddingVertical: 32,
-  },
-  noCommentsText: {
-    fontSize: 15,
-    color: colors.text,
-    marginTop: 12,
-  },
-  noCommentsHint: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 4,
-  },
-  commentCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    marginBottom: 10,
-  },
-  commentHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  commentAvatar: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  commentAvatarText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  commentMeta: {
-    marginLeft: 10,
-  },
-  commentAuthor: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  commentTime: {
-    fontSize: 11,
-    color: colors.textMuted,
-  },
-  commentContent: {
-    fontSize: 14,
-    color: colors.text,
-    lineHeight: 20,
-  },
-  helpfulButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 10,
-    gap: 6,
-  },
-  helpfulText: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  helpfulTextActive: {
-    color: colors.accent,
   },
   relatedSection: {
     marginTop: 16,
@@ -1433,7 +1227,7 @@ const styles = StyleSheet.create({
   },
   relatedTitle: {
     flex: 1,
-    fontSize: 14,
+    fontSize: 15,
     color: colors.text,
     marginRight: 12,
   },
@@ -1446,273 +1240,103 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
   },
-  reportOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  reportContainer: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 40,
-  },
-  reportHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  reportTitle: {
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  reportSubtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginBottom: 20,
-  },
-  reportReasonItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    marginBottom: 8,
-  },
-  reportReasonSelected: {
-    backgroundColor: colors.primary + '15',
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  reportReasonText: {
-    fontSize: 16,
-    color: colors.text,
-  },
-  reportReasonTextSelected: {
-    color: colors.primary,
-  },
-  reportSubmitButton: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  reportSubmitDisabled: {
-    opacity: 0.6,
-  },
-  reportSubmitText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  // Comment edit/delete styles
-  commentMenuContainer: {
-    position: 'relative',
-    marginLeft: 'auto',
-  },
-  commentMenuButton: {
-    padding: 8,
-  },
-  commentMenuDropdown: {
-    position: 'absolute',
-    top: 32,
-    right: 0,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    minWidth: 120,
-    zIndex: 100,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 5,
-  },
-  commentMenuItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  commentMenuItemDanger: {
-    borderBottomWidth: 0,
-  },
-  commentMenuText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-  },
-  commentMenuTextDanger: {
-    color: colors.error,
-  },
-  editCommentContainer: {
-    marginTop: 8,
-  },
-  editCommentInput: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    padding: 12,
-    fontSize: 14,
-    color: colors.text,
-    backgroundColor: colors.background,
-    minHeight: 60,
-    textAlignVertical: 'top',
-  },
-  editCommentActions: {
-    flexDirection: 'row',
-    justifyContent: 'flex-end',
-    gap: 12,
-    marginTop: 8,
-  },
-  editCancelButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-  },
-  editCancelText: {
-    fontSize: 14,
-    color: colors.textMuted,
-  },
-  editSaveButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: radius.sm,
-  },
-  editSaveText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  // Reply styles
-  replyIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.primary + '15',
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: radius.sm,
-    marginBottom: 8,
-  },
-  replyIndicatorText: {
-    fontSize: 13,
-    fontFamily: fonts.medium,
-    color: colors.primary,
-  },
   cancelReplyButton: {
     padding: 4,
   },
-  commentActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 10,
-    gap: 16,
-  },
-  replyButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  replyButtonText: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  replyButtonTextSmall: {
-    fontSize: 11,
-  },
-  repliesContainer: {
-    marginTop: 12,
-    marginLeft: 16,
-    borderLeftWidth: 2,
-    borderLeftColor: colors.border,
-    paddingLeft: 12,
-  },
-  viewRepliesButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingVertical: 8,
-  },
-  viewRepliesText: {
-    fontSize: 13,
-    fontFamily: fonts.medium,
-    color: colors.primary,
-  },
-  replyCard: {
-    marginBottom: 12,
-    paddingBottom: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  replyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  replyAvatar: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: colors.accent,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  replyAvatarText: {
-    fontSize: 11,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  replyMeta: {
-    marginLeft: 8,
-    flex: 1,
-  },
-  replyNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  replyAuthor: {
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  replyToIndicator: {
-    fontSize: 12,
-    color: colors.primary,
-  },
-  replyTime: {
-    fontSize: 10,
-    color: colors.textMuted,
-  },
-  replyContent: {
-    fontSize: 13,
-    color: colors.text,
-    lineHeight: 18,
-    marginLeft: 34,
-  },
-  replyActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 6,
-    marginLeft: 34,
-    gap: 12,
-  },
-  helpfulTextSmall: {
-    fontSize: 11,
-  },
-  deletedContent: {
-    fontStyle: 'italic',
-    color: colors.textMuted,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  keyboardView: { flex: 1 },
+  content: { flex: 1 },
+  scrollContent: { paddingHorizontal: 20, paddingBottom: 140 },
+  postedCard: { backgroundColor: colors.card, borderRadius: 28, padding: 18, marginTop: 4, marginBottom: 18 },
+  postedTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
+  postedText: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 6 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 6 },
+  metaText: { flex: 1, fontSize: 15, lineHeight: 20, color: colors.secondary },
+  metaLink: { color: colors.secondary, fontWeight: '600' },
+  communityLine: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.accentText, marginTop: 8 },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label, marginTop: 12 },
+  body: { fontSize: 17, lineHeight: 24, color: colors.body, marginTop: 10 },
+  bodyLabel: { fontWeight: '600', color: colors.label },
+  statsCard: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 28, paddingVertical: 16, paddingHorizontal: 8, marginTop: 20 },
+  statItem: { flex: 1, alignItems: 'center', paddingHorizontal: 4 },
+  statDivider: { borderLeftWidth: StyleSheet.hairlineWidth, borderLeftColor: colors.separator },
+  statValue: { fontSize: 20, lineHeight: 25, fontWeight: '700', color: colors.label },
+  statLabel: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
+  primaryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16 },
+  saveCircle: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  commentsSection: { marginTop: 28 },
+  sectionTitle: { fontSize: 20, lineHeight: 25, fontWeight: '700', color: colors.label },
+  chipRow: { gap: 8, paddingVertical: 12, paddingHorizontal: 20 },
+  chip: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.fill, justifyContent: 'center' },
+  chipText: { fontSize: 15, color: colors.label },
+  noComments: { backgroundColor: colors.card, borderRadius: 28, paddingVertical: 28, paddingHorizontal: 20, alignItems: 'center' },
+  noCommentsText: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
+  noCommentsHint: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 4 },
+  commentsCard: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
+  commentCard: { paddingHorizontal: 18, paddingVertical: 16 },
+  commentDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator, marginLeft: 70 },
+  composerWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingBottom: 12, paddingTop: 6 },
+  composerRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  composer: { flex: 1, minHeight: 52, justifyContent: 'center', paddingHorizontal: 20 },
+  commentInput: { fontSize: 17, color: colors.label, maxHeight: 120, paddingVertical: 14 },
+  sendButton: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center' },
+  sendButtonDisabled: { opacity: 0.5 },
+  replyIndicator: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'flex-start', gap: 8, backgroundColor: colors.card, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, marginBottom: 8 },
+  replyIndicatorText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.secondary },
+  commentHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  commentAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center' },
+  commentAvatarText: { fontSize: 17, fontWeight: '600', color: colors.accentText },
+  commentMeta: { flex: 1 },
+  commentAuthor: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.label },
+  commentTime: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  commentContent: { fontSize: 17, lineHeight: 22, color: colors.label, marginLeft: 52, marginTop: 4 },
+  deletedContent: { color: colors.secondary, fontStyle: 'italic' },
+  commentActions: { flexDirection: 'row', alignItems: 'center', gap: 18, marginLeft: 52, marginTop: 6 },
+  helpfulButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
+  helpfulText: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  helpfulTextActive: { color: colors.green, fontWeight: '600' },
+  helpfulTextSmall: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  replyButton: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 },
+  replyButtonText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  replyButtonTextSmall: { fontSize: 13, fontWeight: '600', color: colors.accentText },
+  repliesContainer: { marginLeft: 52, marginTop: 6 },
+  viewRepliesButton: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36 },
+  viewRepliesText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  replyCard: { paddingVertical: 10 },
+  replyHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  replyAvatar: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.tint, alignItems: 'center', justifyContent: 'center' },
+  replyAvatarText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  replyMeta: { flex: 1 },
+  replyNameRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 4 },
+  replyAuthor: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.label },
+  replyToIndicator: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  replyTime: { fontSize: 13, lineHeight: 18, color: colors.secondary },
+  replyContent: { fontSize: 17, lineHeight: 22, color: colors.label, marginLeft: 42, marginTop: 2 },
+  replyActions: { flexDirection: 'row', alignItems: 'center', gap: 16, marginLeft: 42, marginTop: 4 },
+  commentMenuContainer: { position: 'relative' },
+  commentMenuButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  commentMenuDropdown: { position: 'absolute', top: 40, right: 0, backgroundColor: colors.card, borderRadius: 16, paddingVertical: 4, minWidth: 150, zIndex: 10, shadowColor: '#000000', shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.15, shadowRadius: 20, elevation: 8 },
+  commentMenuItem: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14 },
+  commentMenuItemDanger: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
+  commentMenuText: { fontSize: 17, color: colors.label },
+  commentMenuTextDanger: { color: colors.destructive },
+  editCommentContainer: { marginLeft: 52, marginTop: 6 },
+  editCommentInput: { minHeight: 80, borderRadius: 16, backgroundColor: colors.fill, padding: 12, fontSize: 17, color: colors.label, textAlignVertical: 'top' },
+  editCommentActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
+  editCancelButton: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.fill, justifyContent: 'center' },
+  editCancelText: { fontSize: 15, fontWeight: '600', color: colors.label },
+  editSaveButton: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.button, justifyContent: 'center' },
+  editSaveText: { fontSize: 15, fontWeight: '600', color: colors.onButton },
+  reportOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  reportContainer: { backgroundColor: colors.bg, borderTopLeftRadius: 42, borderTopRightRadius: 42, padding: 20, paddingBottom: 40 },
+  reportHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  reportTitle: { fontSize: 20, lineHeight: 25, fontWeight: '700', color: colors.label },
+  reportSubtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginBottom: 14 },
+  reportReasonItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 16, marginBottom: 8 },
+  reportReasonSelected: { backgroundColor: colors.tint },
+  reportReasonText: { fontSize: 17, color: colors.label },
+  reportReasonTextSelected: { color: colors.accentText, fontWeight: '600' },
+  reportSubmitButton: { height: 52, borderRadius: 26, backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  reportSubmitDisabled: { opacity: 0.4 },
+  reportSubmitText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
 });

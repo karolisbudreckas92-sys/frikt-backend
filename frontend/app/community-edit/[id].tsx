@@ -16,27 +16,22 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, radius } from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import Toast from 'react-native-root-toast';
 import QRCode from 'react-native-qrcode-svg';
 import * as Clipboard from 'expo-clipboard';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { Group, Row } from '@/src/components/ui/GroupedList';
+import { iconColors } from '@/src/theme/tokens';
 
-const CORAL = '#E85D3A';
+const CORAL = colors.coral;
 
 type Visibility = 'public' | 'unlisted' | 'private';
 type ReadMode = 'everyone' | 'owner';
 
-const showToast = (msg: string, isError = false) => {
-  Toast.show(msg, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    backgroundColor: isError ? colors.error : CORAL,
-    textColor: '#fff',
-    containerStyle: { borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 80 },
-  });
-};
 
 // The server returns {detail: "..."} or, for validation errors, {detail: [{msg, ...}]}
 const errorText = (err: any, fallback: string): string => {
@@ -88,7 +83,8 @@ export default function CommunityEdit() {
       setAccessCode(data.access_code || '');
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
-      Alert.alert('Error', 'Failed to load community', [{ text: 'OK', onPress: () => router.back() }]);
+      showToast("Couldn't load community. Try again.", true);
+      router.back();
     } finally {
       setIsLoading(false);
     }
@@ -178,9 +174,9 @@ export default function CommunityEdit() {
       const updated = await api.updateCommunity(community.id, payload);
       setCommunity(updated);
       setOriginalSlug(updated.slug);
-      showToast('Saved ✓');
+      showToast('Changes saved');
     } catch (err: any) {
-      Alert.alert('Error', errorText(err, 'Failed to save'));
+      showToast(errorText(err, "Couldn't save. Try again."), true);
     } finally {
       setIsSaving(false);
     }
@@ -203,7 +199,7 @@ export default function CommunityEdit() {
               showToast('Community deleted');
               router.replace('/my-communities');
             } catch (err: any) {
-              Alert.alert('Error', errorText(err, 'Could not delete the community'));
+              showToast(errorText(err, 'Could not delete the community'), true);
             } finally {
               setIsDeleting(false);
             }
@@ -228,7 +224,7 @@ export default function CommunityEdit() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
-          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+          <Text style={[styles.visDesc, null]}>{desc}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -249,7 +245,7 @@ export default function CommunityEdit() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
-          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+          <Text style={[styles.visDesc, null]}>{desc}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -265,24 +261,18 @@ export default function CommunityEdit() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>Manage community</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Manage Community" />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 
           {/* Invite people */}
           <View style={styles.inviteCard}>
-            <Text style={styles.inviteLabel}>INVITE PEOPLE</Text>
+            <Text style={styles.inviteLabel}>Invite People</Text>
             <Text style={styles.inviteUrl} numberOfLines={1} selectable>{publicUrl.replace('https://', '')}</Text>
             {community?.requires_code && community?.access_code ? (
               <View style={styles.codeRow}>
-                <Ionicons name="lock-closed-outline" size={18} color={colors.textSecondary} />
+                <Ionicons name="lock-closed-outline" size={18} color={colors.secondary} />
                 <Text style={styles.codeLabel}>Access code</Text>
                 <Text style={styles.codeValue} selectable>{community.access_code}</Text>
               </View>
@@ -291,7 +281,7 @@ export default function CommunityEdit() {
               {[
                 { key: 'copy', icon: 'copy-outline', label: 'Copy', onPress: handleCopyLink },
                 { key: 'share', icon: 'share-outline', label: 'Share', onPress: handleShareLink },
-                { key: 'card', icon: 'qr-code-outline', label: 'Invite card', onPress: () => router.push(`/community-invite/${community.id}`) },
+                { key: 'card', icon: 'qr-code-outline', label: 'Invite Card', onPress: () => router.push(`/community-invite/${community.id}`) },
               ].map((t) => (
                 <TouchableOpacity key={t.key} style={styles.tile} onPress={t.onPress} data-testid={`manage-${t.key}`}>
                   <Ionicons name={t.icon as any} size={22} color={CORAL} />
@@ -301,39 +291,24 @@ export default function CommunityEdit() {
             </View>
           </View>
 
-          {/* Insights */}
-          <TouchableOpacity
-            style={styles.insightsRow}
-            onPress={() => router.push(`/community-dashboard/${community.id}`)}
-            data-testid="dashboard-btn"
-          >
-            <View style={styles.insightsIcon}>
-              <Ionicons name="stats-chart" size={20} color="#fff" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.insightsTitle}>Insights</Text>
-              <Text style={styles.insightsMeta}>
-                {community?.frikt_count || 0} frikts · {community?.member_count || 0} members
-              </Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
-
-          {/* Members */}
-          <TouchableOpacity
-            style={[styles.insightsRow, { marginTop: 10 }]}
-            onPress={() => router.push(`/community-members/${community.id}`)}
-            data-testid="members-btn"
-          >
-            <View style={[styles.insightsIcon, { backgroundColor: '#2D2D2D' }]}>
-              <Ionicons name="people" size={20} color="#fff" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.insightsTitle}>Members</Text>
-              <Text style={styles.insightsMeta}>See who's in · remove people</Text>
-            </View>
-            <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
-          </TouchableOpacity>
+          <Group style={{ marginHorizontal: 0 }}>
+            <Row
+              title="Insights"
+              subtitle={`${community?.frikt_count || 0} frikts · ${community?.member_count || 0} members`}
+              icon="stats-chart"
+              iconBg={iconColors.blue}
+              onPress={() => router.push(`/community-dashboard/${community.id}`)}
+              testID="dashboard-btn"
+            />
+            <Row
+              title="Members"
+              subtitle="See who's in · remove people"
+              icon="people"
+              iconBg={iconColors.green}
+              onPress={() => router.push(`/community-members/${community.id}`)}
+              testID="members-btn"
+            />
+          </Group>
 
           {/* Edit form */}
           <Text style={styles.label}>Name</Text>
@@ -372,13 +347,13 @@ export default function CommunityEdit() {
             {slugStatus.checking ? (
               <ActivityIndicator size="small" color={CORAL} />
             ) : slugStatus.available === true ? (
-              <Ionicons name="checkmark-circle" size={20} color="#2E9F5F" />
+              <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel="Available" />
             ) : slugStatus.available === false ? (
-              <Ionicons name="close-circle" size={20} color={colors.error} />
+              <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel="Not available" />
             ) : null}
           </View>
           {slugStatus.available === false && slugStatus.reason ? (
-            <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
+            <Text style={[styles.hint, { color: colors.destructive }]}>{slugStatus.reason}</Text>
           ) : null}
 
           <Text style={styles.label}>Question (optional)</Text>
@@ -387,7 +362,7 @@ export default function CommunityEdit() {
             value={prompt}
             onChangeText={setPrompt}
             placeholder={`What's bugging you about ${community?.name || 'it'}?`}
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.secondary}
             maxLength={90}
             data-testid="prompt-input"
           />
@@ -404,7 +379,7 @@ export default function CommunityEdit() {
 
           {visibility === 'private' && (
             <>
-              <Text style={styles.label}>Access code</Text>
+              <Text style={styles.label}>Access Code</Text>
               <TextInput
                 style={styles.input}
                 value={accessCode}
@@ -413,14 +388,14 @@ export default function CommunityEdit() {
                 autoCorrect={false}
                 maxLength={32}
                 placeholder="A–Z, 0–9, _"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 data-testid="access-code-input"
               />
               <Text style={styles.hint}>At least 6 characters. Share it with people you want to let in.</Text>
             </>
           )}
 
-          <Text style={styles.label}>Contact email</Text>
+          <Text style={styles.label}>Contact Email</Text>
           <TextInput
             style={styles.input}
             value={ownerEmail}
@@ -437,21 +412,21 @@ export default function CommunityEdit() {
             disabled={isSaving}
             data-testid="save-btn"
           >
-            {isSaving ? <ActivityIndicator color="#fff" /> : <Text style={styles.submitBtnText}>Save changes</Text>}
+            {isSaving ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.submitBtnText}>Save Changes</Text>}
           </TouchableOpacity>
 
           {/* Danger zone: typing the name avoids deleting by mistake */}
           <View style={styles.dangerZone}>
-            <Text style={styles.dangerTitle}>Delete community</Text>
+            <Text style={styles.dangerTitle}>Delete Community</Text>
             <Text style={styles.dangerText}>
-              The link stops working and its frikts are hidden for everyone. Type <Text style={{ fontFamily: fonts.bold }}>{community?.name}</Text> to confirm.
+              The link stops working and its frikts are hidden for everyone. Type <Text style={{ fontWeight: '700' }}>{community?.name}</Text> to confirm.
             </Text>
             <TextInput
               style={styles.input}
               value={deleteConfirm}
               onChangeText={setDeleteConfirm}
               placeholder={community?.name}
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.secondary}
               autoCapitalize="none"
               autoCorrect={false}
               data-testid="delete-confirm-input"
@@ -462,7 +437,7 @@ export default function CommunityEdit() {
               disabled={deleteConfirm.trim() !== community?.name || isDeleting}
               data-testid="delete-community-btn"
             >
-              {isDeleting ? <ActivityIndicator color="#fff" /> : <Text style={styles.deleteBtnText}>Delete community</Text>}
+              {isDeleting ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.deleteBtnText}>Delete Community</Text>}
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -472,86 +447,69 @@ export default function CommunityEdit() {
 }
 
 const styles = StyleSheet.create({
-  dangerZone: { marginTop: 36, padding: 14, borderRadius: radius.md, borderWidth: 1, borderColor: colors.error + '55', backgroundColor: colors.error + '0D' },
-  dangerTitle: { fontSize: 15, fontFamily: fonts.bold, color: colors.error, marginBottom: 6 },
-  dangerText: { fontSize: 13, color: colors.textSecondary, marginBottom: 10, lineHeight: 18 },
-  deleteBtn: { marginTop: 10, backgroundColor: colors.error, borderRadius: radius.md, paddingVertical: 12, alignItems: 'center' },
-  deleteBtnDisabled: { opacity: 0.4 },
-  deleteBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
-  container: { flex: 1, backgroundColor: colors.background },
+  dangerZone: { marginTop: 36, padding: 18, borderRadius: 28, backgroundColor: colors.card },
+  dangerTitle: { fontSize: 17, fontWeight: '600', color: colors.destructive, marginBottom: 6 },
+  dangerText: { fontSize: 15, color: colors.secondary, marginBottom: 12, lineHeight: 20 },
+  deleteBtn: { marginTop: 12, backgroundColor: colors.destructive, borderRadius: 26, height: 52, alignItems: 'center', justifyContent: 'center' },
+  deleteBtnDisabled: { opacity: 0.35 },
+  deleteBtnText: { color: colors.onButton, fontSize: 17, fontWeight: '600' },
+  container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
     backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   backButton: { padding: 4 },
-  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontFamily: fonts.semibold },
-  scroll: { padding: 16, paddingBottom: 120 },
+  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontWeight: '600' },
+  scroll: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
 
-  inviteCard: {
-    backgroundColor: colors.surface, borderRadius: 22, padding: 16,
-    borderWidth: 1, borderColor: colors.border, marginBottom: 12,
-  },
-  inviteLabel: { fontSize: 12, color: colors.textMuted, fontFamily: fonts.bold, letterSpacing: 1 },
-  inviteUrl: { fontSize: 19, color: colors.text, marginTop: 6, fontFamily: fonts.bold },
-  codeRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingHorizontal: 14, paddingVertical: 12,
-    backgroundColor: colors.background, borderRadius: 14,
-  },
-  codeLabel: { flex: 1, fontSize: 15, color: colors.textSecondary, fontFamily: fonts.semibold },
-  codeValue: { fontSize: 18, color: colors.text, fontFamily: fonts.bold, letterSpacing: 3 },
+  inviteCard: { backgroundColor: colors.card, borderRadius: 28, padding: 18, marginBottom: 12 },
+  inviteLabel: { fontSize: 15, lineHeight: 20, color: colors.secondary, fontWeight: '600' },
+  inviteUrl: { fontSize: 20, lineHeight: 25, color: colors.label, marginTop: 4, fontWeight: '700' },
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12, paddingHorizontal: 14, minHeight: 48, backgroundColor: colors.fill, borderRadius: 24 },
+  codeLabel: { flex: 1, fontSize: 15, color: colors.secondary, fontWeight: '600' },
+  codeValue: { fontSize: 17, color: colors.label, fontWeight: '700', letterSpacing: 3 },
   tiles: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  tile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: 16, backgroundColor: CORAL + '1F' },
-  tileText: { fontSize: 13, color: CORAL, fontFamily: fonts.bold },
+  tile: { flex: 1, alignItems: 'center', gap: 6, paddingVertical: 14, borderRadius: 22, backgroundColor: colors.tint },
+  tileText: { fontSize: 13, color: colors.accentText, fontWeight: '600' },
   insightsRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 22,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, marginBottom: 8,
+    backgroundColor: colors.surface, marginBottom: 8,
   },
-  insightsIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#1F1F1F', alignItems: 'center', justifyContent: 'center' },
-  insightsTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold },
+  insightsIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.label, alignItems: 'center', justifyContent: 'center' },
+  insightsTitle: { fontSize: 17, color: colors.text, fontWeight: '700' },
   insightsMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
   linkCard: {
-    backgroundColor: colors.surface, borderRadius: radius.lg, padding: 14,
-    borderWidth: 1, borderColor: colors.border, marginBottom: 12,
+    backgroundColor: colors.surface, borderRadius: radius.lg, padding: 14, marginBottom: 12,
   },
-  linkLabel: { fontSize: 12, color: colors.textMuted, fontFamily: fonts.semibold, letterSpacing: 0.4 },
-  linkValue: { fontSize: 15, color: colors.text, marginTop: 4, fontFamily: fonts.semibold },
+  linkLabel: { fontSize: 13, color: colors.secondary, fontWeight: '600', letterSpacing: 0.4 },
+  linkValue: { fontSize: 15, color: colors.text, marginTop: 4, fontWeight: '600' },
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
   actionBtn: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderWidth: 1.5, borderColor: CORAL, borderRadius: radius.md, paddingVertical: 8, paddingHorizontal: 12,
+    borderWidth: 1.5, borderColor: colors.coral, borderRadius: radius.md, paddingVertical: 8, paddingHorizontal: 12,
   },
-  actionBtnText: { color: CORAL, fontSize: 13, fontFamily: fonts.semibold },
-  qrWrap: { alignItems: 'center', marginTop: 16, gap: 10, padding: 10, backgroundColor: '#FFF', borderRadius: radius.md },
-  qrShareBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: CORAL, paddingVertical: 10, paddingHorizontal: 16, borderRadius: radius.md },
-  qrShareBtnText: { color: '#fff', fontSize: 13, fontFamily: fonts.semibold },
+  actionBtnText: { color: colors.accentText, fontSize: 13, fontWeight: '600' },
+  qrWrap: { alignItems: 'center', marginTop: 16, gap: 10, padding: 10, backgroundColor: colors.card, borderRadius: radius.md },
+  qrShareBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.button, paddingVertical: 10, paddingHorizontal: 16, borderRadius: radius.md },
+  qrShareBtnText: { color: colors.onButton, fontSize: 13, fontWeight: '600' },
 
-  label: { fontSize: 13, color: colors.text, fontFamily: fonts.semibold, marginTop: 14, marginBottom: 6 },
-  hint: { fontSize: 11, color: colors.textMuted, marginTop: 4 },
-  input: {
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: colors.text,
-  },
-  textarea: { minHeight: 70, textAlignVertical: 'top' },
-  slugRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: 12, paddingVertical: 8,
-  },
-  slugPrefix: { fontSize: 14, color: colors.textMuted },
-  slugInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 2 },
-  visOption: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, marginTop: 8,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface,
-  },
-  visOptionActive: { backgroundColor: CORAL, borderColor: CORAL },
-  visTitle: { fontSize: 15, color: colors.text, fontFamily: fonts.semibold },
-  visTitleActive: { color: '#fff' },
-  visDesc: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  radioOuter: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  radioOuterActive: { borderColor: '#fff' },
-  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fff' },
-  submitBtn: { marginTop: 22, backgroundColor: CORAL, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
-  submitBtnDisabled: { backgroundColor: colors.disabledBg },
-  submitBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
+  label: { fontSize: 15, lineHeight: 20, color: colors.label, fontWeight: '600', marginTop: 22, marginBottom: 8, marginLeft: 4 },
+  hint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 6, marginLeft: 4 },
+  input: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
+  textarea: { minHeight: 96, textAlignVertical: 'top', borderRadius: 22 },
+  slugRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, minHeight: 52 },
+  slugPrefix: { fontSize: 17, color: colors.secondary },
+  slugInput: { flex: 1, fontSize: 17, color: colors.label, paddingVertical: 14 },
+  visOption: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 14, marginTop: 8, borderRadius: 22, backgroundColor: colors.card, minHeight: 52 },
+  visOptionActive: { backgroundColor: colors.tint },
+  visTitle: { fontSize: 17, lineHeight: 22, color: colors.label, fontWeight: '600' },
+  visTitleActive: { color: colors.accentText },
+  visDesc: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
+  radioOuter: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.secondary, alignItems: 'center', justifyContent: 'center' },
+  radioOuterActive: { borderColor: colors.coral },
+  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.coral },
+  submitBtn: { marginTop: 26, backgroundColor: colors.button, borderRadius: 26, height: 52, alignItems: 'center', justifyContent: 'center' },
+  submitBtnDisabled: { opacity: 0.4 },
+  submitBtnText: { color: colors.onButton, fontSize: 17, fontWeight: '600' },
 });

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -8,916 +8,389 @@ import {
   ScrollView,
   KeyboardAvoidingView,
   Platform,
-  Switch,
-  ActivityIndicator,
-  Alert,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, shadows, radius, fonts} from '../theme/colors';
+import { colors } from '../theme/colors';
 import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import Toast from 'react-native-root-toast';
+import { showToast } from '../services/toast';
+import { successHaptic, tapHaptic } from '../services/haptics';
+import { GlassButton, GlassTextButton } from './ui/Glass';
+import { Group, Row, SectionHeader } from './ui/GroupedList';
+import SegmentedControl from './ui/SegmentedControl';
+import CategoryChip, { categoryName } from './ui/CategoryChip';
 
+/**
+ * The New Frikt sheet: one screen. Write one sentence and Post; everything else
+ * (category, where it goes, details, how often, how much) is optional.
+ */
 interface PostWizardProps {
   onComplete: (problemId?: string, newlyAwardedBadges?: any[]) => void;
   onCancel: () => void;
   initialCommunityId?: string;
   initialCommunityName?: string;
+  /** Opened from "Post in This Theme" */
+  fromTheme?: boolean;
+  /** Lets the screen ask before discarding typed text */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
+const MAX_LEN = 200; // the server's limit
+const MIN_LEN = 10;
 
-const CATEGORIES = [
-  { id: 'money', name: 'Money' },
-  { id: 'work', name: 'Work' },
-  { id: 'health', name: 'Health' },
-  { id: 'home', name: 'Home' },
-  { id: 'tech', name: 'Tech' },
-  { id: 'school', name: 'School' },
-  { id: 'relationships', name: 'Relationships' },
-  { id: 'travel', name: 'Travel' },
-  { id: 'services', name: 'Services' },
-  { id: 'other', name: 'Other' },
-];
+const CATEGORIES = ['money', 'work', 'health', 'home', 'tech', 'school', 'relationships', 'travel', 'services'];
 
 const FREQUENCY_OPTIONS = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
-  { value: 'rare', label: 'Rare' },
+  { value: 'rare', label: 'Rarely' },
 ];
 
-const SEVERITY_LEVELS = [1, 2, 3, 4, 5];
+const PAIN_LABELS: Record<number, string> = {
+  1: 'A little',
+  2: 'Somewhat',
+  3: 'Quite a bit',
+  4: 'A lot',
+  5: "Can't stand it",
+};
 
-export default function PostWizard({ onComplete, onCancel, initialCommunityId, initialCommunityName }: PostWizardProps) {
+const STARTERS = ['I hate when ', 'Why is it so hard to ', 'Every time I '];
+
+type Mission = { id: string; theme: string; prompt: string; category_id?: string; date: string; posted_today: number };
+
+export default function PostWizard({
+  onComplete,
+  onCancel,
+  initialCommunityId,
+  initialCommunityName,
+  fromTheme,
+  onDirtyChange,
+}: PostWizardProps) {
   const { user } = useAuth();
   // The name other people see on this frikt (the profile nickname)
   const publicName = user?.displayName || user?.name || 'your profile name';
   // "Anonymous" only while the public name is still the generated nickname
   const nameIsGenerated = !!user?.generated_name && user?.displayName === user?.generated_name;
-  const [mission, setMission] = useState<{ theme?: string; prompt?: string } | null>(null);
-  const [showPostingTo, setShowPostingTo] = useState(false);
-  const [step, setStep] = useState(1);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  // Step 1 - Quick post
-  const [problemText, setProblemText] = useState('');
-  const [similarProblems, setSimilarProblems] = useState<any[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  
-  // Step 2 - Optional tags
-  const [categoryId, setCategoryId] = useState('other');
-  const [frequency, setFrequency] = useState<string | null>(null);
-  const [severity, setSeverity] = useState<number | null>(null);
-  
-  // Step 2 - Optional detail fields (collapsible)
-  const [showDetails, setShowDetails] = useState(false);
+
+  const [mission, setMission] = useState<Mission | null>(null);
+  const [text, setText] = useState('');
+  const [categoryId, setCategoryId] = useState<string>('other');
+  const [frequency, setFrequency] = useState<string>('');
+  const [pain, setPain] = useState<number | null>(null);
   const [whenHappens, setWhenHappens] = useState('');
   const [whoAffected, setWhoAffected] = useState('');
   const [whatTried, setWhatTried] = useState('');
-  
-  // Local community toggle (now supports multiple communities)
-  const [isLocal, setIsLocal] = useState<boolean>(!!initialCommunityId);
+  const [open, setOpen] = useState<'category' | 'postTo' | 'details' | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   const [myCommunities, setMyCommunities] = useState<any[]>([]);
-  const [selectedCommunityId, setSelectedCommunityId] = useState<string | null>(initialCommunityId || null);
-  const [showCommPicker, setShowCommPicker] = useState(false);
+  const [communityId, setCommunityId] = useState<string | null>(initialCommunityId || null);
+  const inputRef = useRef<TextInput>(null);
 
   useEffect(() => {
-    api.getMission().then(setMission).catch(() => {});
-  }, []);
-
-  // Starters only fill an empty box; they never replace what the user wrote
-  const useStarter = (text: string) => {
-    if (!problemText.trim()) setProblemText(text);
-  };
-
-  useEffect(() => {
-    api.getCommunitiesMine()
-      .then((list: any[]) => {
-        const arr = Array.isArray(list) ? list : [];
-        setMyCommunities(arr);
-        // If we were passed an initial id but have none yet, keep it. Otherwise, auto-select first.
-        if (!selectedCommunityId && arr.length > 0 && isLocal) {
-          setSelectedCommunityId(arr[0].id);
-        }
+    api.getMission()
+      .then((m) => {
+        setMission(m);
+        // "Post in This Theme": start in the theme's category
+        if (fromTheme && m?.category_id) setCategoryId(m.category_id);
       })
+      .catch(() => {});
+    api.getCommunitiesMine()
+      .then((list: any[]) => setMyCommunities(Array.isArray(list) ? list : []))
       .catch(() => setMyCommunities([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const selectedCommunity = myCommunities.find((c: any) => c.id === selectedCommunityId) || (initialCommunityId ? { id: initialCommunityId, name: initialCommunityName || 'Community' } : null);
-
-  // Duplicate detection (disabled — Similar Frikts UI removed)
-  const searchSimilar = useCallback(async (_text: string) => {
-    return;
-  }, []);
-
+  const trimmed = text.trim();
+  const valid = trimmed.length >= MIN_LEN;
+  const dirty = trimmed.length > 0 || !!(whenHappens || whoAffected || whatTried);
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (problemText.length >= 10) {
-        searchSimilar(problemText);
-      }
-    }, 500);
-    return () => clearTimeout(timer);
-  }, [problemText, searchSimilar]);
+    onDirtyChange?.(dirty && !isSubmitting);
+  }, [dirty, isSubmitting, onDirtyChange]);
 
-  const isStep1Valid = problemText.trim().length >= 10;
+  const community = communityId
+    ? myCommunities.find((c: any) => c.id === communityId) || { id: communityId, name: initialCommunityName || 'Community' }
+    : null;
+  const themeMode = !!fromTheme && !!mission && !community;
+  const detailsCount = [whenHappens, whoAffected, whatTried].filter((v) => v.trim()).length;
 
-  const handleContinue = () => {
-    if (isStep1Valid) {
-      setStep(2);
-    }
+  const toggle = (section: 'category' | 'postTo' | 'details') => {
+    tapHaptic();
+    setOpen((cur) => (cur === section ? null : section));
   };
 
   const handleSubmit = async () => {
-    if (isSubmitting) return; // Prevent double submission
-
-    // Validate community selection when posting local
-    if (isLocal && !selectedCommunityId) {
-      showToast('Pick a community first', true);
-      return;
-    }
-
+    if (isSubmitting || !valid) return;
     setIsSubmitting(true);
     try {
       const payload: any = {
-        title: problemText.trim(),
+        title: trimmed,
         // Community frikts keep their category too (it feeds the owner's insights)
         category_id: categoryId,
         frequency: frequency || null,
-        pain_level: severity || null,
-        is_local: isLocal,
+        pain_level: pain || null,
+        is_local: !!community,
         when_happens: whenHappens.trim() || null,
         who_affected: whoAffected.trim() || null,
         what_tried: whatTried.trim() || null,
       };
-      if (isLocal && selectedCommunityId) {
-        payload.community_id = selectedCommunityId;
+      if (community) payload.community_id = community.id;
+      if (themeMode && mission) {
+        // Counts toward "N posted today" on the theme card
+        payload.mission_id = mission.id;
+        payload.mission_date = mission.date;
       }
       const result = await api.createProblem(payload);
-      
-      // Reset state before calling onComplete
-      setIsSubmitting(false);
-      setProblemText('');
-      setCategoryId('other');
-      setFrequency(null);
-      setSeverity(null);
-      setShowDetails(false);
-      setWhenHappens('');
-      setWhoAffected('');
-      setWhatTried('');
-      setStep(1);
-      setSimilarProblems([]);
-      
-      // Show success toast
-      showToast('Posted ✓');
-      
+      successHaptic();
+      onDirtyChange?.(false);
       onComplete(result.id, result.newly_awarded_badges);
     } catch (error: any) {
-      console.error('Post error:', error);
       setIsSubmitting(false);
-      
-      const message = error.response?.data?.detail || 'Something went wrong. Try again.';
       if (error.response?.status === 429) {
-        showToast('Too many Frikts today. Try again tomorrow!', true);
+        showToast("You've posted a lot today. Try again tomorrow.", true);
+      } else if (!error.response) {
+        showToast("Couldn't post. Check your connection and try again.", true);
       } else {
-        showToast(message, true);
+        showToast(error.response?.data?.detail || "Couldn't post. Try again.", true);
       }
     }
   };
 
-  const handleBack = () => {
-    if (step > 1) {
-      setStep(step - 1);
-    } else {
-      onCancel();
-    }
-  };
-
-  // Step 1: Quick Post
-  const renderStep1 = () => (
-    <ScrollView 
-      style={styles.stepContent} 
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.stepContentContainer}
-    >
-      {/* Where it goes: everywhere, or one of my communities */}
-      <TouchableOpacity
-        style={styles.postingTo}
-        onPress={() => setShowPostingTo((v) => !v)}
-        activeOpacity={0.7}
-        data-testid="posting-to"
-      >
-        <Text style={styles.postingToLabel}>Posting to</Text>
-        <Text style={styles.postingToValue} numberOfLines={1}>
-          {isLocal && selectedCommunity ? selectedCommunity.name : 'Everywhere'}
-        </Text>
-        <Ionicons name={showPostingTo ? 'chevron-up' : 'chevron-down'} size={16} color={colors.text} />
-      </TouchableOpacity>
-      {showPostingTo && (
-        <View style={styles.commPickerList} data-testid="posting-to-list">
-          {[{ id: null, name: 'Everywhere' }, ...myCommunities].map((c: any) => {
-            const active = c.id ? isLocal && c.id === selectedCommunityId : !isLocal;
-            return (
-              <TouchableOpacity
-                key={c.id || 'everywhere'}
-                style={[styles.commPickerItem, active && styles.commPickerItemActive]}
-                onPress={() => {
-                  if (c.id) {
-                    setIsLocal(true);
-                    setSelectedCommunityId(c.id);
-                  } else {
-                    setIsLocal(false);
-                  }
-                  setShowPostingTo(false);
-                }}
-                data-testid={`posting-to-${c.id || 'everywhere'}`}
-              >
-                <Ionicons name={c.id ? 'people-outline' : 'globe-outline'} size={16} color={active ? '#fff' : colors.textSecondary} />
-                <Text style={[styles.commPickerItemText, active && styles.commPickerItemTextActive]} numberOfLines={1}>
-                  {c.name}
-                </Text>
-                {active && <Ionicons name="checkmark" size={16} color="#fff" />}
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      )}
-
-      <Text style={styles.stepTitle}>What's bothering you?</Text>
-      <TextInput
-        style={styles.problemInput}
-        placeholder="One sentence is enough. Write it messy."
-        placeholderTextColor={colors.textMuted}
-        value={problemText}
-        onChangeText={setProblemText}
-        multiline
-        maxLength={500}
-        autoFocus
-      />
-      <Text style={styles.charCount}>
-        {problemText.length > 0 && problemText.length < 10
-          ? `${10 - problemText.length} more characters needed`
-          : `${problemText.length}/500`}
-      </Text>
-
-      <Text style={styles.startersLabel}>Category (optional)</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ marginBottom: 12 }} data-testid="step1-categories">
-        {CATEGORIES.filter((c) => c.id !== 'other').map((cat) => {
-          const active = categoryId === cat.id;
-          return (
-            <TouchableOpacity
-              key={cat.id}
-              style={[styles.chip, { marginRight: 8 }, active && styles.chipActive]}
-              onPress={() => setCategoryId(active ? 'other' : cat.id)}
-              data-testid={`step1-category-${cat.id}`}
-            >
-              <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat.name}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-
-      {!problemText.trim() && (
-        <View data-testid="starters">
-          <Text style={styles.startersLabel}>Need a start?</Text>
-          <View style={styles.startersWrap}>
-            {mission?.theme ? (
-              <TouchableOpacity
-                style={[styles.starter, styles.starterTheme]}
-                onPress={() => useStarter(mission.prompt ? `${mission.prompt} ` : '')}
-              >
-                <Ionicons name="sunny-outline" size={15} color="#2E7D4F" />
-                <Text style={[styles.starterText, { color: '#2E7D4F' }]}>Today's theme: {mission.theme.toLowerCase()}</Text>
-              </TouchableOpacity>
-            ) : null}
-            {['I hate when ', 'Why is it so hard to ', 'Every time I '].map((t) => (
-              <TouchableOpacity key={t} style={styles.starter} onPress={() => useStarter(t)}>
-                <Text style={styles.starterText}>{t.trim()}…</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        </View>
-      )}
-
-      <Text style={styles.anonymousHint} data-testid="anonymous-hint-text">
-        {nameIsGenerated
-          ? `Anonymous as ${publicName}. You can change your name in your profile.`
-          : `You'll appear as ${publicName}. You can change your name in your profile.`}
-      </Text>
-
-      {isSearching && (
-        <View style={styles.searchingContainer} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
-      )}
-
-      {/* Similar Frikts UI removed for cleaner write experience */}
-    </ScrollView>
-  );
-
-  // Step 2: Quick Tags (Optional)
-  const renderStep2 = () => (
-    <ScrollView style={styles.stepContent} contentContainerStyle={styles.stepContentContainer}>
-      <Text style={styles.stepTitle}>Add quick details</Text>
-      <Text style={styles.stepHint}>Optional. Helps people who feel the same find it.</Text>
-
-      {/* Frequency */}
-      <Text style={styles.fieldLabel}>Frequency</Text>
-      <View style={styles.chipRow}>
-        {FREQUENCY_OPTIONS.map((opt) => (
-          <TouchableOpacity
-            key={opt.value}
-            style={[
-              styles.chip,
-              frequency === opt.value && styles.chipActive
-            ]}
-            onPress={() => setFrequency(frequency === opt.value ? null : opt.value)}
-          >
-            <Text style={[
-              styles.chipText,
-              frequency === opt.value && styles.chipTextActive
-            ]}>
-              {opt.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      {/* Severity */}
-      <Text style={styles.fieldLabel}>Severity (1-5)</Text>
-      <View style={styles.chipRow}>
-        {SEVERITY_LEVELS.map((level) => (
-          <TouchableOpacity
-            key={level}
-            style={[
-              styles.chip,
-              severity === level && styles.chipActive
-            ]}
-            onPress={() => setSeverity(severity === level ? null : level)}
-          >
-            <Text style={[
-              styles.chipText,
-              severity === level && styles.chipTextActive
-            ]}>
-              {level}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-      <View style={styles.severityLabels}>
-        <Text style={styles.severityLabel}>Mild</Text>
-        <Text style={styles.severityLabel}>Severe</Text>
-      </View>
-
-      {/* Collapsible Details Section */}
-      <TouchableOpacity 
-        style={styles.detailsToggle}
-        onPress={() => setShowDetails(!showDetails)}
-        data-testid="details-toggle"
-      >
-        <View style={styles.detailsToggleLeft}>
-          <Ionicons 
-            name={showDetails ? "chevron-down" : "chevron-forward"} 
-            size={20} 
-            color={colors.textSecondary} 
-          />
-          <View>
-            <Text style={styles.detailsToggleTitle}>Add details (optional)</Text>
-            <Text style={styles.detailsToggleSubtitle}>Helps others relate faster</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-
-      {showDetails && (
-        <View style={styles.detailsSection}>
-          <View style={styles.detailField}>
-            <Text style={styles.detailLabel}>When does this happen?</Text>
-            <TextInput
-              style={styles.detailInput}
-              value={whenHappens}
-              onChangeText={setWhenHappens}
-              placeholder="Describe the situation..."
-              placeholderTextColor={colors.textMuted}
-              multiline
-              maxLength={500}
-            />
-          </View>
-
-          <View style={styles.detailField}>
-            <Text style={styles.detailLabel}>Who does it affect?</Text>
-            <TextInput
-              style={styles.detailInput}
-              value={whoAffected}
-              onChangeText={setWhoAffected}
-              placeholder="Who else experiences this?"
-              placeholderTextColor={colors.textMuted}
-              multiline
-              maxLength={500}
-            />
-          </View>
-
-          <View style={styles.detailField}>
-            <Text style={styles.detailLabel}>What have you tried?</Text>
-            <TextInput
-              style={styles.detailInput}
-              value={whatTried}
-              onChangeText={setWhatTried}
-              placeholder="Any solutions you've attempted?"
-              placeholderTextColor={colors.textMuted}
-              multiline
-              maxLength={500}
-            />
-          </View>
-        </View>
-      )}
-    </ScrollView>
-  );
+  const placeholder = themeMode && mission ? mission.prompt : "What's bothering you?";
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <KeyboardAvoidingView 
-        style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Drop a Frikt</Text>
-          <View style={styles.stepIndicator}>
-            <Text style={styles.stepIndicatorText}>{step}/2</Text>
+    <SafeAreaView style={styles.container} edges={['bottom']}>
+      <View style={styles.grabber} />
+      <View style={styles.header}>
+        <GlassButton icon="close" label="Close" onPress={onCancel} testID="new-frikt-close" />
+        <Text style={styles.headerTitle} accessibilityRole="header">New Frikt</Text>
+        <GlassTextButton title="Post" primary disabled={!valid || isSubmitting} onPress={handleSubmit} testID="post-now-btn" />
+      </View>
+
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+          {themeMode && mission ? (
+            <Text style={styles.themeLabel}>Today's theme · {mission.theme}</Text>
+          ) : null}
+
+          <View style={styles.textCard}>
+            <TextInput
+              ref={inputRef}
+              style={styles.textInput}
+              placeholder={placeholder}
+              placeholderTextColor={colors.secondary}
+              value={text}
+              onChangeText={(t) => setText(t.slice(0, MAX_LEN))}
+              multiline
+              maxLength={MAX_LEN}
+              autoFocus
+              accessibilityLabel="What's bothering you?"
+              testID="frikt-text-input"
+            />
+            <Text style={styles.counter}>
+              {trimmed.length > 0 && !valid ? `${MIN_LEN - trimmed.length} more characters` : `${text.length}/${MAX_LEN}`}
+            </Text>
           </View>
-        </View>
+          <Text style={styles.helper}>
+            Describe one thing that bugs you. Others tap “I Relate” if it happens to them too.{' '}
+            {nameIsGenerated ? `You post anonymously as ${publicName}.` : `You'll appear as ${publicName}.`}
+          </Text>
 
-        {/* Progress Bar */}
-        <View style={styles.progressBar}>
-          <View style={[styles.progressFill, { width: `${(step / 2) * 100}%` }]} />
-        </View>
-
-        {/* Content */}
-        {step === 1 && renderStep1()}
-        {step === 2 && renderStep2()}
-
-        {/* Footer */}
-        <View style={styles.footer}>
-          {step === 1 ? (
-            <View style={styles.footerRow}>
-              <TouchableOpacity
-                style={[styles.skipButton, !isStep1Valid && styles.buttonDisabled]}
-                onPress={handleContinue}
-                disabled={!isStep1Valid || isSubmitting}
-                data-testid="add-details-btn"
-              >
-                <Text style={styles.skipButtonText}>Add details</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.doneButton, (!isStep1Valid || isSubmitting) && styles.buttonDisabled]}
-                onPress={handleSubmit}
-                disabled={!isStep1Valid || isSubmitting}
-                data-testid="post-now-btn"
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator color={colors.white} size="small" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark" size={20} color={colors.white} />
-                    <Text style={styles.doneButtonText}>Post</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+          {!trimmed ? (
+            <View style={styles.starters} testID="starters">
+              {STARTERS.map((s) => (
+                <TouchableOpacity
+                  key={s}
+                  style={styles.starter}
+                  onPress={() => {
+                    setText(s);
+                    inputRef.current?.focus();
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Start with: ${s.trim()}`}
+                >
+                  <Text style={styles.starterText}>{s.trim()}…</Text>
+                </TouchableOpacity>
+              ))}
             </View>
-          ) : (
-            <View style={styles.footerRow}>
-              
-              <TouchableOpacity 
-                style={[styles.doneButton, isSubmitting && styles.buttonDisabled]} 
-                onPress={handleSubmit}
-                disabled={isSubmitting}
-              >
-                {isSubmitting ? (
-                  <ActivityIndicator color={colors.white} size="small" />
-                ) : (
-                  <>
-                    <Ionicons name="checkmark" size={20} color={colors.white} />
-                    <Text style={styles.doneButtonText}>Post Frikt</Text>
-                  </>
-                )}
-              </TouchableOpacity>
+          ) : null}
+
+          <SectionHeader title="Details" style={styles.section} />
+          <Group>
+            <View>
+              <Row
+                title="Category"
+                onPress={() => toggle('category')}
+                right={categoryId !== 'other' ? <CategoryChip categoryId={categoryId} /> : <Text style={styles.optional}>Optional</Text>}
+                testID="row-category"
+              />
+              {open === 'category' ? (
+                <View style={styles.chips} testID="category-picker">
+                  {CATEGORIES.map((id) => {
+                    const on = categoryId === id;
+                    return (
+                      <TouchableOpacity
+                        key={id}
+                        onPress={() => {
+                          tapHaptic();
+                          setCategoryId(on ? 'other' : id);
+                          setOpen(null);
+                        }}
+                        style={[styles.choice, on && styles.choiceOn]}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        hitSlop={4}
+                        testID={`category-${id}`}
+                      >
+                        <Text style={[styles.choiceText, on && styles.choiceTextOn]}>{categoryName(id)}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
             </View>
-          )}
-        </View>
+            <View>
+              <Row title="Post to" value={community ? community.name : 'Everyone'} onPress={() => toggle('postTo')} testID="posting-to" />
+              {open === 'postTo' ? (
+                <View style={styles.list} testID="posting-to-list">
+                  {[{ id: null, name: 'Everyone' }, ...myCommunities].map((c: any) => {
+                    const on = (c.id || null) === (communityId || null);
+                    return (
+                      <TouchableOpacity
+                        key={c.id || 'everyone'}
+                        style={styles.listItem}
+                        onPress={() => {
+                          tapHaptic();
+                          setCommunityId(c.id || null);
+                          setOpen(null);
+                        }}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: on }}
+                        testID={`posting-to-${c.id || 'everywhere'}`}
+                      >
+                        <Ionicons name={c.id ? 'people-outline' : 'globe-outline'} size={20} color={colors.secondary} />
+                        <Text style={styles.listText} numberOfLines={1}>{c.name}</Text>
+                        {on ? <Ionicons name="checkmark" size={20} color={colors.coral} /> : null}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
+            </View>
+            <View>
+              <Row
+                title="When does it happen?"
+                value={detailsCount ? `${detailsCount} added` : 'Optional'}
+                onPress={() => toggle('details')}
+                testID="row-details"
+              />
+              {open === 'details' ? (
+                <View style={styles.details}>
+                  {[
+                    { label: 'When does it happen?', value: whenHappens, set: setWhenHappens, ph: 'e.g. Every morning at the station' },
+                    { label: 'Who else does it affect?', value: whoAffected, set: setWhoAffected, ph: 'e.g. Anyone who commutes' },
+                    { label: 'What have you tried?', value: whatTried, set: setWhatTried, ph: 'e.g. Leaving earlier' },
+                  ].map((f) => (
+                    <View key={f.label} style={{ marginBottom: 12 }}>
+                      <Text style={styles.fieldLabel}>{f.label}</Text>
+                      <TextInput
+                        style={styles.field}
+                        value={f.value}
+                        onChangeText={f.set}
+                        placeholder={f.ph}
+                        placeholderTextColor={colors.secondary}
+                        multiline
+                        maxLength={2000}
+                        accessibilityLabel={f.label}
+                      />
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          </Group>
+
+          <SectionHeader title="How often" style={styles.section} />
+          <SegmentedControl
+            options={FREQUENCY_OPTIONS}
+            value={frequency}
+            onChange={setFrequency}
+            allowDeselect
+            style={{ marginHorizontal: 16 }}
+            testIDPrefix="frequency"
+          />
+
+          <SectionHeader title="How much does it bug you?" style={styles.section} />
+          <View style={styles.painCard}>
+            <View style={styles.painRow}>
+              {[1, 2, 3, 4, 5].map((n) => {
+                const on = pain === n;
+                return (
+                  <TouchableOpacity
+                    key={n}
+                    style={[styles.painBtn, on && styles.painBtnOn]}
+                    onPress={() => {
+                      tapHaptic();
+                      setPain(on ? null : n);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${n}, ${PAIN_LABELS[n]}`}
+                    accessibilityState={{ selected: on }}
+                    testID={`pain-${n}`}
+                  >
+                    <Text style={[styles.painNum, on && styles.painNumOn]}>{n}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            <View style={styles.painLabels}>
+              <Text style={styles.painEnd}>{PAIN_LABELS[1]}</Text>
+              <Text style={styles.painSelected}>{pain ? `${pain} · ${PAIN_LABELS[pain]}` : ''}</Text>
+              <Text style={[styles.painEnd, { textAlign: 'right' }]}>{PAIN_LABELS[5]}</Text>
+            </View>
+          </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {
-    padding: 4,
-  },
-  headerTitle: {
-    flex: 1,
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    textAlign: 'center',
-  },
-  stepIndicator: {
-    backgroundColor: colors.softRed,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: radius.md,
-  },
-  stepIndicatorText: {
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
-  },
-  progressBar: {
-    height: 3,
-    backgroundColor: colors.divider,
-  },
-  progressFill: {
-    height: '100%',
-    backgroundColor: colors.primary,
-  },
-  stepContent: {
-    flex: 1,
-  },
-  stepContentContainer: {
-    padding: 20,
-    paddingBottom: 40,
-  },
-  stepTitle: {
-    fontSize: 24,
-    fontFamily: fonts.bold,
-    color: colors.text,
-    marginBottom: 8,
-  },
-  stepHint: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    marginBottom: 24,
-    lineHeight: 22,
-  },
-  problemInput: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 16,
-    fontSize: 17,
-    color: colors.text,
-    minHeight: 140,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: colors.cardBorder,
-    lineHeight: 24,
-  },
-  charCount: {
-    fontSize: 13,
-    color: colors.textMuted,
-    textAlign: 'right',
-    marginTop: 8,
-  },
-  anonymousHint: {
-    fontSize: 12,
-    color: '#999',
-    textAlign: 'center',
-    marginTop: 10,
-  },
-  searchingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-    gap: 8,
-  },
-  searchingText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-  },
-  similarSection: {
-    marginTop: 24,
-  },
-  similarTitle: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginBottom: 4,
-  },
-  similarHint: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginBottom: 12,
-  },
-  similarCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    marginBottom: 10,
-    borderWidth: 1,
-    borderColor: colors.primary + '40',
-  },
-  similarCardTitle: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.text,
-    marginBottom: 8,
-    lineHeight: 20,
-  },
-  similarStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  similarStatText: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginLeft: 4,
-  },
-  fieldLabel: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginBottom: 12,
-    marginTop: 20,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    height: 36,
-    justifyContent: 'center',
-  },
-  chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  chipTextActive: {
-    color: colors.white,
-  },
-  severityRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  severityChip: {
-    flex: 1,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: 'center',
-    justifyContent: 'center',
-    height: 36,
-  },
-  severityChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  severityText: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  severityTextActive: {
-    color: colors.white,
-  },
-  severityLabels: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  severityLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  footer: {
-    padding: 16,
-    backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  footerRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  primaryButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 16,
-    gap: 8,
-  },
-  primaryButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  skipButton: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 16,
-  },
-  skipButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  doneButton: {
-    flex: 2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 16,
-    gap: 8,
-  },
-  doneButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  buttonDisabled: {
-    backgroundColor: '#E7E3DC',
-  },
-  buttonDisabledText: {
-    color: '#A19A90',
-  },
-  localToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginTop: 16,
-    padding: 14,
-    borderRadius: radius.lg,
-    borderWidth: 1.5,
-    borderColor: '#E85D3A40',
-    backgroundColor: colors.surface,
-  },
-  localToggleActive: {
-    backgroundColor: '#E85D3A',
-    borderColor: '#E85D3A',
-  },
-  localToggleText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  localToggleTextActive: {
-    color: '#fff',
-  },
-  localToggleHint: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  commPickerRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    borderWidth: 1, borderColor: '#E85D3A', borderRadius: 10,
-    paddingVertical: 10, paddingHorizontal: 12, marginTop: 8, marginHorizontal: 16,
-  },
-  commPickerText: { flex: 1, fontSize: 14, color: '#E85D3A', fontFamily: fonts.semibold },
-  postingTo: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginBottom: 14,
-    paddingHorizontal: 14, paddingVertical: 9, borderRadius: 20, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-    maxWidth: '100%',
-  },
-  postingToLabel: { fontSize: 14, color: colors.textSecondary },
-  postingToValue: { fontSize: 14, color: colors.text, fontFamily: fonts.bold, flexShrink: 1 },
-  startersLabel: { fontSize: 14, color: colors.textSecondary, fontFamily: fonts.semibold, marginTop: 18, marginBottom: 8 },
-  startersWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  starter: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 14, paddingVertical: 9,
-    borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-  },
-  starterTheme: { backgroundColor: '#E2F1E7', borderColor: '#E2F1E7' },
-  starterText: { fontSize: 14, color: colors.text, fontFamily: fonts.semibold },
-  commPickerList: {
-    marginTop: -6, marginBottom: 14, borderRadius: 14,
-    borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
-    overflow: 'hidden',
-  },
-  commPickerItem: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    paddingVertical: 12, paddingHorizontal: 14,
-    borderBottomWidth: 1, borderBottomColor: colors.border,
-  },
-  commPickerItemActive: { backgroundColor: '#E85D3A' },
-  commPickerItemText: { flex: 1, fontSize: 15, color: colors.text, paddingRight: 8 },
-  commPickerItemTextActive: { color: '#fff', fontFamily: fonts.semibold },
-  localCheckbox: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: '#E85D3A',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  localCheckboxActive: {
-    backgroundColor: 'rgba(255,255,255,0.3)',
-    borderColor: '#fff',
-  },
-  detailsToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 24,
-    padding: 12,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 0.5,
-    borderColor: colors.borderLight,
-  },
-  detailsToggleLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  detailsToggleTitle: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  detailsToggleSubtitle: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  detailsSection: {
-    paddingTop: 8,
-  },
-  detailField: {
-    marginBottom: 16,
-  },
-  detailLabel: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-    marginBottom: 8,
-  },
-  detailInput: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    fontSize: 15,
-    color: colors.text,
-    minHeight: 80,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  grabber: { alignSelf: 'center', width: 36, height: 5, borderRadius: 3, backgroundColor: colors.separator, marginTop: 8 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 10 },
+  headerTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
+  scroll: { paddingBottom: 48 },
+  themeLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.accentText, marginHorizontal: 20, marginBottom: 8 },
+  textCard: { backgroundColor: colors.card, borderRadius: 28, marginHorizontal: 16, padding: 20, minHeight: 150 },
+  textInput: { fontSize: 22, lineHeight: 28, fontWeight: '600', color: colors.label, minHeight: 84, textAlignVertical: 'top', padding: 0 },
+  counter: { alignSelf: 'flex-end', fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 8 },
+  helper: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginHorizontal: 20, marginTop: 10 },
+  starters: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 16, marginTop: 14 },
+  starter: { minHeight: 44, paddingHorizontal: 16, borderRadius: 22, backgroundColor: colors.fill, justifyContent: 'center' },
+  starterText: { fontSize: 15, color: colors.label },
+  section: { marginTop: 24 },
+  optional: { fontSize: 17, color: colors.secondary },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingBottom: 14 },
+  choice: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.fill, justifyContent: 'center' },
+  choiceOn: { backgroundColor: colors.button },
+  choiceText: { fontSize: 15, color: colors.label },
+  choiceTextOn: { color: colors.onButton, fontWeight: '600' },
+  list: { paddingBottom: 6 },
+  listItem: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 20 },
+  listText: { flex: 1, fontSize: 17, color: colors.label },
+  details: { paddingHorizontal: 16, paddingBottom: 6 },
+  fieldLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.secondary, marginBottom: 6, marginLeft: 4 },
+  field: { minHeight: 48, borderRadius: 16, backgroundColor: colors.fill, paddingHorizontal: 14, paddingVertical: 12, fontSize: 17, color: colors.label },
+  painCard: { backgroundColor: colors.card, borderRadius: 28, marginHorizontal: 16, padding: 18 },
+  painRow: { flexDirection: 'row', gap: 8 },
+  painBtn: { flex: 1, height: 44, borderRadius: 22, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  painBtnOn: { backgroundColor: colors.button },
+  painNum: { fontSize: 17, fontWeight: '600', color: colors.label },
+  painNumOn: { color: colors.onButton },
+  painLabels: { flexDirection: 'row', alignItems: 'center', marginTop: 12 },
+  painEnd: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.secondary },
+  painSelected: { flex: 1, fontSize: 15, fontWeight: '700', color: colors.label, textAlign: 'center' },
 });

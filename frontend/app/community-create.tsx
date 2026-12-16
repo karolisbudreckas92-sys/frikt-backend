@@ -15,23 +15,16 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, radius } from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import Toast from 'react-native-root-toast';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
 
-const CORAL = '#E85D3A';
+const CORAL = colors.coral;
 
 type Visibility = 'public' | 'unlisted' | 'private';
 type ReadMode = 'everyone' | 'owner';
 
-const showToast = (msg: string, isError = false) => {
-  Toast.show(msg, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    backgroundColor: isError ? colors.error : CORAL,
-    textColor: '#fff',
-    containerStyle: { borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 80 },
-  });
-};
 
 // The server returns {detail: "..."} or, for validation errors, {detail: [{msg, ...}]}
 const errorText = (err: any, fallback: string): string => {
@@ -113,7 +106,7 @@ export default function CommunityCreate() {
       // Straight to the "ready to share" screen (link + QR)
       router.replace(`/community-ready/${result.id}`);
     } catch (err: any) {
-      Alert.alert('Error', errorText(err, 'Failed to create community'));
+      showToast(errorText(err, "Couldn't create community. Try again."), true);
     } finally {
       setIsSubmitting(false);
     }
@@ -134,7 +127,7 @@ export default function CommunityCreate() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
-          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+          <Text style={[styles.visDesc, null]}>{desc}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -155,7 +148,7 @@ export default function CommunityCreate() {
         </View>
         <View style={{ flex: 1 }}>
           <Text style={[styles.visTitle, active && styles.visTitleActive]}>{title}</Text>
-          <Text style={[styles.visDesc, active && { color: 'rgba(255,255,255,0.85)' }]}>{desc}</Text>
+          <Text style={[styles.visDesc, null]}>{desc}</Text>
         </View>
       </TouchableOpacity>
     );
@@ -163,13 +156,7 @@ export default function CommunityCreate() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="close" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Create community</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Create Community" close />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -179,7 +166,7 @@ export default function CommunityCreate() {
             value={name}
             onChangeText={setName}
             placeholder="e.g. Bondi Gym Members"
-            placeholderTextColor={colors.textMuted}
+            placeholderTextColor={colors.secondary}
             maxLength={60}
             autoFocus
             returnKeyType="done"
@@ -223,7 +210,7 @@ export default function CommunityCreate() {
                     value={accessCode}
                     onChangeText={(t) => setAccessCode(t.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
                     placeholder="Leave empty to generate one automatically"
-                    placeholderTextColor={colors.textMuted}
+                    placeholderTextColor={colors.secondary}
                     autoCapitalize="characters"
                     autoCorrect={false}
                     maxLength={32}
@@ -239,7 +226,7 @@ export default function CommunityCreate() {
                 value={description}
                 onChangeText={setDescription}
                 placeholder="What is this community about?"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 maxLength={280}
                 multiline
                 data-testid="description-input"
@@ -254,7 +241,7 @@ export default function CommunityCreate() {
                   value={slugTouched ? slug : normalizeSlug(name)}
                   onChangeText={(t) => { setSlug(normalizeSlug(t)); setSlugTouched(true); }}
                   placeholder="your-community"
-                  placeholderTextColor={colors.textMuted}
+                  placeholderTextColor={colors.secondary}
                   autoCapitalize="none"
                   autoCorrect={false}
                   maxLength={40}
@@ -263,13 +250,13 @@ export default function CommunityCreate() {
                 {slugTouched && (slugStatus.checking ? (
                   <ActivityIndicator size="small" color={CORAL} />
                 ) : slugStatus.available === true ? (
-                  <Ionicons name="checkmark-circle" size={20} color="#2E9F5F" />
+                  <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel="Available" />
                 ) : slugStatus.available === false ? (
-                  <Ionicons name="close-circle" size={20} color={colors.error} />
+                  <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel="Not available" />
                 ) : null)}
               </View>
               {slugTouched && slugStatus.available === false && slugStatus.reason ? (
-                <Text style={[styles.hint, { color: colors.error }]}>{slugStatus.reason}</Text>
+                <Text style={[styles.hint, { color: colors.destructive }]}>{slugStatus.reason}</Text>
               ) : (
                 <Text style={styles.hint}>
                   {slugTouched ? '3–40 characters · letters, numbers, hyphens' : 'Made from the name. If it\'s taken we add a number.'}
@@ -282,7 +269,7 @@ export default function CommunityCreate() {
                 value={ownerEmail}
                 onChangeText={setOwnerEmail}
                 placeholder="Defaults to your account email"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
@@ -298,9 +285,9 @@ export default function CommunityCreate() {
             data-testid="create-submit-btn"
           >
             {isSubmitting ? (
-              <ActivityIndicator color="#fff" />
+              <ActivityIndicator color={colors.onButton} />
             ) : (
-              <Text style={styles.submitBtnText}>Create community</Text>
+              <Text style={styles.submitBtnText}>Create Community</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
@@ -310,51 +297,38 @@ export default function CommunityCreate() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
     backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   backButton: { padding: 4 },
-  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontFamily: fonts.semibold },
-  scroll: { padding: 20, paddingBottom: 120 },
-  bigLabel: { fontSize: 22, color: colors.text, fontFamily: fonts.bold, marginTop: 8, marginBottom: 12 },
-  bigInput: { fontSize: 18, paddingVertical: 14 },
-  linkPreview: { fontSize: 13, color: colors.textMuted, marginTop: 8 },
-  linkPreviewSlug: { color: colors.text, fontFamily: fonts.semibold },
-  summaryRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 18, paddingVertical: 10,
-    borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border,
-  },
-  summaryText: { flex: 1, fontSize: 13, color: colors.textSecondary },
-  summaryAction: { fontSize: 13, color: CORAL, fontFamily: fonts.semibold },
+  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontWeight: '600' },
+  scroll: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120 },
+  bigLabel: { fontSize: 28, lineHeight: 34, color: colors.label, fontWeight: '700', marginTop: 8, marginBottom: 14, marginLeft: 4 },
+  bigInput: { fontSize: 17 },
+  linkPreview: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 8, marginLeft: 4 },
+  linkPreviewSlug: { color: colors.label, fontWeight: '600' },
+  summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 18, minHeight: 44, paddingHorizontal: 4 },
+  summaryText: { flex: 1, fontSize: 13, lineHeight: 18, color: colors.secondary },
+  summaryAction: { fontSize: 15, color: colors.accentText, fontWeight: '600' },
   advanced: { marginTop: 4 },
-  label: { fontSize: 13, color: colors.text, fontFamily: fonts.semibold, marginTop: 14, marginBottom: 6 },
-  hint: { fontSize: 11, color: colors.textMuted, marginTop: 4 },
-  input: {
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: 12, paddingVertical: 10, fontSize: 15, color: colors.text,
-  },
-  textarea: { minHeight: 70, textAlignVertical: 'top' },
-  slugRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md,
-    paddingHorizontal: 12, paddingVertical: 8,
-  },
-  slugPrefix: { fontSize: 14, color: colors.textMuted },
-  slugInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 2 },
-  visOption: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, marginTop: 8,
-    borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, backgroundColor: colors.surface,
-  },
-  visOptionActive: { backgroundColor: CORAL, borderColor: CORAL },
-  visTitle: { fontSize: 15, color: colors.text, fontFamily: fonts.semibold },
-  visTitleActive: { color: '#fff' },
-  visDesc: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  radioOuter: { width: 18, height: 18, borderRadius: 9, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  radioOuterActive: { borderColor: '#fff' },
-  radioInner: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#fff' },
-  submitBtn: { marginTop: 22, backgroundColor: CORAL, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
-  submitBtnDisabled: { backgroundColor: colors.disabledBg },
-  submitBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
+  label: { fontSize: 15, lineHeight: 20, color: colors.label, fontWeight: '600', marginTop: 22, marginBottom: 8, marginLeft: 4 },
+  hint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 6, marginLeft: 4 },
+  input: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
+  textarea: { minHeight: 96, textAlignVertical: 'top', borderRadius: 22 },
+  slugRow: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, minHeight: 52 },
+  slugPrefix: { fontSize: 17, color: colors.secondary },
+  slugInput: { flex: 1, fontSize: 17, color: colors.label, paddingVertical: 14 },
+  visOption: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 18, paddingVertical: 14, marginTop: 8, borderRadius: 22, backgroundColor: colors.card, minHeight: 52 },
+  visOptionActive: { backgroundColor: colors.tint },
+  visTitle: { fontSize: 17, lineHeight: 22, color: colors.label, fontWeight: '600' },
+  visTitleActive: { color: colors.accentText },
+  visDesc: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
+  radioOuter: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.secondary, alignItems: 'center', justifyContent: 'center' },
+  radioOuterActive: { borderColor: colors.coral },
+  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.coral },
+  submitBtn: { marginTop: 26, backgroundColor: colors.button, borderRadius: 26, height: 52, alignItems: 'center', justifyContent: 'center' },
+  submitBtnDisabled: { opacity: 0.4 },
+  submitBtnText: { color: colors.onButton, fontSize: 17, fontWeight: '600' },
 });

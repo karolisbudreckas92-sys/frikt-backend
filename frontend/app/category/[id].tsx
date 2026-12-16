@@ -15,25 +15,11 @@ import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
 import { useAuth } from '@/src/context/AuthContext';
-import Toast from 'react-native-root-toast';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassTextButton } from '@/src/components/ui/Glass';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { showToast } from '@/src/services/toast';
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
 
 export default function CategoryProblems() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -84,14 +70,14 @@ export default function CategoryProblems() {
     try {
       if (wasFollowing) {
         await api.unfollowCategory(id);
-        showToast('Unfollowed');
+        showToast(`Unfollowed ${category?.name || 'category'}`);
       } else {
         await api.followCategory(id);
-        showToast('Following 🔔');
+        showToast(`Following ${category?.name || 'category'}`);
       }
     } catch (error) {
       setIsFollowing(wasFollowing);
-      showToast('Failed to update', true);
+      showToast("Couldn't update. Check your connection and try again.", true);
     }
   };
 
@@ -113,7 +99,6 @@ export default function CategoryProblems() {
         await api.unrelateToProblem(problemId);
       } else {
         await api.relateToProblem(problemId);
-        showToast('Relates +1 ❤️');
       }
     } catch (error) {
       // Rollback
@@ -127,50 +112,32 @@ export default function CategoryProblems() {
         }
         return p;
       }));
-      showToast('Failed to update', true);
+      showToast("Couldn't update. Check your connection and try again.", true);
     }
   };
 
   if (isLoading || !category) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Category</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <ScreenHeader title={category?.name || 'Category'} />
+        {isLoading ? (
+          <SkeletonCards count={3} />
+        ) : (
+          <EmptyState
+            title="Category not found"
+            message="It may have been renamed. Go back and pick another one."
+          />
+        )}
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <View style={[styles.categoryIcon, { backgroundColor: category.color + '20' }]}>
-            <Ionicons name={category.icon} size={18} color={category.color} />
-          </View>
-          <Text style={styles.title}>{category.name}</Text>
-        </View>
-        <TouchableOpacity
-          style={[styles.followButton, isFollowing && styles.followButtonActive]}
-          onPress={handleFollow}
-        >
-          <Ionicons
-            name={isFollowing ? 'checkmark' : 'add'}
-            size={18}
-            color={isFollowing ? colors.white : category.color}
-          />
-        </TouchableOpacity>
-      </View>
+      <ScreenHeader
+        title={category.name}
+        right={<GlassTextButton title={isFollowing ? 'Following' : 'Follow'} onPress={handleFollow} testID="category-follow" />}
+      />
 
       <FlatList
         data={problems}
@@ -187,23 +154,16 @@ export default function CategoryProblems() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadData(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name={category.icon} size={64} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No Frikts yet</Text>
-            <Text style={styles.emptyText}>Be the first to share a friction in {category.name}!</Text>
-            <TouchableOpacity 
-              style={[styles.postButton, { backgroundColor: category.color }]}
-              onPress={() => router.push('/(tabs)/post')}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="add" size={20} color={colors.white} />
-              <Text style={styles.postButtonText}>Drop a Frikt</Text>
-            </TouchableOpacity>
-          </View>
+          <EmptyState
+            title="No Frikts yet"
+            message={`Be the first to share a friction in ${category.name}.`}
+            actionTitle="Drop a Frikt"
+            onAction={() => router.push('/new-frikt')}
+          />
         }
       />
     </SafeAreaView>
@@ -215,87 +175,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {
-    padding: 4,
-  },
-  headerCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  categoryIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  followButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: colors.border,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  followButtonActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
   listContent: {
-    paddingBottom: 100,
-  },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 80,
-    paddingHorizontal: 32,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginTop: 16,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginTop: 8,
-    textAlign: 'center',
-  },
-  postButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    marginTop: 20,
-    gap: 8,
-  },
-  postButtonText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    paddingBottom: 40,
   },
 });
