@@ -3,7 +3,7 @@ import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import type { Tabs } from 'expo-router';
 import { colors } from '@/src/theme/colors';
 import { GlassSurface } from './Glass';
 import { tapHaptic } from '@/src/services/haptics';
@@ -22,7 +22,14 @@ const ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap
 
 export const TAB_BAR_HEIGHT = 62;
 
-export default function FloatingTabBar({ state, navigation }: BottomTabBarProps) {
+/**
+ * The props expo-router's <Tabs tabBar={...}> passes. Taken from expo-router itself rather than
+ * importing BottomTabBarProps: with yarn, expo-router gets its own copy of
+ * @react-navigation/bottom-tabs (7.12) next to the project's (7.4), and their types don't match.
+ */
+type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
+
+export default function FloatingTabBar({ state, navigation }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const bottom = Math.max(insets.bottom - 10, 14);
