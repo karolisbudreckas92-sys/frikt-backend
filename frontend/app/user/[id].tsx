@@ -21,6 +21,12 @@ import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { getCategoryStyle } from '@/src/theme/categoryStyles';
 import { useAuth } from '@/src/context/AuthContext';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassButton } from '@/src/components/ui/Glass';
+import { showActionSheet } from '@/src/components/ui/ActionSheet';
+import { showToast } from '@/src/services/toast';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
 
 type SortOption = 'newest' | 'top';
 
@@ -87,15 +93,11 @@ export default function UserProfile() {
     const confirmBlock = async () => {
       try {
         await api.blockUser(id!);
-        if (Platform.OS === 'web') {
-          window.alert('User blocked');
-        } else {
-          Alert.alert('User blocked', "You won't see their posts or comments anymore.");
-        }
+        showToast("User blocked. You won't see their posts or comments anymore.");
         router.back();
       } catch (error) {
         console.error('Error blocking user:', error);
-        Alert.alert('Error', 'Failed to block user');
+        showToast("Couldn't block this user. Check your connection and try again.", true);
       }
     };
 
@@ -129,14 +131,10 @@ export default function UserProfile() {
       setShowReportModal(false);
       setSelectedReason('');
       
-      if (Platform.OS === 'web') {
-        window.alert('Report sent');
-      } else {
-        Alert.alert('Report sent', 'Thank you for helping keep our community safe.');
-      }
+      showToast('Report sent. Thanks for helping keep FRIKT safe.');
     } catch (error: any) {
-      const message = error.response?.data?.detail || 'Failed to submit report';
-      Alert.alert('Error', message);
+      const message = error.response?.data?.detail || "Couldn't send the report. Check your connection and try again.";
+      showToast(message, true);
     } finally {
       setIsSubmitting(false);
     }
@@ -145,9 +143,8 @@ export default function UserProfile() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+        <ScreenHeader title="Profile" />
+        <SkeletonCards count={2} />
       </SafeAreaView>
     );
   }
@@ -155,64 +152,31 @@ export default function UserProfile() {
   if (!profile) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Profile</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.errorContainer}>
-          <Ionicons name="person-outline" size={64} color={colors.textMuted} />
-          <Text style={styles.errorText}>User not found</Text>
-        </View>
+        <ScreenHeader title="Profile" />
+        <EmptyState title="Profile not found" message="This account may have been deleted." />
       </SafeAreaView>
     );
   }
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Profile</Text>
-        {!isOwnProfile ? (
-          <TouchableOpacity onPress={() => setShowMenu(true)} style={styles.menuButton}>
-            <Ionicons name="ellipsis-horizontal" size={24} color={colors.text} />
-          </TouchableOpacity>
-        ) : (
-          <View style={{ width: 32 }} />
-        )}
-      </View>
-
-      {/* Menu Modal */}
-      <Modal
-        visible={showMenu}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setShowMenu(false)}
-      >
-        <TouchableOpacity 
-          style={styles.menuOverlay} 
-          activeOpacity={1} 
-          onPress={() => setShowMenu(false)}
-        >
-          <View style={styles.menuContainer}>
-            <TouchableOpacity style={styles.menuItem} onPress={handleBlockUser}>
-              <Ionicons name="ban-outline" size={22} color={colors.error} />
-              <Text style={[styles.menuItemText, { color: colors.error }]}>Block user</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.menuItem} onPress={handleReportUser}>
-              <Ionicons name="flag-outline" size={22} color={colors.warning} />
-              <Text style={styles.menuItemText}>Report user</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[styles.menuItem, styles.menuItemCancel]} onPress={() => setShowMenu(false)}>
-              <Text style={styles.menuItemCancelText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-        </TouchableOpacity>
-      </Modal>
+      <ScreenHeader
+        title="Profile"
+        right={
+          !isOwnProfile ? (
+            <GlassButton
+              icon="ellipsis-horizontal"
+              label="More options"
+              onPress={() =>
+                showActionSheet([
+                  { label: 'Report User', onPress: handleReportUser },
+                  { label: 'Block User', onPress: handleBlockUser, destructive: true },
+                ])
+              }
+            />
+          ) : null
+        }
+      />
 
       {/* Report Modal */}
       <Modal
@@ -225,9 +189,7 @@ export default function UserProfile() {
           <View style={styles.reportContainer}>
             <View style={styles.reportHeader}>
               <Text style={styles.reportTitle}>Report User</Text>
-              <TouchableOpacity onPress={() => setShowReportModal(false)}>
-                <Ionicons name="close" size={24} color={colors.text} />
-              </TouchableOpacity>
+              <GlassButton icon="close" label="Close" onPress={() => setShowReportModal(false)} />
             </View>
             <Text style={styles.reportSubtitle}>Why are you reporting this user?</Text>
             
@@ -247,7 +209,7 @@ export default function UserProfile() {
                   {reason.label}
                 </Text>
                 {selectedReason === reason.id && (
-                  <Ionicons name="checkmark" size={20} color={colors.primary} />
+                  <Ionicons name="checkmark" size={20} color={colors.coral} />
                 )}
               </TouchableOpacity>
             ))}
@@ -258,9 +220,9 @@ export default function UserProfile() {
               disabled={!selectedReason || isSubmitting}
             >
               {isSubmitting ? (
-                <ActivityIndicator color={colors.white} />
+                <ActivityIndicator color={colors.onButton} />
               ) : (
-                <Text style={styles.reportSubmitText}>Submit</Text>
+                <Text style={styles.reportSubmitText}>Send Report</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -273,7 +235,7 @@ export default function UserProfile() {
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadData(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
       >
@@ -291,7 +253,7 @@ export default function UserProfile() {
           <Text style={styles.displayName}>{profile.displayName}</Text>
           {profile.community_name && (
             <View style={styles.communityTag} data-testid="user-community-tag">
-              <Ionicons name="location" size={13} color="#E85D3A" />
+              <Ionicons name="people" size={13} color={colors.coral} />
               <Text style={styles.communityTagText}>{profile.community_name}</Text>
             </View>
           )}
@@ -322,27 +284,19 @@ export default function UserProfile() {
         <View style={styles.postsSection}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Frikts</Text>
-            <View style={styles.sortTabs}>
-              {(['newest', 'top'] as SortOption[]).map((option) => (
-                <TouchableOpacity
-                  key={option}
-                  style={[styles.sortTab, sortBy === option && styles.sortTabActive]}
-                  onPress={() => setSortBy(option)}
-                >
-                  <Text style={[styles.sortTabText, sortBy === option && styles.sortTabTextActive]}>
-                    {option.charAt(0).toUpperCase() + option.slice(1)}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
+            <SegmentedControl
+              options={[
+                { value: 'newest', label: 'Newest' },
+                { value: 'top', label: 'Top' },
+              ]}
+              value={sortBy}
+              onChange={(v) => v && setSortBy(v as SortOption)}
+              style={{ width: 170 }}
+            />
           </View>
 
           {posts.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Ionicons name="document-text-outline" size={48} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>No frikts yet</Text>
-              <Text style={styles.emptySubtitle}>This user hasn't posted any frikts</Text>
-            </View>
+            <EmptyState title="No Frikts yet" message="They haven't posted anything yet." />
           ) : (
             posts.map((post) => {
               const categoryStyle = getCategoryStyle(post.category_id || '');
@@ -362,11 +316,11 @@ export default function UserProfile() {
                   <View style={styles.postFooter}>
                     <View style={styles.postStats}>
                       <View style={styles.postStat}>
-                        <Ionicons name="heart" size={14} color={colors.primary} />
+                        <Ionicons name="heart" size={14} color={colors.coral} />
                         <Text style={styles.postStatText}>{post.relates_count}</Text>
                       </View>
                       <View style={styles.postStat}>
-                        <Ionicons name="chatbubble" size={14} color={colors.textMuted} />
+                        <Ionicons name="chatbubble-outline" size={14} color={colors.secondary} />
                         <Text style={styles.postStatText}>{post.comments_count}</Text>
                       </View>
                     </View>
@@ -400,7 +354,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   errorText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
     marginTop: 16,
   },
@@ -418,109 +372,27 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   headerTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
   },
-  content: {
-    flex: 1,
-  },
-  profileHeader: {
-    alignItems: 'center',
-    paddingVertical: 24,
-    paddingHorizontal: 16,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    marginBottom: 12,
-  },
-  avatarPlaceholder: {
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarText: {
-    fontSize: 32,
-    fontFamily: fonts.bold,
-    color: colors.white,
-  },
-  displayName: {
-    fontSize: 22,
-    fontFamily: fonts.bold,
-    color: colors.text,
-    marginBottom: 4,
-  },
-  bio: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 8,
-    lineHeight: 20,
-    paddingHorizontal: 24,
-  },
-  communityTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    marginTop: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 12,
-    backgroundColor: '#FFF3EF',
-    borderWidth: 1,
-    borderColor: '#E85D3A30',
-  },
-  communityTagText: {
-    fontSize: 13,
-    fontFamily: fonts.semibold,
-    color: '#E85D3A',
-  },
-  statsRow: {
-    flexDirection: 'row',
-    backgroundColor: colors.surface,
-    paddingVertical: 16,
-    marginTop: 1,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  statItem: {
-    flex: 1,
-    alignItems: 'center',
-  },
-  statValue: {
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  statLabel: {
-    fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 2,
-  },
-  statDivider: {
-    width: 1,
-    backgroundColor: colors.border,
-  },
-  postsSection: {
-    paddingTop: 16,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    marginBottom: 12,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
+  content: { flex: 1 },
+  profileHeader: { alignItems: 'center', paddingVertical: 22, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 28, marginHorizontal: 16, marginTop: 4 },
+  avatar: { width: 76, height: 76, borderRadius: 38, marginBottom: 12 },
+  avatarPlaceholder: { backgroundColor: colors.button, justifyContent: 'center', alignItems: 'center' },
+  avatarText: { fontSize: 32, fontWeight: '700', color: colors.onButton },
+  displayName: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, textAlign: 'center' },
+  bio: { fontSize: 15, lineHeight: 20, color: colors.secondary, textAlign: 'center', marginTop: 8 },
+  communityTag: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8, paddingHorizontal: 10, minHeight: 26, borderRadius: 13, backgroundColor: colors.tint },
+  communityTagText: { fontSize: 13, fontWeight: '600', color: colors.accentText },
+  statsRow: { flexDirection: 'row', backgroundColor: colors.card, borderRadius: 28, marginHorizontal: 16, marginTop: 12, paddingVertical: 16 },
+  statItem: { flex: 1, alignItems: 'center' },
+  statValue: { fontSize: 20, lineHeight: 25, fontWeight: '700', color: colors.label },
+  statLabel: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
+  statDivider: { width: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginVertical: 4 },
+  postsSection: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 40 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 12 },
+  sectionTitle: { fontSize: 20, lineHeight: 25, fontWeight: '600', color: colors.label },
   sortTabs: {
     flexDirection: 'row',
     backgroundColor: colors.surface,
@@ -537,76 +409,36 @@ const styles = StyleSheet.create({
   },
   sortTabText: {
     fontSize: 13,
-    fontFamily: fonts.medium,
+    fontWeight: '500',
     color: colors.textSecondary,
   },
   sortTabTextActive: {
-    color: colors.white,
+    color: colors.onButton,
   },
   emptyState: {
     alignItems: 'center',
     paddingVertical: 48,
   },
   emptyTitle: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
     marginTop: 12,
   },
   emptySubtitle: {
-    fontSize: 14,
-    color: colors.textMuted,
+    fontSize: 15,
+    color: colors.secondary,
     marginTop: 4,
   },
-  postCard: {
-    backgroundColor: colors.surface,
-    marginHorizontal: 16,
-    marginBottom: 12,
-    padding: 14,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  categoryPill: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: radius.sm,
-    marginBottom: 8,
-  },
-  categoryText: {
-    fontSize: 11,
-    fontFamily: fonts.semibold,
-  },
-  postTitle: {
-    fontSize: 15,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    lineHeight: 21,
-    marginBottom: 10,
-  },
-  postFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  postStats: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  postStat: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  postStatText: {
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  postTime: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
+  postCard: { backgroundColor: colors.card, borderRadius: 28, paddingTop: 18, paddingHorizontal: 18, paddingBottom: 16, marginBottom: 12 },
+  categoryPill: { alignSelf: 'flex-start', minHeight: 24, paddingHorizontal: 10, borderRadius: 12, justifyContent: 'center' },
+  categoryText: { fontSize: 13, fontWeight: '600' },
+  postTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label, marginTop: 10 },
+  postFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 },
+  postStats: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  postStat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  postStatText: { fontSize: 13, color: colors.secondary },
+  postTime: { fontSize: 13, color: colors.secondary },
   menuButton: {
     padding: 4,
   },
@@ -631,7 +463,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   menuItemText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.text,
   },
   menuItemCancel: {
@@ -640,74 +472,21 @@ const styles = StyleSheet.create({
     marginTop: 8,
   },
   menuItemCancelText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.textSecondary,
     textAlign: 'center',
   },
-  reportOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  reportContainer: {
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    paddingBottom: 40,
-  },
-  reportHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  reportTitle: {
-    fontSize: 20,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  reportSubtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginBottom: 20,
-  },
-  reportReasonItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: colors.background,
-    borderRadius: radius.md,
-    marginBottom: 8,
-  },
-  reportReasonSelected: {
-    backgroundColor: colors.primary + '15',
-    borderWidth: 1,
-    borderColor: colors.primary,
-  },
-  reportReasonText: {
-    fontSize: 16,
-    color: colors.text,
-  },
-  reportReasonTextSelected: {
-    color: colors.primary,
-  },
-  reportSubmitButton: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  reportSubmitDisabled: {
-    opacity: 0.6,
-  },
-  reportSubmitText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
+  reportOverlay: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
+  reportContainer: { backgroundColor: colors.bg, borderTopLeftRadius: 42, borderTopRightRadius: 42, padding: 20, paddingBottom: 40 },
+  reportHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  reportTitle: { fontSize: 20, lineHeight: 25, fontWeight: '700', color: colors.label },
+  reportSubtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginBottom: 14 },
+  reportReasonItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 52, paddingHorizontal: 18, backgroundColor: colors.card, borderRadius: 16, marginBottom: 8 },
+  reportReasonSelected: { backgroundColor: colors.tint },
+  reportReasonText: { fontSize: 17, color: colors.label },
+  reportReasonTextSelected: { color: colors.accentText, fontWeight: '600' },
+  reportSubmitButton: { height: 52, borderRadius: 26, backgroundColor: colors.destructive, alignItems: 'center', justifyContent: 'center', marginTop: 12 },
+  reportSubmitDisabled: { opacity: 0.4 },
+  reportSubmitText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
 });

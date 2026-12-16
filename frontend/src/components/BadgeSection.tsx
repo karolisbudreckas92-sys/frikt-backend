@@ -14,21 +14,25 @@ import { Ionicons } from '@expo/vector-icons';
 import { api } from '@/src/services/api';
 import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import { fonts } from '@/src/theme/colors';
+import { colors as theme } from '@/src/theme/colors';
+import { badgeIconName } from './ui/BadgeIcon';
+import { Row } from './ui/GroupedList';
 
 const { width } = Dimensions.get('window');
 const BADGE_SIZE = (width - 80) / 4;
 
 const colors = {
-  background: '#1A1D24',
-  cardBg: '#2B2F36',
-  surface: '#3A3F47',
-  primary: '#E85D3A',
-  textPrimary: '#FFFFFF',
-  textSecondary: '#9CA3AF',
-  textMuted: '#6B7280',
-  border: '#3A3F47',
-  unlocked: '#E85D3A',
-  locked: '#4B5563',
+  ...theme,
+  background: theme.bg,
+  cardBg: theme.card,
+  surface: theme.fill,
+  primary: theme.coral,
+  textPrimary: theme.label,
+  textSecondary: theme.secondary,
+  textMuted: theme.secondary,
+  border: theme.separator,
+  unlocked: theme.coral,
+  locked: theme.secondary,
 };
 
 interface Badge {
@@ -224,10 +228,10 @@ function BadgeItem({ badge, onPress }: { badge: Badge; onPress: () => void }) {
         isUnlocked ? styles.badgeIconUnlocked : styles.badgeIconLocked
       ]}>
         {isUnlocked ? (
-          <Text style={styles.badgeEmoji}>{badge.icon || '🏆'}</Text>
+          <Ionicons name={badgeIconName(badge)} size={26} color={colors.onButton} />
         ) : (
           <View style={styles.lockedBadge}>
-            <Text style={styles.badgeEmojiLocked}>{badge.icon || '🏆'}</Text>
+            <Ionicons name={badgeIconName(badge)} size={26} color={colors.secondary} />
             <View style={styles.lockOverlay}>
               <Ionicons name="lock-closed" size={14} color="#9CA3AF" />
             </View>
@@ -275,7 +279,7 @@ function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => v
         isUnlocked ? styles.badgeIconUnlocked : styles.badgeIconLocked
       ]}>
         {isUnlocked ? (
-          <Text style={styles.detailEmoji}>{badge.icon || '🏆'}</Text>
+          <Ionicons name={badgeIconName(badge)} size={44} color={colors.onButton} />
         ) : (
           <Ionicons name="lock-closed" size={40} color="#9CA3AF" />
         )}
@@ -524,38 +528,24 @@ export function BadgeSection() {
     return () => { mounted = false; };
   }, []);
 
-  if (loading) {
-    return (
-      <View style={styles.statsRow}>
-        <Text style={styles.statsLabel}>Badges</Text>
-        <ActivityIndicator size="small" color={colors.primary} />
-      </View>
-    );
-  }
-
-  if (error || !badgeData) {
-    return null;
+  if (loading || error || !badgeData) {
+    return <Row title="Badges" icon="ribbon" iconBg="#B25000" value={loading ? '…' : ''} testID="badges-row" />;
   }
 
   const totalUnlocked = badgeData.total_unlocked || 0;
   const totalPossible = badgeData.total_possible || 45;
   const unlockedBadges = badgeData.unlocked || [];
-  const firstBadgeIcon = unlockedBadges.length > 0 ? (unlockedBadges[0]?.icon || '🏆') : '🏆';
 
   return (
     <>
-      <TouchableOpacity 
-        style={styles.statsRow} 
+      <Row
+        title="Badges"
+        icon="ribbon"
+        iconBg="#B25000"
+        value={`${totalUnlocked} of ${totalPossible}`}
         onPress={() => setModalVisible(true)}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.statsLabel}>Badges</Text>
-        <Ionicons name="chevron-forward" size={14} color="#999999" />
-        <View style={styles.statsBadge}>
-          <Text style={styles.statsIcon}>{firstBadgeIcon}</Text>
-          <Text style={styles.statsCount}>{totalUnlocked}/{totalPossible}</Text>
-        </View>
-      </TouchableOpacity>
+        testID="badges-row"
+      />
 
       <BadgesModal 
         visible={modalVisible} 
@@ -571,38 +561,38 @@ const styles = StyleSheet.create({
   statsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: colors.card,
     paddingHorizontal: 16,
     paddingVertical: 14,
     marginHorizontal: 16,
     marginBottom: 8,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#E5E5E5',
+    borderColor: colors.separator,
   },
   statsLabel: {
-    fontSize: 16,
-    fontFamily: fonts.medium,
-    color: '#1A1A1A',
+    fontSize: 17,
+    fontWeight: '500',
+    color: colors.label,
     flex: 1,
   },
   statsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF1EB',
+    backgroundColor: colors.tint,
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 20,
     marginLeft: 8,
   },
   statsIcon: {
-    fontSize: 16,
+    fontSize: 17,
     marginRight: 6,
   },
   statsCount: {
-    fontSize: 14,
-    fontFamily: fonts.bold,
-    color: '#E85D3A',
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.accentText,
   },
   
   // Modal styles
@@ -626,8 +616,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   modalTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.textPrimary,
   },
   modalScroll: {
@@ -642,8 +632,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   summaryText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.textPrimary,
     marginBottom: 8,
   },
@@ -655,7 +645,7 @@ const styles = StyleSheet.create({
   },
   summaryProgressFill: {
     height: '100%',
-    backgroundColor: '#E85D3A',
+    backgroundColor: colors.button,
     borderRadius: 4,
   },
   
@@ -664,8 +654,8 @@ const styles = StyleSheet.create({
     marginTop: 28,
   },
   sectionTitle: {
-    fontSize: 18,
-    fontFamily: fonts.bold,
+    fontSize: 17,
+    fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: 4,
   },
@@ -688,26 +678,22 @@ const styles = StyleSheet.create({
   badgeIcon: {
     width: BADGE_SIZE - 16,
     height: BADGE_SIZE - 16,
-    borderRadius: 14,
+    borderRadius: (BADGE_SIZE - 16) / 2,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 6,
   },
   badgeIconUnlocked: {
-    backgroundColor: '#FFF1EB',
-    borderWidth: 2,
-    borderColor: '#E85D3A',
+    backgroundColor: colors.button,
   },
   badgeIconLocked: {
-    backgroundColor: colors.surface,
-    borderWidth: 2,
-    borderColor: colors.locked,
+    backgroundColor: colors.fill,
   },
   badgeEmoji: {
-    fontSize: 26,
+    fontSize: 28,
   },
   badgeEmojiLocked: {
-    fontSize: 26,
+    fontSize: 28,
     opacity: 0.3,
   },
   lockedBadge: {
@@ -744,12 +730,12 @@ const styles = StyleSheet.create({
   },
   miniProgressFill: {
     height: '100%',
-    backgroundColor: '#E85D3A',
+    backgroundColor: colors.button,
     borderRadius: 2,
   },
   miniProgressText: {
-    fontSize: 9,
-    color: colors.textMuted,
+    fontSize: 11,
+    color: colors.secondary,
     textAlign: 'center',
     marginTop: 2,
   },
@@ -781,7 +767,7 @@ const styles = StyleSheet.create({
   },
   detailTitle: {
     fontSize: 22,
-    fontFamily: fonts.bold,
+    fontWeight: '700',
     color: colors.textPrimary,
     marginBottom: 16,
     textAlign: 'center',
@@ -794,9 +780,8 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   requirementLabel: {
-    fontSize: 12,
-    fontFamily: fonts.semibold,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    fontWeight: '600',
     letterSpacing: 0.5,
     marginBottom: 6,
   },
@@ -804,7 +789,7 @@ const styles = StyleSheet.create({
     color: '#10B981',
   },
   requirementLabelLocked: {
-    color: '#E85D3A',
+    color: colors.accentText,
   },
   requirementText: {
     fontSize: 15,
@@ -813,7 +798,7 @@ const styles = StyleSheet.create({
   },
   detailDate: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.secondary,
     marginBottom: 16,
   },
   progressContainer: {
@@ -829,7 +814,7 @@ const styles = StyleSheet.create({
   },
   progressFill: {
     height: '100%',
-    backgroundColor: '#E85D3A',
+    backgroundColor: colors.button,
     borderRadius: 5,
   },
   progressText: {
@@ -845,9 +830,9 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   detailCloseText: {
-    color: '#FFFFFF',
-    fontSize: 16,
-    fontFamily: fonts.semibold,
+    color: colors.onButton,
+    fontSize: 17,
+    fontWeight: '600',
   },
 });
 

@@ -42,10 +42,10 @@ export default function ClaimGuest() {
   return (
     <View style={styles.center}>
       {state.status === 'working' ? (
-        <ActivityIndicator color="#E85D3A" />
+        <ActivityIndicator color={colors.coral} />
       ) : (
         <>
-          <Ionicons name={state.status === 'done' ? 'checkmark-circle' : 'alert-circle'} size={48} color={state.status === 'done' ? '#2E8B57' : colors.error} />
+          <Ionicons name={state.status === 'done' ? 'checkmark-circle' : 'alert-circle'} size={48} color={state.status === 'done' ? colors.green : colors.destructive} />
           <Text style={styles.title}>{state.status === 'done' ? 'Welcome to Frikt' : "Couldn't move your frikts"}</Text>
           <Text style={styles.text}>{state.text}</Text>
           <TouchableOpacity
@@ -53,7 +53,7 @@ export default function ClaimGuest() {
             style={styles.btn}
             data-testid="claim-continue"
           >
-            <Text style={styles.btnText}>{state.status === 'done' ? 'See my frikts' : 'Go home'}</Text>
+            <Text style={styles.btnText}>{state.status === 'done' ? 'See My Frikts' : 'Go Home'}</Text>
           </TouchableOpacity>
         </>
       )}
@@ -62,9 +62,9 @@ export default function ClaimGuest() {
 }
 
 const styles = StyleSheet.create({
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background, padding: 28 },
-  title: { fontSize: 22, fontFamily: fonts.bold, color: colors.text, textAlign: 'center', marginTop: 14 },
-  text: { fontSize: 15, color: colors.textSecondary, textAlign: 'center', marginTop: 8, lineHeight: 21 },
-  btn: { marginTop: 20, backgroundColor: '#E85D3A', borderRadius: 22, paddingHorizontal: 24, paddingVertical: 12 },
-  btnText: { color: '#fff', fontFamily: fonts.bold, fontSize: 15 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg, padding: 28 },
+  title: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, textAlign: 'center', marginTop: 14 },
+  text: { fontSize: 17, lineHeight: 24, color: colors.secondary, textAlign: 'center', marginTop: 8 },
+  btn: { marginTop: 22, backgroundColor: colors.button, borderRadius: 26, height: 52, paddingHorizontal: 28, alignItems: 'center', justifyContent: 'center' },
+  btnText: { color: colors.onButton, fontWeight: '600', fontSize: 17 },
 });

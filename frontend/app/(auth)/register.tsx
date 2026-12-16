@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, fonts } from '@/src/theme/colors';
 import SocialSignInButtons from '@/src/components/SocialSignInButtons';
+import WordMark from '@/src/components/ui/WordMark';
 
 export default function Register() {
   const router = useRouter();
@@ -27,31 +28,34 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [error, setError] = useState('');
 
   const handleRegister = async () => {
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Error', 'Please fill in all fields');
+      setError('Enter your email and a password.');
       return;
     }
     if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
+      setError("The passwords don't match. Type the same password twice.");
       return;
     }
     if (password.length < 6) {
-      Alert.alert('Error', 'Password must be at least 6 characters');
+      setError('Use at least 6 characters for your password.');
       return;
     }
     if (!acceptedTerms) {
-      Alert.alert('Error', 'Please accept the Terms & Conditions to continue');
+      setError('Accept the Terms & Conditions to continue.');
       return;
     }
+    setError('');
 
     setIsLoading(true);
     try {
       await register(email.trim(), password);
       router.replace('/onboarding');
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.detail || 'Registration failed. Please try again.');
+      const detail = error.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : "Couldn't create your account. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -71,7 +75,7 @@ export default function Register() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.header}>
-            <Text style={styles.logo}>frikt</Text>
+            <WordMark size={44} />
             <Text style={styles.tagline}>Share frictions. Find patterns.</Text>
           </View>
 
@@ -87,56 +91,59 @@ export default function Register() {
               }
             />
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="mail-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+            <View style={styles.group}>
               <TextInput
                 style={styles.input}
                 placeholder="Email"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoComplete="off"
-                textContentType="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                accessibilityLabel="Email"
                 data-testid="register-email"
               />
-            </View>
-
-            <View style={styles.inputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor={colors.textMuted}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-                autoComplete="off"
-                textContentType="none"
-                data-testid="register-password"
-              />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={colors.textMuted}
+              <View style={styles.separator} />
+              <View style={styles.passwordRow}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="Password"
+                  placeholderTextColor={colors.secondary}
+                  value={password}
+                  onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="new-password"
+                  textContentType="newPassword"
+                  accessibilityLabel="Password"
+                  data-testid="register-password"
                 />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.inputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+                </TouchableOpacity>
+              </View>
+              <View style={styles.separator} />
               <TextInput
                 style={styles.input}
-                placeholder="Confirm password"
-                placeholderTextColor={colors.textMuted}
+                placeholder="Confirm Password"
+                placeholderTextColor={colors.secondary}
                 value={confirmPassword}
-                onChangeText={setConfirmPassword}
+                onChangeText={(t) => { setConfirmPassword(t); if (error) setError(''); }}
                 secureTextEntry={!showPassword}
-                autoComplete="off"
-                textContentType="none"
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="new-password"
+                textContentType="newPassword"
+                accessibilityLabel="Confirm password"
                 data-testid="register-confirm"
               />
             </View>
@@ -145,10 +152,12 @@ export default function Register() {
               style={styles.termsContainer}
               onPress={() => setAcceptedTerms(!acceptedTerms)}
               activeOpacity={0.7}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: acceptedTerms }}
               data-testid="terms-checkbox"
             >
               <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
-                {acceptedTerms && <Ionicons name="checkmark" size={14} color={colors.white} />}
+                {acceptedTerms && <Ionicons name="checkmark" size={14} color={colors.onButton} />}
               </View>
               <Text style={styles.termsText}>
                 I accept the{' '}
@@ -158,6 +167,12 @@ export default function Register() {
               </Text>
             </TouchableOpacity>
 
+            {error ? (
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+
             <TouchableOpacity
               style={[styles.button, (!isFormValid || isLoading) && styles.buttonDisabled]}
               onPress={handleRegister}
@@ -165,10 +180,10 @@ export default function Register() {
               data-testid="register-submit"
             >
               {isLoading ? (
-                <ActivityIndicator color={colors.white} />
+                <ActivityIndicator color={colors.onButton} />
               ) : (
                 <Text style={[styles.buttonText, (!isFormValid || isLoading) && styles.buttonTextDisabled]}>
-                  Create account
+                  Create Account
                 </Text>
               )}
             </TouchableOpacity>
@@ -180,7 +195,7 @@ export default function Register() {
             <View style={styles.footer}>
               <Text style={styles.footerText}>Already have an account? </Text>
               <Link href="/(auth)/login" asChild>
-                <TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
                   <Text style={styles.footerLink}>Sign In</Text>
                 </TouchableOpacity>
               </Link>
@@ -193,37 +208,31 @@ export default function Register() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.bg },
   keyboardView: { flex: 1 },
-  scrollContent: { flexGrow: 1, justifyContent: 'center', padding: 24 },
-  header: { alignItems: 'center', marginBottom: 32 },
-  logo: { fontSize: 48, fontFamily: fonts.bold, color: colors.text, letterSpacing: -2 },
-  tagline: { fontSize: 16, color: colors.textSecondary, marginTop: 8 },
-  form: { width: '100%' },
-  title: { fontSize: 28, fontFamily: fonts.bold, color: colors.text, marginBottom: 8 },
-  subtitle: { fontSize: 16, color: colors.textSecondary, marginBottom: 20 },
-  inputContainer: {
-    flexDirection: 'row', alignItems: 'center',
-    backgroundColor: colors.surface, borderRadius: 12, marginBottom: 16,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  inputIcon: { paddingLeft: 16 },
-  input: { flex: 1, paddingVertical: 16, paddingHorizontal: 12, fontSize: 16, color: colors.text },
-  eyeButton: { padding: 16 },
-  termsContainer: { flexDirection: 'row', alignItems: 'center', marginTop: 8, marginBottom: 12 },
-  checkbox: {
-    width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: colors.primary,
-    backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', marginRight: 10,
-  },
-  checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
-  termsText: { fontSize: 14, color: colors.textSecondary, flex: 1 },
-  termsLink: { color: colors.primary, textDecorationLine: 'underline' },
-  button: { backgroundColor: colors.primary, borderRadius: 12, paddingVertical: 16, alignItems: 'center', marginTop: 8 },
-  buttonDisabled: { backgroundColor: colors.disabledBg },
-  buttonText: { color: colors.white, fontSize: 16, fontFamily: fonts.semibold },
-  buttonTextDisabled: { color: colors.disabledText },
-  nicknameHint: { fontSize: 12, color: colors.textMuted, marginTop: 12, textAlign: 'center' },
-  footer: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
-  footerText: { color: colors.textSecondary, fontSize: 14 },
-  footerLink: { color: colors.primary, fontSize: 14, fontFamily: fonts.semibold },
+  scrollContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 24 },
+  header: { alignItems: 'center', marginBottom: 28 },
+  tagline: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 4 },
+  form: { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label, textAlign: 'center' },
+  subtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, textAlign: 'center', marginTop: 4, marginBottom: 22 },
+  group: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 18 },
+  input: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 14, fontSize: 17, color: colors.label },
+  passwordRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
+  eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  termsContainer: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, marginTop: 14, paddingHorizontal: 4 },
+  checkbox: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.secondary, alignItems: 'center', justifyContent: 'center' },
+  checkboxChecked: { backgroundColor: colors.button, borderColor: colors.button },
+  termsText: { flex: 1, fontSize: 15, lineHeight: 20, color: colors.label },
+  termsLink: { color: colors.accentText, fontWeight: '600' },
+  errorText: { fontSize: 15, lineHeight: 20, color: colors.destructive, marginTop: 10, marginHorizontal: 4 },
+  button: { height: 52, borderRadius: 26, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', marginTop: 14 },
+  buttonDisabled: { opacity: 0.4 },
+  buttonText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
+  buttonTextDisabled: {},
+  nicknameHint: { fontSize: 13, lineHeight: 18, color: colors.secondary, textAlign: 'center', marginTop: 12, marginHorizontal: 8 },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 16, flexWrap: 'wrap' },
+  footerText: { fontSize: 15, color: colors.secondary },
+  footerLink: { fontSize: 15, fontWeight: '600', color: colors.accentText },
 });

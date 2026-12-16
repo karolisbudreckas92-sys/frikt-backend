@@ -16,6 +16,8 @@ import { Stack, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { showToast } from '@/src/services/toast';
 
 export default function ChangePassword() {
   const router = useRouter();
@@ -50,16 +52,8 @@ export default function ChangePassword() {
     try {
       await api.changePassword(currentPassword, newPassword);
       
-      if (Platform.OS === 'web') {
-        window.alert('Password updated successfully');
-        router.back();
-      } else {
-        Alert.alert(
-          'Success',
-          'Your password has been updated',
-          [{ text: 'OK', onPress: () => router.back() }]
-        );
-      }
+      showToast('Password updated');
+      router.back();
     } catch (err: any) {
       const status = err.response?.status;
       const detail = err.response?.data?.detail;
@@ -84,78 +78,95 @@ export default function ChangePassword() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Change Password</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Change Password" />
       <KeyboardAvoidingView 
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <Text style={styles.description}>
-            Enter your current password and choose a new password.
+            Enter your current password, then choose a new one with at least 6 characters.
           </Text>
 
           {error ? (
             <View style={styles.errorContainer}>
-              <Ionicons name="alert-circle" size={18} color={colors.error} />
+              <Ionicons name="alert-circle" size={18} color={colors.destructive} />
               <Text style={styles.errorText}>{error}</Text>
             </View>
           ) : null}
 
-          {/* Current Password */}
-          <View style={styles.inputContainer}>
-            <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Current password"
-              placeholderTextColor={colors.textMuted}
-              secureTextEntry={!showCurrentPassword}
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
-              autoCapitalize="none"
-            />
-            <TouchableOpacity onPress={() => setShowCurrentPassword(!showCurrentPassword)} style={styles.eyeButton}>
-              <Ionicons name={showCurrentPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.textMuted} />
-            </TouchableOpacity>
-          </View>
-
-          {/* New Password */}
-          <View style={styles.inputContainer}>
-            <Ionicons name="key-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="New password"
-              placeholderTextColor={colors.textMuted}
-              secureTextEntry={!showNewPassword}
-              value={newPassword}
-              onChangeText={setNewPassword}
-              autoCapitalize="none"
-            />
-            <TouchableOpacity onPress={() => setShowNewPassword(!showNewPassword)} style={styles.eyeButton}>
-              <Ionicons name={showNewPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.textMuted} />
-            </TouchableOpacity>
-          </View>
-
-          {/* Confirm Password */}
-          <View style={styles.inputContainer}>
-            <Ionicons name="key-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-            <TextInput
-              style={styles.input}
-              placeholder="Confirm new password"
-              placeholderTextColor={colors.textMuted}
-              secureTextEntry={!showConfirmPassword}
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              autoCapitalize="none"
-            />
-            <TouchableOpacity onPress={() => setShowConfirmPassword(!showConfirmPassword)} style={styles.eyeButton}>
-              <Ionicons name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.textMuted} />
-            </TouchableOpacity>
+          <View style={styles.group}>
+            <View style={styles.inputRow}>
+              <TextInput
+                style={styles.input}
+                placeholder="Current Password"
+                placeholderTextColor={colors.secondary}
+                secureTextEntry={!showCurrentPassword}
+                value={currentPassword}
+                onChangeText={setCurrentPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="password"
+                autoComplete="current-password"
+                accessibilityLabel="Current Password"
+              />
+              <TouchableOpacity
+                onPress={() => setShowCurrentPassword(!showCurrentPassword)}
+                style={styles.eyeButton}
+                accessibilityRole="button"
+                accessibilityLabel={showCurrentPassword ? 'Hide password' : 'Show password'}
+              >
+                <Ionicons name={showCurrentPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.separator} />
+            <View style={styles.inputRow}>
+              <TextInput
+                style={styles.input}
+                placeholder="New Password"
+                placeholderTextColor={colors.secondary}
+                secureTextEntry={!showNewPassword}
+                value={newPassword}
+                onChangeText={setNewPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
+                autoComplete="new-password"
+                accessibilityLabel="New Password"
+              />
+              <TouchableOpacity
+                onPress={() => setShowNewPassword(!showNewPassword)}
+                style={styles.eyeButton}
+                accessibilityRole="button"
+                accessibilityLabel={showNewPassword ? 'Hide password' : 'Show password'}
+              >
+                <Ionicons name={showNewPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.separator} />
+            <View style={styles.inputRow}>
+              <TextInput
+                style={styles.input}
+                placeholder="Confirm New Password"
+                placeholderTextColor={colors.secondary}
+                secureTextEntry={!showConfirmPassword}
+                value={confirmPassword}
+                onChangeText={setConfirmPassword}
+                autoCapitalize="none"
+                autoCorrect={false}
+                textContentType="newPassword"
+                autoComplete="new-password"
+                accessibilityLabel="Confirm New Password"
+              />
+              <TouchableOpacity
+                onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                style={styles.eyeButton}
+                accessibilityRole="button"
+                accessibilityLabel={showConfirmPassword ? 'Hide password' : 'Show password'}
+              >
+                <Ionicons name={showConfirmPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+              </TouchableOpacity>
+            </View>
           </View>
 
           {newPassword && confirmPassword && newPassword !== confirmPassword && (
@@ -168,7 +179,7 @@ export default function ChangePassword() {
             disabled={!isFormValid || isLoading}
           >
             {isLoading ? (
-              <ActivityIndicator color={colors.white} />
+              <ActivityIndicator color={colors.onButton} />
             ) : (
               <Text style={[styles.buttonText, (!isFormValid || isLoading) && styles.buttonTextDisabled]}>Update Password</Text>
             )}
@@ -180,10 +191,7 @@ export default function ChangePassword() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -198,35 +206,16 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   keyboardView: {
     flex: 1,
   },
-  scrollContent: {
-    padding: 16,
-  },
-  description: {
-    fontSize: 15,
-    color: colors.textSecondary,
-    marginBottom: 24,
-    lineHeight: 22,
-  },
-  errorContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.softRed,
-    padding: 12,
-    borderRadius: radius.md,
-    marginBottom: 16,
-    gap: 8,
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 14,
-    color: colors.error,
-  },
+  scrollContent: { paddingHorizontal: 16, paddingBottom: 40 },
+  description: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 4, marginBottom: 16, marginHorizontal: 4 },
+  errorContainer: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 12, marginBottom: 12 },
+  errorText: { flex: 1, fontSize: 15, lineHeight: 20, color: colors.destructive },
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -239,39 +228,14 @@ const styles = StyleSheet.create({
   inputIcon: {
     paddingLeft: 16,
   },
-  input: {
-    flex: 1,
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: colors.text,
-  },
-  eyeButton: {
-    padding: 16,
-  },
-  mismatchText: {
-    fontSize: 13,
-    color: colors.error,
-    marginTop: -8,
-    marginBottom: 16,
-    marginLeft: 4,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: radius.md,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    backgroundColor: colors.disabledBg,
-  },
-  buttonTextDisabled: {
-    color: colors.disabledText,
-  },
-  buttonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-  },
+  input: { flex: 1, fontSize: 17, color: colors.label, paddingVertical: 14 },
+  eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  mismatchText: { fontSize: 13, lineHeight: 18, color: colors.destructive, marginTop: 8, marginLeft: 4 },
+  button: { height: 52, borderRadius: 26, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', marginTop: 22 },
+  buttonDisabled: { opacity: 0.4 },
+  buttonTextDisabled: { },
+  buttonText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
+  group: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
+  inputRow: { flexDirection: 'row', alignItems: 'center', minHeight: 52, paddingLeft: 18, paddingRight: 6 },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 18 },
 });

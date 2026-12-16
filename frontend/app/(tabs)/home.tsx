@@ -23,33 +23,23 @@ import { requireAccount } from '@/src/services/browse';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
 import MissionBanner from '@/src/components/MissionBanner';
-import Toast from 'react-native-root-toast';
+import WordMark from '@/src/components/ui/WordMark';
+import { GlassButton } from '@/src/components/ui/Glass';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import Button from '@/src/components/ui/Button';
+import { Group, SectionHeader } from '@/src/components/ui/GroupedList';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { tapHaptic } from '@/src/services/haptics';
+import { showToast } from '@/src/services/toast';
+import { space } from '@/src/theme/tokens';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import { useNotifications } from '@/src/contexts/NotificationContext';
 
 type FeedType = 'foryou' | 'trending' | 'new';
 type ViewMode = 'global' | 'comm';
 
-const CORAL = '#E85D3A';
 const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
 
 // Extract slug from "frikt.com/<slug>" or similar input. Returns null if invalid.
 const extractSlug = (raw: string): string | null => {
@@ -90,7 +80,6 @@ export default function Home() {
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [showMission, setShowMission] = useState(true);
   const [hasError, setHasError] = useState(false);
   const hasTrackedVisit = useRef(false);
 
@@ -262,7 +251,6 @@ export default function Home() {
         await api.unrelateToProblem(problemId);
       } else {
         await api.relateToProblem(problemId);
-        showToast('Relates +1');
       }
     } catch (error: any) {
       setProblems(prev => prev.map(p => {
@@ -280,48 +268,46 @@ export default function Home() {
   };
 
   const renderToggle = () => (
-    <View style={styles.toggleContainer} data-testid="feed-toggle">
-      <TouchableOpacity
-        style={[styles.toggleButton, viewMode === 'global' && styles.toggleButtonActive]}
-        onPress={() => setViewMode('global')}
-        data-testid="global-toggle"
-      >
-        <Text style={[styles.toggleText, viewMode === 'global' && styles.toggleTextActive]}>Global</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[styles.toggleButton, viewMode === 'comm' && styles.toggleButtonActiveLocal]}
-        onPress={() => { if (requireAccount(user, router, 'see and join communities')) setViewMode('comm'); }}
-        data-testid="comm-toggle"
-      >
-        <Ionicons name="people" size={14} color={viewMode === 'comm' ? '#fff' : colors.textSecondary} />
-        <Text style={[styles.toggleText, viewMode === 'comm' && styles.toggleTextActive]}>Comm</Text>
-      </TouchableOpacity>
-    </View>
+    <SegmentedControl
+      options={[{ value: 'global', label: 'Global' }, { value: 'comm', label: 'Communities' }]}
+      value={viewMode}
+      onChange={(v) => {
+        if (v === 'comm' && !requireAccount(user, router, 'see and join communities')) return;
+        if (v) setViewMode(v as ViewMode);
+      }}
+      style={styles.toggle}
+      testIDPrefix="view"
+    />
   );
 
+  const FEEDS: { value: FeedType; label: string }[] = [
+    { value: 'foryou', label: 'For You' },
+    { value: 'trending', label: 'Trending' },
+    { value: 'new', label: 'New' },
+  ];
+
   const renderGlobalHeader = () => (
-    <View style={styles.headerContainer}>
+    <View>
       {renderToggle()}
-      {showMission && <MissionBanner onDismiss={() => setShowMission(false)} />}
-      <View style={styles.feedTabs}>
-        {(['foryou', 'trending', 'new'] as FeedType[]).map((tab) => (
-          <TouchableOpacity
-            key={tab}
-            style={[styles.feedTab, feed === tab && styles.feedTabActive]}
-            onPress={() => setFeed(tab)}
-            activeOpacity={0.7}
-          >
-            <Text style={[styles.feedTabText, feed === tab && styles.feedTabTextActive]}>
-              {tab === 'foryou' ? 'For You' : tab === 'trending' ? 'Trending' : 'New'}
-            </Text>
-          </TouchableOpacity>
-        ))}
+      <MissionBanner />
+      <View style={styles.feedTabs} accessibilityRole="tablist">
+        {FEEDS.map((f) => {
+          const on = feed === f.value;
+          return (
+            <TouchableOpacity
+              key={f.value}
+              style={[styles.feedTab, on && styles.feedTabOn]}
+              onPress={() => setFeed(f.value)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: on }}
+              hitSlop={{ top: 4, bottom: 4 }}
+            >
+              <Text style={[styles.feedTabText, on && styles.feedTabTextOn]}>{f.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
-      <Text style={styles.feedHelperText}>
-        {feed === 'foryou' && 'Based on your categories'}
-        {feed === 'trending' && 'Hot this week'}
-        {feed === 'new' && 'Latest frikts'}
-      </Text>
+      {isLoading ? <SkeletonCards /> : null}
     </View>
   );
 
@@ -338,139 +324,148 @@ export default function Home() {
             await loadExploreSearch(exploreSearch.trim());
             setIsRefreshing(false);
           }}
-          tintColor={CORAL}
+          tintColor={colors.coral}
         />
       }
     >
       {renderToggle()}
 
-      {/* Create + link/code */}
-      <View style={styles.commTopRow}>
-        <Text style={styles.commTitle}>Communities</Text>
-        <TouchableOpacity
-          style={styles.createBtn}
-          onPress={() => router.push('/community-create')}
-          activeOpacity={0.8}
-          data-testid="comm-create-btn"
-        >
-          <Ionicons name="add" size={18} color="#fff" />
-          <Text style={styles.createBtnText}>Create</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.joinBox} data-testid="comm-link-section">
-        <Ionicons name="link-outline" size={18} color={colors.textMuted} />
-        <TextInput
-          style={styles.joinInput}
-          placeholder="Paste a link or access code"
-          placeholderTextColor={colors.textMuted}
-          value={linkInput}
-          onChangeText={setLinkInput}
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="go"
-          onSubmitEditing={handleOpenLinkOrCode}
-          data-testid="comm-link-input"
-        />
-        <TouchableOpacity
-          style={[styles.joinBtn, (!linkInput.trim() || isOpeningLink) && styles.joinBtnDisabled]}
+      <Button
+        title="Create a Community"
+        icon="add"
+        onPress={() => router.push('/community-create')}
+        style={styles.createBtn}
+        testID="comm-create-btn"
+      />
+
+      <SectionHeader title="Join with a Link or Code" />
+      <View style={styles.inputRow} testID="comm-link-section">
+        <View style={styles.inputCapsule}>
+          <Ionicons name="link-outline" size={18} color={colors.secondary} />
+          <TextInput
+            style={styles.input}
+            placeholder="frikt.com/… or access code"
+            placeholderTextColor={colors.secondary}
+            value={linkInput}
+            onChangeText={setLinkInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="go"
+            onSubmitEditing={handleOpenLinkOrCode}
+            accessibilityLabel="Community link or access code"
+            testID="comm-link-input"
+          />
+        </View>
+        <Button
+          title="Join"
+          variant="secondary"
+          size="medium"
           onPress={handleOpenLinkOrCode}
-          disabled={!linkInput.trim() || isOpeningLink}
-          data-testid="comm-link-open"
-        >
-          {isOpeningLink ? <ActivityIndicator size="small" color="#fff" /> : <Text style={styles.joinBtnText}>Join</Text>}
-        </TouchableOpacity>
+          disabled={!linkInput.trim()}
+          loading={isOpeningLink}
+          testID="comm-link-open"
+        />
       </View>
 
-      {/* Yours */}
-      <Text style={styles.groupTitle}>Yours</Text>
+      <SectionHeader title="Your Communities" />
       {!commLoaded ? (
-        <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
+        <SkeletonCards count={1} />
       ) : myCommunities.length === 0 ? (
-        <Text style={styles.emptyRowText}>
-          You're not in any community yet. Create one, or join with a link or code.
-        </Text>
+        <Text style={styles.note}>You're not in any community yet. Create one, or join with a link or code.</Text>
       ) : (
-        <View style={styles.groupCard} data-testid="my-communities-section">
-          {myCommunities.map((c: any, i: number) => (
+        <Group>
+          {myCommunities.map((c: any) => (
             <TouchableOpacity
               key={c.id}
-              style={[styles.commRow, i > 0 && styles.commRowDivider]}
+              style={styles.commRow}
               onPress={() => router.push(`/community/${c.id}`)}
-              activeOpacity={0.7}
-              data-testid={`my-community-${c.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={`${c.name}${c.is_owner ? ', you run it' : ''}`}
+              testID={`my-community-${c.id}`}
             >
-              <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={44} />
+              <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={40} />
               <View style={styles.commInfo}>
-                <View style={styles.commNameRow}>
-                  <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
-                  {c.is_owner ? <Text style={styles.ownerTag}>OWNER</Text> : null}
-                </View>
+                <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
                 <Text style={styles.commMeta} numberOfLines={1}>
+                  {c.is_owner ? 'You run it · ' : ''}
                   {c.member_count} {c.member_count === 1 ? 'member' : 'members'} · {VISIBILITY_LABEL[c.visibility] || 'Private'}
                   {c.read_mode === 'owner' ? ' · Suggestion box' : ''}
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+              <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
             </TouchableOpacity>
           ))}
-        </View>
+        </Group>
       )}
 
-      {/* Explore */}
-      <Text style={styles.groupTitle}>Explore</Text>
-      <View style={styles.searchRow}>
-        <Ionicons name="search-outline" size={18} color={colors.textMuted} />
+      <SectionHeader title="Explore" />
+      <View style={[styles.inputCapsule, { marginHorizontal: 16, marginBottom: 12 }]}>
+        <Ionicons name="search" size={18} color={colors.secondary} />
         <TextInput
-          style={styles.searchInput}
+          style={styles.input}
           placeholder="Search public communities"
-          placeholderTextColor={colors.textMuted}
+          placeholderTextColor={colors.secondary}
           value={exploreSearch}
           onChangeText={setExploreSearch}
           autoCapitalize="none"
           autoCorrect={false}
-          data-testid="explore-search-input"
+          accessibilityLabel="Search public communities"
+          testID="explore-search-input"
         />
         {exploreSearch.length > 0 && (
-          <TouchableOpacity onPress={() => setExploreSearch('')}>
-            <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+          <TouchableOpacity onPress={() => setExploreSearch('')} accessibilityLabel="Clear search" hitSlop={10}>
+            <Ionicons name="close-circle" size={18} color={colors.secondary} />
           </TouchableOpacity>
         )}
       </View>
       {!commLoaded ? (
-        <ActivityIndicator color={CORAL} style={{ marginTop: 12 }} />
+        <SkeletonCards count={1} />
       ) : exploreCommunities.length === 0 ? (
-        <Text style={styles.emptyRowText}>No public communities found.</Text>
+        <Text style={styles.note}>No public communities found.</Text>
       ) : (
-        exploreCommunities.map((c: any) => {
-          const joined = c.has_access || myCommunities.some((m: any) => m.id === c.id);
-          return (
-            <TouchableOpacity
-              key={c.id}
-              style={styles.exploreRow}
-              onPress={() => router.push(`/community/${c.id}`)}
-              activeOpacity={0.7}
-              data-testid={`explore-community-${c.id}`}
-            >
-              <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={44} />
-              <View style={styles.commInfo}>
-                <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
-                <Text style={styles.commMeta} numberOfLines={1}>
-                  {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
-                </Text>
-              </View>
-              {joined ? (
-                <View style={[styles.explorePill, styles.explorePillJoined]}>
-                  <Ionicons name="checkmark" size={14} color={colors.textSecondary} />
-                  <Text style={styles.explorePillJoinedText}>Joined</Text>
+        <Group>
+          {exploreCommunities.map((c: any) => {
+            const joined = c.has_access || myCommunities.some((m: any) => m.id === c.id);
+            return (
+              <TouchableOpacity
+                key={c.id}
+                style={styles.commRow}
+                onPress={() => router.push(`/community/${c.id}`)}
+                accessibilityRole="button"
+                accessibilityLabel={c.name}
+                testID={`explore-community-${c.id}`}
+              >
+                <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={40} />
+                <View style={styles.commInfo}>
+                  <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
+                  <Text style={styles.commMeta} numberOfLines={1}>
+                    {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
+                  </Text>
                 </View>
-              ) : (
-                <TouchableOpacity style={styles.explorePill} onPress={() => joinFromExplore(c)} data-testid={`explore-join-${c.id}`}>
-                  <Text style={styles.explorePillText}>Join</Text>
-                </TouchableOpacity>
-              )}
-            </TouchableOpacity>
-          );
-        })
+                {joined ? (
+                  <View style={styles.joinedPill}>
+                    <Ionicons name="checkmark" size={15} color={colors.label} />
+                    <Text style={styles.joinedText}>Joined</Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.joinPill}
+                    onPress={() => {
+                      tapHaptic();
+                      joinFromExplore(c);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Join ${c.name}`}
+                    testID={`explore-join-${c.id}`}
+                  >
+                    <Text style={styles.joinPillText}>Join</Text>
+                  </TouchableOpacity>
+                )}
+              </TouchableOpacity>
+            );
+          })}
+        </Group>
       )}
     </ScrollView>
   );
@@ -479,71 +474,42 @@ export default function Home() {
     if (isLoading) return null;
     if (hasError) {
       return (
-        <View style={styles.emptyContainer}>
-          <Ionicons name="cloud-offline-outline" size={64} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>Couldn't load Frikts</Text>
-          <Text style={styles.emptyText}>Check your connection and try again</Text>
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={() => loadProblems()}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="refresh" size={18} color={colors.white} />
-            <Text style={styles.retryButtonText}>Retry</Text>
-          </TouchableOpacity>
-        </View>
+        <EmptyState
+          title="Couldn't load Frikts"
+          message="Check your connection and try again."
+          actionTitle="Try Again"
+          onAction={() => loadProblems()}
+        />
       );
     }
-
     return (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="chatbubble-ellipses-outline" size={64} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>No Frikts yet</Text>
-        <Text style={styles.emptyText}>Be the first to share a friction!</Text>
-        <TouchableOpacity
-          style={styles.ctaButton}
-          onPress={() => router.push('/(tabs)/post')}
-          activeOpacity={0.7}
-        >
-          <Ionicons name="add" size={20} color={colors.white} />
-          <Text style={styles.ctaButtonText}>Drop a Frikt</Text>
-        </TouchableOpacity>
-      </View>
+      <EmptyState
+        title="No Frikts yet"
+        message="Be the first to share a friction."
+        actionTitle="Drop a Frikt"
+        onAction={() => (requireAccount(user, router, 'post a frikt') ? router.push('/new-frikt') : undefined)}
+      />
     );
   };
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
-        <Text style={styles.logo}>frikt</Text>
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={() => router.push('/feedback')}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="chatbox-ellipses-outline" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={() => { if (requireAccount(user, router, 'get notifications')) router.push('/notifications'); }}
-            activeOpacity={0.7}
-          >
-            <Ionicons name="notifications-outline" size={24} color={colors.text} />
-            {unreadCount > 0 && (
-              <View style={styles.notifBadge}>
-                <Text style={styles.badgeText}>{unreadCount > 9 ? '9+' : unreadCount}</Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
+        <WordMark size={34} />
+        <GlassButton
+          icon="notifications-outline"
+          label="Notifications"
+          badge={unreadCount}
+          onPress={() => { if (requireAccount(user, router, 'get notifications')) router.push('/notifications'); }}
+          testID="home-bell"
+        />
       </View>
 
       {viewMode === 'comm' ? (
         renderCommView()
       ) : (
         <FlatList
-          data={problems}
+          data={isLoading ? [] : problems}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <ProblemCard
@@ -558,149 +524,54 @@ export default function Home() {
             <RefreshControl
               refreshing={isRefreshing}
               onRefresh={() => loadProblems(true)}
-              tintColor={colors.primary}
+              tintColor={colors.coral}
             />
           }
           contentContainerStyle={styles.listContent}
         />
-      )}
-
-      {isLoading && viewMode === 'global' && (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
       )}
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 10,
   },
-  logo: { fontSize: 24, color: colors.primary, letterSpacing: -0.5, fontFamily: fonts.bold },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerButton: { position: 'relative', padding: 4 },
-  notifBadge: {
-    position: 'absolute', top: 0, right: 0, backgroundColor: colors.error,
-    borderRadius: 10, minWidth: 18, height: 18, justifyContent: 'center',
-    alignItems: 'center', paddingHorizontal: 4,
+  toggle: { marginHorizontal: 16 },
+  feedTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 18, marginBottom: 2 },
+  feedTab: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center' },
+  feedTabOn: { backgroundColor: colors.fill },
+  feedTabText: { fontSize: 15, color: colors.secondary },
+  feedTabTextOn: { color: colors.label, fontWeight: '600' },
+  listContent: { paddingBottom: space.tabBarClearance, flexGrow: 1 },
+  commScroll: { paddingBottom: space.tabBarClearance },
+  createBtn: { marginHorizontal: 16, marginTop: 16 },
+  inputRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16 },
+  inputCapsule: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 22,
+    backgroundColor: colors.fill,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
   },
-  badgeText: { color: colors.white, fontSize: 10, fontFamily: fonts.bold },
-  headerContainer: { marginBottom: 8 },
-
-  toggleContainer: {
-    flexDirection: 'row', marginHorizontal: 16, marginTop: 8,
-    backgroundColor: colors.surface, borderRadius: 24, padding: 3,
-    borderWidth: 1, borderColor: colors.border,
-  },
-  toggleButton: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-    paddingVertical: 8, borderRadius: 22, gap: 4,
-  },
-  toggleButtonActive: { backgroundColor: colors.primary },
-  toggleButtonActiveLocal: { backgroundColor: CORAL },
-  toggleText: { fontSize: 14, color: colors.textSecondary, fontFamily: fonts.medium },
-  toggleTextActive: { color: '#fff' },
-
-  feedTabs: { flexDirection: 'row', paddingHorizontal: 16, paddingTop: 8, gap: 8 },
-  feedHelperText: { fontSize: 12, color: colors.textMuted, paddingHorizontal: 16, paddingTop: 6, fontStyle: 'italic' },
-  feedTab: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, height: 36, justifyContent: 'center' },
-  feedTabActive: { backgroundColor: CORAL, borderColor: CORAL },
-  feedTabText: { fontSize: 13, color: colors.text },
-  feedTabTextActive: { color: '#FFFFFF' },
-
-  commScroll: { paddingBottom: 100 },
-
-  linkSection: {
-    marginHorizontal: 16, marginTop: 16, padding: 14, backgroundColor: colors.surface,
-    borderRadius: 14, borderWidth: 1, borderColor: colors.border,
-  },
-  linkRow: { flexDirection: 'row', marginTop: 10, gap: 8 },
-  linkInput: {
-    flex: 1, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: colors.border,
-    borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: colors.text,
-  },
-  linkButton: {
-    backgroundColor: CORAL, borderRadius: 10, paddingHorizontal: 18,
-    justifyContent: 'center', alignItems: 'center', minWidth: 72,
-  },
-  linkButtonDisabled: { backgroundColor: colors.disabledBg },
-  linkButtonText: { color: '#fff', fontSize: 14, fontFamily: fonts.bold },
-
-  block: { marginTop: 18, paddingHorizontal: 16 },
-  sectionTitle: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, marginBottom: 6 },
-  sectionHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  commTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 16 },
-  commTitle: { fontSize: 26, color: colors.text, fontFamily: fonts.bold },
-  createBtn: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL,
-    paddingHorizontal: 16, paddingVertical: 10, borderRadius: 22,
-  },
-  createBtnText: { color: '#fff', fontSize: 15, fontFamily: fonts.bold },
-  joinBox: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14, paddingLeft: 14, paddingRight: 6, paddingVertical: 6,
-    backgroundColor: colors.surface, borderRadius: 26, borderWidth: 1, borderColor: colors.border,
-  },
-  joinInput: { flex: 1, fontSize: 15, color: colors.text, paddingVertical: 8 },
-  joinBtn: { backgroundColor: '#1F1F1F', borderRadius: 20, paddingHorizontal: 18, paddingVertical: 10 },
-  joinBtnDisabled: { opacity: 0.35 },
-  joinBtnText: { color: '#fff', fontSize: 14, fontFamily: fonts.bold },
-  groupTitle: { fontSize: 17, color: colors.text, fontFamily: fonts.bold, marginTop: 22, marginBottom: 10 },
-  groupCard: { backgroundColor: colors.surface, borderRadius: 18, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
-  commRowDivider: { borderTopWidth: 1, borderTopColor: colors.border },
-  ownerTag: { fontSize: 11, color: colors.textMuted, fontFamily: fonts.bold, letterSpacing: 0.6 },
-  exploreRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 10 },
-  explorePill: { paddingHorizontal: 16, paddingVertical: 8, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
-  explorePillText: { fontSize: 14, color: colors.text, fontFamily: fonts.bold },
-  explorePillJoined: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: 'transparent' },
-  explorePillJoinedText: { fontSize: 13, color: colors.textSecondary, fontFamily: fonts.semibold },
-  emptyRowText: { fontSize: 13, color: colors.textMuted, paddingVertical: 10 },
-
-  searchRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    backgroundColor: colors.surface, borderRadius: 24, borderWidth: 1, borderColor: colors.border,
-    paddingHorizontal: 14, paddingVertical: 10, marginBottom: 6,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: colors.text, paddingVertical: 0 },
-
-  commRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 14 },
-  commAvatar: { width: 40, height: 40, borderRadius: 20, marginRight: 12 },
-  commAvatarPlaceholder: {
-    backgroundColor: colors.surface, justifyContent: 'center', alignItems: 'center',
-    borderWidth: 1, borderColor: colors.border,
-  },
+  input: { flex: 1, fontSize: 17, color: colors.label, paddingVertical: 10 },
+  note: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginHorizontal: 20 },
+  commRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
   commInfo: { flex: 1 },
-  commNameRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  commName: { fontSize: 16, color: colors.text, fontFamily: fonts.bold, flexShrink: 1 },
-  commMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
-  ownerBadge: { backgroundColor: CORAL + '20', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  ownerBadgeText: { fontSize: 10, color: CORAL, fontFamily: fonts.bold },
-
-  listContent: { paddingBottom: 100 },
-  emptyContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', paddingVertical: 80 },
-  emptyTitle: { fontSize: 18, color: colors.text, marginTop: 16 },
-  emptyText: { fontSize: 14, color: colors.textSecondary, marginTop: 8 },
-  ctaButton: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary,
-    paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, marginTop: 20, gap: 8,
-  },
-  ctaButtonText: { fontSize: 14, color: colors.white, fontFamily: fonts.semibold },
-  retryButton: {
-    flexDirection: 'row', alignItems: 'center', backgroundColor: colors.primary,
-    paddingVertical: 12, paddingHorizontal: 20, borderRadius: 12, marginTop: 20, gap: 8,
-  },
-  retryButtonText: { fontSize: 14, color: colors.white, fontFamily: fonts.semibold },
-  loadingOverlay: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background,
-  },
+  commName: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
+  commMeta: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 2 },
+  joinPill: { minHeight: 36, paddingHorizontal: 16, borderRadius: 18, backgroundColor: colors.tint, justifyContent: 'center' },
+  joinPillText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  joinedPill: { minHeight: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: colors.fill, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  joinedText: { fontSize: 15, color: colors.label },
 });

@@ -16,6 +16,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { parseUTCDate } from '@/src/utils/formatTimeAgo';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { EmptyState } from '@/src/components/ui/States';
+import { showToast } from '@/src/services/toast';
 
 interface BlockedUser {
   id: string;
@@ -73,21 +76,17 @@ export default function BlockedUsers() {
       await api.unblockUser(blockedUserId);
       setBlockedUsers(prev => prev.filter(u => u.blocked_user_id !== blockedUserId));
       
-      if (Platform.OS === 'web') {
-        // Toast on web (you might use a toast library)
-      } else {
-        Alert.alert('User unblocked');
-      }
+      showToast('Unblocked');
     } catch (error) {
       console.error('Error unblocking user:', error);
-      Alert.alert('Error', 'Failed to unblock user');
+      showToast("Couldn't unblock. Check your connection and try again.", true);
     } finally {
       setUnblockingId(null);
     }
   };
 
-  const renderItem = ({ item }: { item: BlockedUser }) => (
-    <View style={styles.userRow}>
+  const renderItem = ({ item, index }: { item: BlockedUser; index: number }) => (
+    <View style={[styles.userRow, index === 0 && styles.rowFirst, index === blockedUsers.length - 1 && styles.rowLast]}>
       <View style={styles.userInfo}>
         {item.blocked_user_avatar ? (
           <Image source={{ uri: item.blocked_user_avatar }} style={styles.avatar} />
@@ -109,9 +108,11 @@ export default function BlockedUsers() {
         style={styles.unblockButton}
         onPress={() => handleUnblock(item.blocked_user_id, item.blocked_user_name)}
         disabled={unblockingId === item.blocked_user_id}
+        accessibilityRole="button"
+        accessibilityLabel={`Unblock ${item.blocked_user_name || 'user'}`}
       >
         {unblockingId === item.blocked_user_id ? (
-          <ActivityIndicator size="small" color={colors.primary} />
+          <ActivityIndicator size="small" color={colors.coral} />
         ) : (
           <Text style={styles.unblockText}>Unblock</Text>
         )}
@@ -122,15 +123,9 @@ export default function BlockedUsers() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Blocked Users</Text>
-          <View style={{ width: 32 }} />
-        </View>
+        <ScreenHeader title="Blocked Users" />
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator color={colors.coral} />
         </View>
       </SafeAreaView>
     );
@@ -138,26 +133,19 @@ export default function BlockedUsers() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Blocked Users</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Blocked Users" />
       {blockedUsers.length === 0 ? (
-        <View style={styles.emptyContainer}>
-          <Ionicons name="checkmark-circle-outline" size={64} color={colors.textMuted} />
-          <Text style={styles.emptyTitle}>No blocked users</Text>
-          <Text style={styles.emptyText}>
-            Users you block will appear here
-          </Text>
-        </View>
+        <EmptyState title="No blocked users" message="People you block show up here. You can unblock them anytime." />
       ) : (
         <FlatList
           data={blockedUsers}
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
+          ItemSeparatorComponent={() => (
+            <View style={styles.separatorWrap}>
+              <View style={styles.separator} />
+            </View>
+          )}
           contentContainerStyle={styles.listContent}
         />
       )}
@@ -166,10 +154,7 @@ export default function BlockedUsers() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -184,14 +169,10 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
+  loadingContainer: { paddingTop: 60, alignItems: 'center' },
   emptyContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -199,78 +180,30 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
+    fontSize: 17,
+    fontWeight: '600',
     color: colors.text,
     marginTop: 16,
   },
   emptyText: {
-    fontSize: 14,
+    fontSize: 15,
     color: colors.textSecondary,
     marginTop: 8,
     textAlign: 'center',
   },
-  listContent: {
-    padding: 16,
-  },
-  userRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    padding: 12,
-    borderRadius: radius.md,
-    marginBottom: 8,
-  },
-  userInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-  },
-  avatarPlaceholder: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarText: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.white,
-  },
-  nameContainer: {
-    marginLeft: 12,
-    flex: 1,
-  },
-  userName: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  blockedDate: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 2,
-  },
-  unblockButton: {
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderColor: colors.primary,
-    minWidth: 80,
-    alignItems: 'center',
-  },
-  unblockText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
-  },
+  listContent: { paddingTop: 4, paddingBottom: 40 },
+  userRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, backgroundColor: colors.card, marginHorizontal: 16, paddingHorizontal: 16, paddingVertical: 10, minHeight: 64 },
+  userInfo: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 },
+  avatar: { width: 40, height: 40, borderRadius: 20 },
+  avatarPlaceholder: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { fontSize: 17, fontWeight: '700', color: colors.onButton },
+  nameContainer: { flex: 1 },
+  userName: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
+  blockedDate: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 1 },
+  unblockButton: { paddingHorizontal: 14, minHeight: 36, borderRadius: 18, backgroundColor: colors.fill, justifyContent: 'center', alignItems: 'center' },
+  unblockText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  rowFirst: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 14 },
+  rowLast: { borderBottomLeftRadius: 28, borderBottomRightRadius: 28, paddingBottom: 14 },
+  separatorWrap: { backgroundColor: colors.card, marginHorizontal: 16 },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 16 + 40 + 12 },
 });

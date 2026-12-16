@@ -1,79 +1,19 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet } from 'react-native';
-import { useRouter, useLocalSearchParams } from 'expo-router';
-import { colors, fonts} from '@/src/theme/colors';
-import PostWizard from '@/src/components/PostWizard';
-import Toast from 'react-native-root-toast';
-import { useBadges } from '@/src/contexts/BadgeContext';
-import { ErrorBoundary } from '@/src/components/ErrorBoundary';
-import { maybeAskForPush } from '@/src/services/notifications';
+import { useEffect } from 'react';
+import { View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { colors } from '@/src/theme/colors';
 
+/**
+ * Old links to the Post tab: posting now happens in the New Frikt sheet.
+ * (The tab bar's Post button opens the sheet directly.)
+ */
 export default function PostTab() {
   const router = useRouter();
   const params = useLocalSearchParams<{ community_id?: string; community_name?: string }>();
-  const { showCelebration } = useBadges();
-  const [focusKey, setFocusKey] = useState(0);
-
-  const handleComplete = (problemId?: string, newlyAwardedBadges?: any[]) => {
-    // Show success toast
-    Toast.show('Frikt posted ✅', {
-      duration: Toast.durations.SHORT,
-      position: Toast.positions.BOTTOM,
-      shadow: true,
-      animation: true,
-      hideOnPress: true,
-      backgroundColor: colors.accent,
-      textColor: colors.white,
-      containerStyle: {
-        borderRadius: 8,
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        marginBottom: 80,
-      },
-    });
-
-    // Forget the community this post was started from (tab params persist otherwise)
-    router.setParams({ community_id: undefined, community_name: undefined });
-    // Home underneath, then the new frikt on top with a "share it" card
+  useEffect(() => {
     router.replace('/(tabs)/home');
-    if (problemId) {
-      setTimeout(() => router.push(`/problem/${problemId}?justPosted=1`), 50);
-    }
-
-    // Show celebration if badges were awarded (after navigation); otherwise this is the
-    // moment to offer notifications ("hear when people relate")
-    if (newlyAwardedBadges && newlyAwardedBadges.length > 0) {
-      setTimeout(() => {
-        showCelebration(newlyAwardedBadges);
-      }, 500);
-    } else {
-      setTimeout(() => maybeAskForPush('post'), 1200);
-    }
-  };
-
-  const handleCancel = () => {
-    router.setParams({ community_id: undefined, community_name: undefined });
-    router.back();
-  };
-
-  return (
-    <ErrorBoundary screenName="CreateFrikt">
-    <View style={styles.container}>
-      <PostWizard
-        key={focusKey}
-        initialCommunityId={params.community_id}
-        initialCommunityName={params.community_name}
-        onComplete={handleComplete}
-        onCancel={handleCancel}
-      />
-    </View>
-    </ErrorBoundary>
-  );
+    setTimeout(() => router.push({ pathname: '/new-frikt', params: params as any }), 50);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-});

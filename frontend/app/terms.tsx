@@ -5,6 +5,7 @@ import { useRouter } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
 
 const TERMS_URL = 'https://frikt.com/terms';
 
@@ -13,20 +14,14 @@ export default function Terms() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Terms & Conditions</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Terms & Conditions" />
       <WebView
         source={{ uri: TERMS_URL }}
         style={styles.webview}
         startInLoadingState={true}
         renderLoading={() => (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color={colors.primary} />
+            <ActivityIndicator size="large" color={colors.coral} />
           </View>
         )}
       />
@@ -53,7 +48,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   webview: {

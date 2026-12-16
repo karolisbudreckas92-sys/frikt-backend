@@ -24,7 +24,7 @@ from pydantic import BaseModel, Field, EmailStr
 from typing import List, Optional
 import uuid
 import secrets
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, date as date_type
 import jwt
 from passlib.context import CryptContext
 import httpx
@@ -377,6 +377,9 @@ class ProblemCreate(BaseModel):
     is_problem_not_solution: bool = True
     is_local: bool = False
     community_id: Optional[str] = None
+    # Posted from "Post in This Theme": which theme and the poster's local day (YYYY-MM-DD)
+    mission_id: Optional[str] = Field(None, max_length=40)
+    mission_date: Optional[str] = Field(None, max_length=10)
 
 class Problem(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -471,6 +474,10 @@ class MissionOfDay(BaseModel):
     theme: str
     prompt: str
     category_id: Optional[str] = None
+
+    @property
+    def id(self) -> str:
+        return (self.category_id or self.theme).lower()
 
 MISSIONS = [
     MissionOfDay(theme="Money", prompt="What's one friction you hate about managing money?", category_id="money"),
@@ -1893,9 +1900,31 @@ async def verify_reset_code(request: Request, token: str, email: Optional[str] =
 
 # ===================== CATEGORIES ROUTES =====================
 
+_category_counts_cache = {"at": 0.0, "data": {}}
+
 @api_router.get("/categories")
-async def get_categories():
-    return CATEGORIES
+async def get_categories(counts: bool = False):
+    """The category list. With ?counts=1 (Categories tab) each category also carries how
+    many public frikts it has: the same frikts its category feed shows to everyone."""
+    if not counts:
+        return CATEGORIES
+    now = time.time()
+    if now - _category_counts_cache["at"] > 60:
+        match = {"is_hidden": False, "status": "active", "is_local": {"$ne": True}}
+        restricted = await get_restricted_community_ids(None)
+        if restricted:
+            match["community_id"] = {"$nin": restricted}
+        shadowbanned = await get_shadowbanned_user_ids()
+        if shadowbanned:
+            match["user_id"] = {"$nin": shadowbanned}
+        rows = await db.problems.aggregate([
+            {"$match": match},
+            {"$group": {"_id": "$category_id", "n": {"$sum": 1}}},
+        ]).to_list(100)
+        _category_counts_cache["data"] = {r["_id"]: r["n"] for r in rows}
+        _category_counts_cache["at"] = now
+    data = _category_counts_cache["data"]
+    return [{**c, "count": data.get(c["id"], 0)} for c in CATEGORIES]
 
 # ===================== PROBLEMS ROUTES =====================
 
@@ -1974,6 +2003,12 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
     
     problem_dict = problem.dict()
     problem_dict["signal_score"] = calculate_signal_score(problem_dict)
+    if problem_data.mission_id in MISSION_IDS and not is_local:
+        # Counts toward "N posted today" on that day's theme card
+        d = parse_local_date(problem_data.mission_date)
+        if mission_for(d).id == problem_data.mission_id:
+            problem_dict["mission_id"] = problem_data.mission_id
+            problem_dict["mission_date"] = d.isoformat()
     
     await db.problems.insert_one(problem_dict)
     
@@ -3222,11 +3257,36 @@ async def mark_notification_read(notification_id: str, user: dict = Depends(requ
 
 # ===================== MISSION OF THE DAY =====================
 
+MISSION_IDS = {m.id for m in MISSIONS}
+
+
+def parse_local_date(value: Optional[str]) -> date_type:
+    """The person's local date (YYYY-MM-DD, sent by the app) so the theme changes at their
+    midnight. Falls back to UTC; anything more than a day away from UTC is ignored."""
+    today_utc = datetime.utcnow().date()
+    try:
+        d = datetime.strptime((value or "").strip(), "%Y-%m-%d").date()
+        if abs((d - today_utc).days) <= 1:
+            return d
+    except ValueError:
+        pass
+    return today_utc
+
+
+def mission_for(d: date_type) -> MissionOfDay:
+    return MISSIONS[d.toordinal() % len(MISSIONS)]
+
+
 @api_router.get("/mission")
-async def get_mission_of_day():
-    # Rotate based on day of week
-    day_index = datetime.utcnow().weekday() % len(MISSIONS)
-    return MISSIONS[day_index].dict()
+async def get_mission_of_day(date: Optional[str] = None):
+    """Today's theme. It changes every day at the person's own midnight (pass their local
+    date). posted_today is the real number of frikts posted from this theme that day."""
+    d = parse_local_date(date)
+    mission = mission_for(d)
+    day = d.isoformat()
+    posted = await db.problems.count_documents(
+        {"mission_id": mission.id, "mission_date": day, "status": "active", "is_hidden": {"$ne": True}})
+    return {**mission.dict(), "id": mission.id, "date": day, "posted_today": posted}
 
 # ===================== USER STATS =====================
 

@@ -35,7 +35,7 @@ export default function PushPrompt() {
       <View style={styles.backdrop}>
         <View style={styles.card}>
           <View style={styles.icon}>
-            <Ionicons name="notifications" size={28} color="#fff" />
+            <Ionicons name="notifications" size={28} color={colors.onButton} />
           </View>
           <Text style={styles.title}>{copy.title}</Text>
           <Text style={styles.body}>{copy.body}</Text>
@@ -61,11 +61,11 @@ export default function PushPrompt() {
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'flex-end' },
   card: { backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 24, paddingBottom: 40, alignItems: 'center' },
-  icon: { width: 56, height: 56, borderRadius: 28, backgroundColor: '#E85D3A', alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
-  title: { fontSize: 22, fontFamily: fonts.bold, color: colors.text, textAlign: 'center' },
+  icon: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', marginBottom: 16 },
+  title: { fontSize: 22, fontWeight: '700', color: colors.text, textAlign: 'center' },
   body: { fontSize: 15, color: colors.textSecondary, textAlign: 'center', marginTop: 8, lineHeight: 21 },
-  primary: { backgroundColor: '#E85D3A', borderRadius: 24, paddingVertical: 15, alignSelf: 'stretch', alignItems: 'center', marginTop: 22 },
-  primaryText: { color: '#fff', fontSize: 16, fontFamily: fonts.bold },
+  primary: { backgroundColor: colors.button, borderRadius: 24, paddingVertical: 15, alignSelf: 'stretch', alignItems: 'center', marginTop: 22 },
+  primaryText: { color: colors.onButton, fontSize: 17, fontWeight: '700' },
   secondary: { paddingVertical: 14, alignSelf: 'stretch', alignItems: 'center' },
-  secondaryText: { color: colors.textSecondary, fontSize: 15, fontFamily: fonts.bold },
+  secondaryText: { color: colors.textSecondary, fontSize: 15, fontWeight: '700' },
 });

@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Keyboard,
   Image,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -16,7 +17,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
-import Toast from 'react-native-root-toast';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LargeTitle } from '@/src/components/ui/ScreenHeader';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
+import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import Avatar from '@/src/components/ui/Avatar';
+import { showToast } from '@/src/services/toast';
+
+const RECENTS_KEY = 'recent_searches';
+const MAX_RECENTS = 6;
 
 type SearchType = 'frikts' | 'users' | 'communities';
 
@@ -38,23 +48,6 @@ interface CommunityResult {
   has_pending_request?: boolean;
 }
 
-const showToast = (message: string, isError: boolean = false) => {
-  Toast.show(message, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    shadow: true,
-    animation: true,
-    hideOnPress: true,
-    backgroundColor: isError ? colors.error : colors.accent,
-    textColor: colors.white,
-    containerStyle: {
-      borderRadius: 8,
-      paddingHorizontal: 20,
-      paddingVertical: 12,
-      marginBottom: 80,
-    },
-  });
-};
 
 export default function Search() {
   const router = useRouter();
@@ -66,6 +59,31 @@ export default function Search() {
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [recents, setRecents] = useState<string[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(RECENTS_KEY)
+      .then((raw) => {
+        const list = raw ? JSON.parse(raw) : [];
+        if (Array.isArray(list)) setRecents(list.filter((x) => typeof x === 'string').slice(0, MAX_RECENTS));
+      })
+      .catch(() => {});
+  }, []);
+
+  const rememberSearch = (q: string) => {
+    const term = q.trim();
+    if (term.length < 2) return;
+    setRecents((prev) => {
+      const next = [term, ...prev.filter((x) => x.toLowerCase() !== term.toLowerCase())].slice(0, MAX_RECENTS);
+      AsyncStorage.setItem(RECENTS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  };
+
+  const clearRecents = () => {
+    setRecents([]);
+    AsyncStorage.removeItem(RECENTS_KEY).catch(() => {});
+  };
 
   // Load communities on mount (no search needed)
   useEffect(() => {
@@ -121,9 +139,10 @@ export default function Search() {
         const data = await api.searchUsers(query.trim());
         setUsersResults(data);
       }
+      rememberSearch(query);
     } catch (error) {
       console.error('Error searching:', error);
-      showToast('Search failed', true);
+      showToast("Couldn't search. Check your connection and try again.", true);
     } finally {
       setIsLoading(false);
     }
@@ -183,7 +202,6 @@ export default function Search() {
         await api.unrelateToProblem(problemId);
       } else {
         await api.relateToProblem(problemId);
-        showToast('Relates +1 ❤️');
       }
     } catch (error) {
       // Rollback
@@ -197,121 +215,47 @@ export default function Search() {
         }
         return p;
       }));
-      showToast('Failed to update', true);
+      showToast("Couldn't update. Check your connection and try again.", true);
     }
   };
 
-  const renderUserCard = ({ item }: { item: UserResult }) => (
+  const renderUserRow = (item: UserResult) => (
     <TouchableOpacity
-      style={styles.userCard}
+      key={item.id}
+      style={styles.userRow}
       onPress={() => router.push(`/user/${item.id}`)}
-      activeOpacity={0.7}
+      activeOpacity={0.6}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.displayName}, ${item.posts_count} Frikts`}
       data-testid={`user-card-${item.id}`}
     >
-      {item.avatarUrl ? (
-        <Image source={{ uri: item.avatarUrl }} style={styles.userAvatar} />
-      ) : (
-        <View style={[styles.userAvatar, styles.userAvatarPlaceholder]}>
-          <Text style={styles.userAvatarText}>
-            {(item.displayName || 'U').charAt(0).toUpperCase()}
-          </Text>
-        </View>
-      )}
+      <Avatar name={item.displayName} uri={item.avatarUrl} size={40} />
       <View style={styles.userInfo}>
-        <Text style={styles.userName}>{item.displayName}</Text>
+        <Text style={styles.userName} numberOfLines={1}>{item.displayName}</Text>
         {item.bio ? (
           <Text style={styles.userBio} numberOfLines={2}>{item.bio}</Text>
         ) : null}
-        <Text style={styles.userStats}>{item.posts_count} Frikts</Text>
+        <Text style={styles.userStats}>
+          {item.posts_count} {item.posts_count === 1 ? 'Frikt' : 'Frikts'}
+        </Text>
       </View>
-      <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+      <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
     </TouchableOpacity>
   );
 
-  const renderEmptyFrikts = () => {
-    if (isLoading) return null;
-    
-    return hasSearched ? (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="search-outline" size={64} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>No Frikts found</Text>
-        <Text style={styles.emptyText}>Try different keywords</Text>
-      </View>
-    ) : (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="bulb-outline" size={64} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>Start searching</Text>
-        <Text style={styles.emptyText}>Find Frikts others have shared</Text>
-      </View>
-    );
-  };
-
-  const renderEmptyUsers = () => {
-    if (isLoading) return null;
-    
-    return hasSearched ? (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="person-outline" size={64} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>No users found</Text>
-        <Text style={styles.emptyText}>Try a different name</Text>
-      </View>
-    ) : (
-      <View style={styles.emptyContainer}>
-        <Ionicons name="people-outline" size={64} color={colors.textMuted} />
-        <Text style={styles.emptyTitle}>Find users</Text>
-        <Text style={styles.emptyText}>Search by name to find people</Text>
-      </View>
-    );
-  };
+  const showStart = !query.trim() && searchType !== 'communities';
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Search</Text>
-        <Text style={styles.subtitle}>Find Frikts and users</Text>
-      </View>
-
-      {/* Segmented Control */}
-      <View style={styles.segmentedControl}>
-        <TouchableOpacity
-          style={[styles.segmentButton, searchType === 'frikts' && styles.segmentButtonActive]}
-          onPress={() => handleSearchTypeChange('frikts')}
-          activeOpacity={0.7}
-          data-testid="search-tab-frikts"
-        >
-          <Ionicons 
-            name="document-text-outline" 
-            size={18} 
-            color={searchType === 'frikts' ? colors.white : colors.textSecondary} 
-          />
-          <Text style={[styles.segmentText, searchType === 'frikts' && styles.segmentTextActive]}>
-            Frikts
-          </Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.segmentButton, searchType === 'users' && styles.segmentButtonActive]}
-          onPress={() => handleSearchTypeChange('users')}
-          activeOpacity={0.7}
-          data-testid="search-tab-users"
-        >
-          <Ionicons 
-            name="people-outline" 
-            size={18} 
-            color={searchType === 'users' ? colors.white : colors.textSecondary} 
-          />
-          <Text style={[styles.segmentText, searchType === 'users' && styles.segmentTextActive]}>
-            Users
-          </Text>
-        </TouchableOpacity>
-      </View>
+      <LargeTitle title="Search" />
 
       <View style={styles.searchContainer}>
         <View style={styles.searchBox}>
-          <Ionicons name="search-outline" size={20} color={colors.textMuted} />
+          <Ionicons name="search" size={18} color={colors.secondary} />
           <TextInput
             style={styles.searchInput}
-            placeholder={searchType === 'communities' ? 'Search communities...' : searchType === 'frikts' ? 'Search Frikts...' : 'Search users...'}
-            placeholderTextColor={colors.textMuted}
+            placeholder={searchType === 'communities' ? 'Search Communities' : searchType === 'frikts' ? 'Search Frikts' : 'Search People'}
+            placeholderTextColor={colors.secondary}
             value={query}
             onChangeText={(text) => {
               setQuery(text);
@@ -324,20 +268,66 @@ export default function Search() {
             autoComplete="off"
             autoCorrect={false}
             textContentType="none"
+            accessibilityLabel="Search"
             data-testid="search-input"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={() => { setQuery(''); if (searchType === 'communities') loadCommunitiesSearch(); }} activeOpacity={0.7}>
-              <Ionicons name="close-circle" size={20} color={colors.textMuted} />
+            <TouchableOpacity
+              onPress={() => { setQuery(''); if (searchType === 'communities') loadCommunitiesSearch(); }}
+              activeOpacity={0.7}
+              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+            >
+              <Ionicons name="close-circle" size={18} color={colors.secondary} />
             </TouchableOpacity>
           )}
         </View>
       </View>
 
-      {isLoading ? (
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
-        </View>
+      {searchType !== 'communities' ? (
+        <SegmentedControl
+          options={[
+            { value: 'frikts', label: 'Frikts' },
+            { value: 'users', label: 'People' },
+          ]}
+          value={searchType}
+          onChange={(v) => v && handleSearchTypeChange(v as SearchType)}
+          style={styles.segmented}
+          testIDPrefix="search-tab"
+        />
+      ) : null}
+
+      {showStart ? (
+        <ScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+          {recents.length > 0 ? (
+            <>
+              <View style={styles.recentHeader}>
+                <SectionHeader title="Recent Searches" style={{ marginTop: 0, marginBottom: 0 }} />
+                <TouchableOpacity onPress={clearRecents} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityRole="button">
+                  <Text style={styles.clearText}>Clear</Text>
+                </TouchableOpacity>
+              </View>
+              <Group>
+                {recents.map((q) => (
+                  <Row key={q} title={q} chevron={false} onPress={() => setQuery(q)} />
+                ))}
+              </Group>
+            </>
+          ) : searchType === 'frikts' ? (
+            <EmptyState title="Search Frikts" message="Find frictions others have shared." />
+          ) : (
+            <EmptyState title="Find People" message="Search by name." />
+          )}
+        </ScrollView>
+      ) : isLoading ? (
+        searchType === 'frikts' ? (
+          <SkeletonCards count={3} />
+        ) : (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={colors.coral} />
+          </View>
+        )
       ) : searchType === 'frikts' ? (
         <FlatList
           data={friktsResults}
@@ -349,17 +339,20 @@ export default function Search() {
               onRelate={() => handleRelate(item.id, item.user_has_related)}
             />
           )}
-          ListEmptyComponent={renderEmptyFrikts}
+          ListEmptyComponent={
+            hasSearched ? <EmptyState title="No Frikts found" message="Try different keywords." /> : null
+          }
           contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
         />
       ) : searchType === 'users' ? (
-        <FlatList
-          data={usersResults}
-          keyExtractor={(item) => item.id}
-          renderItem={renderUserCard}
-          ListEmptyComponent={renderEmptyUsers}
-          contentContainerStyle={styles.listContent}
-        />
+        <ScrollView contentContainerStyle={styles.listContent} keyboardShouldPersistTaps="handled">
+          {usersResults.length > 0 ? (
+            <Group style={{ marginTop: 4 }}>{usersResults.map(renderUserRow)}</Group>
+          ) : hasSearched ? (
+            <EmptyState title="No people found" message="Try a different name." />
+          ) : null}
+        </ScrollView>
       ) : (
         <FlatList
           data={communitiesResults}
@@ -375,30 +368,25 @@ export default function Search() {
                 {item.avatar_url ? (
                   <Image source={{ uri: item.avatar_url }} style={{ width: 44, height: 44, borderRadius: 22 }} />
                 ) : (
-                  <Ionicons name="location" size={22} color="#fff" />
+                  <Ionicons name="people" size={22} color={colors.onButton} />
                 )}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.communityName}>{item.name}</Text>
                 <Text style={styles.communityStats}>
-                  {item.member_count} members | {item.frikt_count} frikts
+                  {item.member_count} members · {item.frikt_count} frikts
                 </Text>
               </View>
-              <Ionicons name="chevron-forward" size={20} color={colors.textMuted} />
+              <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
             </TouchableOpacity>
           )}
           ListEmptyComponent={() => (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="location-outline" size={64} color={colors.textMuted} />
-              <Text style={styles.emptyTitle}>No communities found</Text>
-              <Text style={styles.emptyText}>Try a different search or request a new one</Text>
-              <TouchableOpacity
-                style={[styles.searchButton, { marginTop: 16, backgroundColor: '#E85D3A' }]}
-                onPress={() => router.push('/request-community')}
-              >
-                <Text style={styles.searchButtonText}>Request a Community</Text>
-              </TouchableOpacity>
-            </View>
+            <EmptyState
+              title="No communities found"
+              message="Try a different search or request a new one."
+              actionTitle="Request a Community"
+              onAction={() => router.push('/request-community')}
+            />
           )}
           contentContainerStyle={styles.listContent}
         />
@@ -410,192 +398,106 @@ export default function Search() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  title: {
-    fontSize: 28,
-    fontFamily: fonts.bold,
-    color: colors.text,
-  },
-  subtitle: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginTop: 4,
-  },
-  segmentedControl: {
-    flexDirection: 'row',
-    marginHorizontal: 16,
-    marginTop: 8,
-    backgroundColor: colors.surface,
-    borderRadius: 18,
-    padding: 3,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  segmentButton: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    borderRadius: 16,
-    gap: 6,
-    height: 36,
-  },
-  segmentButtonActive: {
-    backgroundColor: colors.primary,
-  },
-  segmentText: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.textSecondary,
-  },
-  segmentTextActive: {
-    color: colors.white,
+    backgroundColor: colors.bg,
   },
   searchContainer: {
-    flexDirection: 'row',
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    gap: 12,
+    paddingBottom: 12,
   },
   searchBox: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    borderWidth: 1,
-    borderColor: '#E8E1D6',
+    backgroundColor: colors.fill,
+    borderRadius: 22,
+    minHeight: 44,
+    paddingHorizontal: 14,
+    gap: 8,
   },
   searchInput: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-    fontSize: 16,
-    color: colors.text,
+    fontSize: 17,
+    color: colors.label,
+    paddingVertical: 10,
   },
-  searchButton: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
+  segmented: {
+    marginHorizontal: 16,
+    marginBottom: 4,
   },
-  searchButtonDisabled: {
-    opacity: 0.5,
+  recentHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingRight: 20,
+    marginTop: 18,
+    marginBottom: 8,
   },
-  searchButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontFamily: fonts.semibold,
+  clearText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.accentText,
   },
   loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+    paddingTop: 60,
     alignItems: 'center',
   },
   listContent: {
-    paddingBottom: 100,
+    paddingBottom: 110,
   },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingVertical: 48,
-  },
-  emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginTop: 16,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginTop: 8,
-  },
-  // User card styles
-  userCard: {
+  userRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    marginHorizontal: 16,
-    marginTop: 12,
-    padding: 14,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  userAvatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-  },
-  userAvatarPlaceholder: {
-    backgroundColor: colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  userAvatarText: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.white,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 64,
   },
   userInfo: {
     flex: 1,
-    marginLeft: 12,
   },
   userName: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.text,
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '600',
+    color: colors.label,
   },
   userBio: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 2,
-    lineHeight: 18,
+    fontSize: 15,
+    lineHeight: 20,
+    color: colors.secondary,
+    marginTop: 1,
   },
   userStats: {
-    fontSize: 12,
-    color: colors.textMuted,
-    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+    marginTop: 2,
   },
   communityCard: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.card,
+    borderRadius: 28,
     padding: 16,
     marginHorizontal: 16,
-    marginTop: 8,
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: '#E85D3A20',
+    marginTop: 12,
   },
   communityIcon: {
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: '#E85D3A',
-    justifyContent: 'center',
+    backgroundColor: colors.button,
     alignItems: 'center',
-    marginRight: 12,
+    justifyContent: 'center',
   },
   communityName: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.text,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.label,
   },
   communityStats: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.secondary,
     marginTop: 2,
   },
 });

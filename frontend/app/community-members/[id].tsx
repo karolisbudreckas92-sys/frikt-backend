@@ -5,19 +5,13 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import Toast from 'react-native-root-toast';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { EmptyState } from '@/src/components/ui/States';
+import { showToast } from '@/src/services/toast';
 
-const showToast = (msg: string, isError = false) => {
-  Toast.show(msg, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    backgroundColor: isError ? colors.error : '#E85D3A',
-    textColor: '#fff',
-    containerStyle: { borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 80 },
-  });
-};
 
 type Person = { user_id: string; name: string; avatar_url?: string | null; is_guest?: boolean; is_owner?: boolean };
 
@@ -38,7 +32,7 @@ export default function CommunityMembers() {
       setMembers(data.members || []);
       setRemoved(data.removed || []);
     } catch (error: any) {
-      showToast(error?.response?.data?.detail || 'Could not load members', true);
+      showToast(error?.response?.data?.detail || "Couldn't load members. Pull down to try again.", true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -63,7 +57,7 @@ export default function CommunityMembers() {
               showToast(`${p.name} removed`);
               await load();
             } catch (error: any) {
-              showToast(error?.response?.data?.detail || 'Could not remove', true);
+              showToast(error?.response?.data?.detail || "Couldn't remove them. Try again.", true);
             } finally {
               setBusyId(null);
             }
@@ -80,7 +74,7 @@ export default function CommunityMembers() {
       showToast(`${p.name} can join again`);
       await load();
     } catch (error: any) {
-      showToast(error?.response?.data?.detail || 'Could not undo', true);
+      showToast(error?.response?.data?.detail || "Couldn't undo. Try again.", true);
     } finally {
       setBusyId(null);
     }
@@ -88,8 +82,8 @@ export default function CommunityMembers() {
 
   const data = tab === 'members' ? members : removed;
 
-  const renderItem = ({ item }: { item: Person }) => (
-    <View style={styles.row}>
+  const renderItem = ({ item, index }: { item: Person; index: number }) => (
+    <View style={[styles.row, index === 0 && styles.rowFirst, index === data.length - 1 && styles.rowLast]}>
       {item.avatar_url ? (
         <Image source={{ uri: item.avatar_url }} style={styles.avatar} />
       ) : (
@@ -102,13 +96,13 @@ export default function CommunityMembers() {
         {item.is_owner ? <Text style={styles.meta}>Owner</Text> : item.is_guest ? <Text style={styles.meta}>Posted from the web</Text> : null}
       </View>
       {item.is_owner ? null : busyId === item.user_id ? (
-        <ActivityIndicator color="#E85D3A" />
+        <ActivityIndicator color={colors.coral} />
       ) : tab === 'members' ? (
-        <TouchableOpacity style={styles.removeBtn} onPress={() => confirmRemove(item)} data-testid={`remove-member-${item.user_id}`}>
+        <TouchableOpacity style={styles.removeBtn} onPress={() => confirmRemove(item)} accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} data-testid={`remove-member-${item.user_id}`}>
           <Text style={styles.removeText}>Remove</Text>
         </TouchableOpacity>
       ) : (
-        <TouchableOpacity style={styles.undoBtn} onPress={() => restore(item)} data-testid={`restore-member-${item.user_id}`}>
+        <TouchableOpacity style={styles.undoBtn} onPress={() => restore(item)} accessibilityRole="button" accessibilityLabel={`Let ${item.name} join again`} data-testid={`restore-member-${item.user_id}`}>
           <Text style={styles.undoText}>Undo</Text>
         </TouchableOpacity>
       )}
@@ -117,33 +111,32 @@ export default function CommunityMembers() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Members</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader title="Members" />
 
-      <View style={styles.tabs}>
-        {(['members', 'removed'] as const).map((t) => (
-          <TouchableOpacity key={t} style={[styles.tab, tab === t && styles.tabActive]} onPress={() => setTab(t)}>
-            <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
-              {t === 'members' ? `Members (${members.length})` : `Removed (${removed.length})`}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
+      <SegmentedControl
+        options={[
+          { value: 'members', label: `Members (${members.length})` },
+          { value: 'removed', label: `Removed (${removed.length})` },
+        ]}
+        value={tab}
+        onChange={(v) => v && setTab(v as 'members' | 'removed')}
+        style={{ marginHorizontal: 16, marginBottom: 4 }}
+      />
 
       {isLoading ? (
-        <View style={styles.center}><ActivityIndicator color="#E85D3A" /></View>
+        <View style={styles.center}><ActivityIndicator color={colors.coral} /></View>
       ) : (
         <FlatList
           data={data}
           keyExtractor={(p) => p.user_id}
           renderItem={renderItem}
+          ItemSeparatorComponent={() => (
+            <View style={styles.separatorWrap}>
+              <View style={styles.separator} />
+            </View>
+          )}
           contentContainerStyle={{ paddingBottom: 40 }}
-          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => { setIsRefreshing(true); load(); }} tintColor="#E85D3A" />}
+          refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => { setIsRefreshing(true); load(); }} tintColor={colors.coral} />}
           ListHeaderComponent={
             tab === 'members' ? (
               <Text style={styles.hint}>
@@ -152,7 +145,10 @@ export default function CommunityMembers() {
             ) : null
           }
           ListEmptyComponent={
-            <Text style={styles.empty}>{tab === 'members' ? 'No members yet' : 'Nobody has been removed'}</Text>
+            <EmptyState
+              title={tab === 'members' ? 'No members yet' : 'Nobody has been removed'}
+              message={tab === 'members' ? 'Share your link to invite people.' : 'People you remove show up here, so you can let them back in.'}
+            />
           }
         />
       )}
@@ -161,26 +157,30 @@ export default function CommunityMembers() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
+  container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 8 },
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
   tabs: { flexDirection: 'row', marginHorizontal: 16, marginBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
   tab: { paddingVertical: 10, marginRight: 20, borderBottomWidth: 2, borderBottomColor: 'transparent' },
-  tabActive: { borderBottomColor: '#E85D3A' },
-  tabText: { fontSize: 15, color: colors.textSecondary, fontFamily: fonts.bold },
+  tabActive: { borderBottomColor: colors.coral },
+  tabText: { fontSize: 15, color: colors.textSecondary, fontWeight: '700' },
   tabTextActive: { color: colors.text },
-  hint: { fontSize: 13, color: colors.textMuted, marginHorizontal: 16, marginVertical: 8 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  hint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginHorizontal: 20, marginTop: 10, marginBottom: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 10, minHeight: 60, backgroundColor: colors.card, marginHorizontal: 16 },
   avatar: { width: 40, height: 40, borderRadius: 20 },
-  avatarPlaceholder: { backgroundColor: '#E85D3A', alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontSize: 17, fontFamily: fonts.bold },
-  name: { fontSize: 15, color: colors.text, fontFamily: fonts.bold },
-  meta: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
-  removeBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: colors.error },
-  removeText: { color: colors.error, fontSize: 13, fontFamily: fonts.bold },
-  undoBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: colors.border },
-  undoText: { color: colors.text, fontSize: 13, fontFamily: fonts.bold },
-  empty: { textAlign: 'center', color: colors.textMuted, marginTop: 40, fontSize: 14 },
+  avatarPlaceholder: { backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: colors.onButton, fontSize: 17, fontWeight: '700' },
+  name: { fontSize: 17, lineHeight: 22, color: colors.label, fontWeight: '600' },
+  meta: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 1 },
+  removeBtn: { paddingHorizontal: 14, minHeight: 36, borderRadius: 18, backgroundColor: colors.fill, justifyContent: 'center' },
+  removeText: { color: colors.destructive, fontSize: 15, fontWeight: '600' },
+  undoBtn: { paddingHorizontal: 14, minHeight: 36, borderRadius: 18, backgroundColor: colors.fill, justifyContent: 'center' },
+  undoText: { color: colors.label, fontSize: 15, fontWeight: '600' },
+  empty: { textAlign: 'center', color: colors.secondary, marginTop: 40, fontSize: 15 },
+  rowFirst: { borderTopLeftRadius: 28, borderTopRightRadius: 28, paddingTop: 14 },
+  rowLast: { borderBottomLeftRadius: 28, borderBottomRightRadius: 28, paddingBottom: 14 },
+  separatorWrap: { backgroundColor: colors.card, marginHorizontal: 16 },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 16 + 40 + 12 },
 });

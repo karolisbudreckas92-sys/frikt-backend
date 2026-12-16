@@ -1,3 +1,5 @@
+import { chipColors } from './tokens';
+
 /**
  * Category Styles - Single source of truth for category colors
  * Use this everywhere categories are displayed for consistency
@@ -99,7 +101,10 @@ export const categoryStyles: Record<string, CategoryStyle> = {
  * Get category style by ID with fallback
  */
 export function getCategoryStyle(categoryId: string): CategoryStyle {
-  return categoryStyles[categoryId] || categoryStyles.other;
+  const base = categoryStyles[categoryId] || categoryStyles.other;
+  // Colors come from the design guide's four chip groups (light/dark, all ≥ 5:1)
+  const c = chipColors(categoryId);
+  return { ...base, color: c.text, bgColor: c.bg, iconColor: c.text };
 }
 
 /**

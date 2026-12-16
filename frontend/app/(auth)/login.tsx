@@ -19,64 +19,10 @@ import { colors, fonts} from '@/src/theme/colors';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import SocialSignInButtons from '@/src/components/SocialSignInButtons';
 import { setBrowsing } from '@/src/services/browse';
+import WordMark from '@/src/components/ui/WordMark';
 
 // Custom Logo Mark Component - exact brand specs from SVG
 // SVG proportions: top=358, middle=336 (94%), bottom=214 (60%), dot r=50
-const LogoMark = () => {
-  const iconHeight = 60;
-  const barThickness = 16;
-  const barRadius = 3;
-  const barColor = '#383C41';
-  const dotColor = '#EE4943';
-  const dotSize = 18;
-  const iconWidth = 66;
-  const dotSpacing = 4;
-  
-  return (
-    <View style={{ 
-      height: iconHeight, 
-      flexDirection: 'row',
-    }}>
-      {/* Bars container */}
-      <View style={{ 
-        width: iconWidth, 
-        height: iconHeight,
-        justifyContent: 'space-between',
-      }}>
-        {/* Top bar - 100% */}
-        <View style={{ 
-          width: iconWidth, 
-          height: barThickness, 
-          backgroundColor: barColor, 
-          borderRadius: barRadius,
-        }} />
-        {/* Middle bar - 94% */}
-        <View style={{ 
-          width: iconWidth * 0.94, 
-          height: barThickness, 
-          backgroundColor: barColor, 
-          borderRadius: barRadius,
-        }} />
-        {/* Bottom bar - 60% */}
-        <View style={{ 
-          width: iconWidth * 0.60, 
-          height: barThickness, 
-          backgroundColor: barColor, 
-          borderRadius: barRadius,
-        }} />
-      </View>
-      {/* Red dot - positioned between top and middle bars */}
-      <View style={{ 
-        width: dotSize, 
-        height: dotSize, 
-        backgroundColor: dotColor, 
-        borderRadius: dotSize / 2,
-        marginLeft: dotSpacing,
-        marginTop: 16,
-      }} />
-    </View>
-  );
-};
 
 export default function Login() {
   const router = useRouter();
@@ -85,12 +31,14 @@ export default function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Error', 'Please fill in all fields');
+      setError('Enter your email and password.');
       return;
     }
+    setError('');
 
     setIsLoading(true);
     try {
@@ -99,10 +47,12 @@ export default function Login() {
       router.replace('/(tabs)/home');
     } catch (error: any) {
       console.log('Login error:', JSON.stringify(error, null, 2));
-      const errorMessage = error.response?.data?.detail || 
-                          error.message || 
-                          'Network error - please check your connection';
-      Alert.alert('Login Failed', errorMessage);
+      const detail = error.response?.data?.detail;
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : "Couldn't sign in. Check your connection and try again."
+      );
     } finally {
       setIsLoading(false);
     }
@@ -119,16 +69,13 @@ export default function Login() {
           keyboardShouldPersistTaps="handled"
         >
           <View style={styles.header}>
-            <View style={styles.logoContainer}>
-              <LogoMark />
-              <Text style={styles.logoText}>frikt</Text>
-            </View>
+            <WordMark size={44} />
             <Text style={styles.tagline}>Share frictions. Find patterns.</Text>
           </View>
 
           <View style={styles.form}>
             <Text style={styles.title}>Welcome back</Text>
-            <Text style={styles.subtitle}>Sign in to continue sharing problems</Text>
+            <Text style={styles.subtitle}>Sign in to keep sharing what bugs you.</Text>
 
             <SocialSignInButtons
               mode="login"
@@ -143,55 +90,69 @@ export default function Login() {
               }}
             />
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="mail-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
+            <View style={styles.group}>
               <TextInput
                 style={styles.input}
                 placeholder="Email"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 value={email}
-                onChangeText={setEmail}
+                onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 autoCorrect={false}
-                autoComplete="off"
-                textContentType="none"
+                autoComplete="email"
+                textContentType="emailAddress"
+                accessibilityLabel="Email"
               />
+              <View style={styles.separator} />
+              <View style={styles.passwordRow}>
+                <TextInput
+                  style={[styles.input, { flex: 1 }]}
+                  placeholder="Password"
+                  placeholderTextColor={colors.secondary}
+                  value={password}
+                  onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  autoComplete="current-password"
+                  textContentType="password"
+                  onSubmitEditing={handleLogin}
+                  returnKeyType="go"
+                  accessibilityLabel="Password"
+                />
+                <TouchableOpacity
+                  onPress={() => setShowPassword(!showPassword)}
+                  style={styles.eyeButton}
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
+                </TouchableOpacity>
+              </View>
             </View>
 
-            <View style={styles.inputContainer}>
-              <Ionicons name="lock-closed-outline" size={20} color={colors.textMuted} style={styles.inputIcon} />
-              <TextInput
-                style={styles.input}
-                placeholder="Password"
-                placeholderTextColor={colors.textMuted}
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry={!showPassword}
-              />
-              <TouchableOpacity onPress={() => setShowPassword(!showPassword)} style={styles.eyeButton}>
-                <Ionicons
-                  name={showPassword ? 'eye-off-outline' : 'eye-outline'}
-                  size={20}
-                  color={colors.textMuted}
-                />
-              </TouchableOpacity>
-            </View>
+            {error ? (
+              <Text style={styles.errorText} accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
 
             <TouchableOpacity
               style={[styles.button, isLoading && styles.buttonDisabled]}
               onPress={handleLogin}
               disabled={isLoading}
+              accessibilityRole="button"
             >
               {isLoading ? (
-                <ActivityIndicator color={colors.white} />
+                <ActivityIndicator color={colors.onButton} />
               ) : (
                 <Text style={styles.buttonText}>Sign In</Text>
               )}
             </TouchableOpacity>
 
             <Link href="/(auth)/forgot-password" asChild>
-              <TouchableOpacity style={styles.forgotPassword}>
+              <TouchableOpacity style={styles.forgotPassword} accessibilityRole="button">
                 <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
               </TouchableOpacity>
             </Link>
@@ -199,7 +160,7 @@ export default function Login() {
             <View style={styles.footer}>
               <Text style={styles.footerText}>Don't have an account? </Text>
               <Link href="/(auth)/register" asChild>
-                <TouchableOpacity>
+                <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
                   <Text style={styles.footerLink}>Sign Up</Text>
                 </TouchableOpacity>
               </Link>
@@ -210,10 +171,11 @@ export default function Login() {
                 await setBrowsing(true);
                 router.replace('/(tabs)/home');
               }}
-              style={{ alignSelf: 'center', paddingVertical: 14, marginTop: 4 }}
+              style={styles.browseButton}
+              accessibilityRole="button"
               data-testid="browse-first-btn"
             >
-              <Text style={[styles.footerText, { textDecorationLine: 'underline' }]}>Look around first</Text>
+              <Text style={styles.browseText}>Look Around First</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>
@@ -223,113 +185,28 @@ export default function Login() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  keyboardView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 24,
-  },
-  header: {
-    alignItems: 'center',
-    marginBottom: 28, // 28px space below logo before "Welcome back"
-  },
-  logoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    height: 60, // Doubled from 30px
-    marginBottom: 12,
-  },
-  logoText: {
-    fontSize: 56, // Doubled from 28, // Bold,
-    fontFamily: fonts.bold,
-    color: '#2B2F36', // Wordmark color
-    letterSpacing: -0.56, // -1% tracking
-    marginLeft: 16, // Doubled from 8px
-  },
-  tagline: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    marginTop: 4,
-  },
-  form: {
-    width: '100%',
-  },
-  title: {
-    fontSize: 28,
-    fontFamily: fonts.bold,
-    color: '#2B2F36',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: colors.textSecondary,
-    marginBottom: 32,
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  inputIcon: {
-    paddingLeft: 16,
-  },
-  input: {
-    flex: 1,
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    fontSize: 16,
-    color: '#2B2F36',
-  },
-  eyeButton: {
-    padding: 16,
-  },
-  button: {
-    backgroundColor: colors.primary,
-    borderRadius: 12,
-    paddingVertical: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    backgroundColor: colors.disabledBg,
-  },
-  buttonText: {
-    color: colors.white,
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-  },
-  forgotPassword: {
-    alignItems: 'center',
-    marginTop: 16,
-    padding: 8,
-  },
-  forgotPasswordText: {
-    color: colors.primary,
-    fontSize: 14,
-    fontFamily: fonts.medium,
-  },
-  footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 24,
-  },
-  footerText: {
-    color: colors.textSecondary,
-    fontSize: 14,
-  },
-  footerLink: {
-    color: colors.primary,
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  keyboardView: { flex: 1 },
+  scrollContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 24 },
+  header: { alignItems: 'center', marginBottom: 28 },
+  tagline: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 4 },
+  form: { width: '100%', maxWidth: 440, alignSelf: 'center' },
+  title: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label, textAlign: 'center' },
+  subtitle: { fontSize: 15, lineHeight: 20, color: colors.secondary, textAlign: 'center', marginTop: 4, marginBottom: 22 },
+  group: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.separator, marginLeft: 18 },
+  input: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 14, fontSize: 17, color: colors.label },
+  passwordRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
+  eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  errorText: { fontSize: 15, lineHeight: 20, color: colors.destructive, marginTop: 10, marginHorizontal: 4 },
+  button: { height: 52, borderRadius: 26, backgroundColor: colors.button, alignItems: 'center', justifyContent: 'center', marginTop: 16 },
+  buttonDisabled: { opacity: 0.6 },
+  buttonText: { fontSize: 17, fontWeight: '600', color: colors.onButton },
+  forgotPassword: { alignSelf: 'center', paddingVertical: 12, marginTop: 6 },
+  forgotPasswordText: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  footer: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', marginTop: 4, flexWrap: 'wrap' },
+  footerText: { fontSize: 15, color: colors.secondary },
+  footerLink: { fontSize: 15, fontWeight: '600', color: colors.accentText },
+  browseButton: { alignSelf: 'center', marginTop: 14, minHeight: 44, paddingHorizontal: 20, borderRadius: 22, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  browseText: { fontSize: 15, fontWeight: '600', color: colors.label },
 });

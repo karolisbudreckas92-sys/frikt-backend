@@ -16,9 +16,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts} from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
 import Toast from 'react-native-root-toast';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { GlassTextButton } from '@/src/components/ui/Glass';
 
 const CATEGORIES = [
   { id: 'money', name: 'Money' },
@@ -105,23 +108,6 @@ export default function EditProblem() {
     }
   };
 
-  const showToast = (message: string, isError: boolean = false) => {
-    Toast.show(message, {
-      duration: Toast.durations.SHORT,
-      position: Toast.positions.BOTTOM,
-      shadow: true,
-      animation: true,
-      hideOnPress: true,
-      backgroundColor: isError ? colors.error : colors.accent,
-      textColor: colors.white,
-      containerStyle: {
-        borderRadius: 8,
-        paddingHorizontal: 20,
-        paddingVertical: 12,
-        marginBottom: 80,
-      },
-    });
-  };
 
   const isValid = title.trim().length >= 10;
 
@@ -147,7 +133,7 @@ export default function EditProblem() {
         community_id: isLocal && myCommunity ? myCommunity.id : null,
       });
       
-      showToast('Updated ✅');
+      showToast('Frikt updated');
       router.back();
     } catch (error: any) {
       console.error('Error updating:', error);
@@ -173,7 +159,7 @@ export default function EditProblem() {
             setIsDeleting(true);
             try {
               await api.deleteProblem(id!);
-              showToast('Deleted ✅');
+              showToast('Frikt deleted');
               router.replace('/(tabs)/home');
             } catch (error: any) {
               console.error('Error deleting:', error);
@@ -191,7 +177,7 @@ export default function EditProblem() {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+          <ActivityIndicator size="large" color={colors.coral} />
         </View>
       </SafeAreaView>
     );
@@ -203,26 +189,19 @@ export default function EditProblem() {
         style={styles.keyboardView}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.headerButton}>
-            <Text style={styles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Edit Frikt</Text>
-          <TouchableOpacity 
-            onPress={handleSave} 
-            style={[styles.headerButton, (!isValid || isSaving) && styles.headerButtonDisabled]}
-            disabled={!isValid || isSaving}
-          >
-            {isSaving ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <Text style={[styles.saveText, !isValid && styles.saveTextDisabled]}>
-                {isSaving ? 'Saving…' : 'Save'}
-              </Text>
-            )}
-          </TouchableOpacity>
-        </View>
+        <ScreenHeader
+          title="Edit Frikt"
+          close
+          right={
+            <GlassTextButton
+              title={isSaving ? 'Saving…' : 'Save'}
+              primary
+              onPress={handleSave}
+              disabled={!isValid || isSaving}
+              testID="edit-save"
+            />
+          }
+        />
 
         <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
           {/* Main Text */}
@@ -233,7 +212,7 @@ export default function EditProblem() {
               value={title}
               onChangeText={setTitle}
               placeholder="What's the problem?"
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.secondary}
               multiline
               maxLength={500}
             />
@@ -265,7 +244,7 @@ export default function EditProblem() {
 
           {/* Frequency */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Frequency (optional)</Text>
+            <Text style={styles.sectionTitle}>How Often (optional)</Text>
             <View style={styles.chipRow}>
               {FREQUENCY_OPTIONS.map((opt) => (
                 <TouchableOpacity
@@ -283,7 +262,7 @@ export default function EditProblem() {
 
           {/* Severity */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Severity (optional)</Text>
+            <Text style={styles.sectionTitle}>How Much It Bugs You (optional)</Text>
             <View style={styles.severityRow}>
               {SEVERITY_LEVELS.map((level) => (
                 <TouchableOpacity
@@ -309,7 +288,7 @@ export default function EditProblem() {
               <Text style={styles.sectionTitle}>Visibility</Text>
               <View style={styles.localToggleRow}>
                 <View style={styles.localToggleInfo}>
-                  <Ionicons name="location" size={20} color={isLocal ? '#E85D3A' : colors.textMuted} />
+                  <Ionicons name="location" size={20} color={isLocal ? colors.coral : colors.secondary} />
                   <View style={styles.localToggleText}>
                     <Text style={styles.localToggleLabel}>
                       {isLocal ? 'Local' : 'Global'}
@@ -326,7 +305,7 @@ export default function EditProblem() {
                 <Switch
                   value={isLocal}
                   onValueChange={setIsLocal}
-                  trackColor={{ false: colors.border, true: '#E85D3A' }}
+                  trackColor={{ false: colors.border, true: colors.button }}
                   thumbColor="#fff"
                   data-testid="local-toggle-switch"
                 />
@@ -346,7 +325,7 @@ export default function EditProblem() {
                 value={whenHappens}
                 onChangeText={setWhenHappens}
                 placeholder="Describe the situation..."
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
               />
@@ -359,7 +338,7 @@ export default function EditProblem() {
                 value={whoAffected}
                 onChangeText={setWhoAffected}
                 placeholder="Who else experiences this?"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
               />
@@ -372,7 +351,7 @@ export default function EditProblem() {
                 value={whatTried}
                 onChangeText={setWhatTried}
                 placeholder="Any solutions you've attempted?"
-                placeholderTextColor={colors.textMuted}
+                placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
               />
@@ -405,10 +384,7 @@ export default function EditProblem() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
   keyboardView: {
     flex: 1,
   },
@@ -435,137 +411,46 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontSize: 17,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   cancelText: {
-    fontSize: 16,
+    fontSize: 17,
     color: colors.textSecondary,
   },
   saveText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.primary,
+    fontSize: 17,
+    fontWeight: '600',
+    color: colors.accentText,
     textAlign: 'right',
   },
   saveTextDisabled: {
-    color: colors.textMuted,
+    color: colors.secondary,
   },
-  content: {
-    flex: 1,
-  },
-  section: {
-    padding: 16,
-    paddingBottom: 8,
-  },
-  sectionTitle: {
-    fontSize: 14,
-    fontFamily: fonts.semibold,
-    color: colors.textSecondary,
-    marginBottom: 12,
-  },
-  mainInput: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    padding: 16,
-    fontSize: 17,
-    color: colors.text,
-    minHeight: 120,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: colors.border,
-    lineHeight: 24,
-  },
-  charCount: {
-    fontSize: 13,
-    color: colors.textMuted,
-    textAlign: 'right',
-    marginTop: 8,
-  },
-  chipGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  chip: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    height: 36,
-    justifyContent: 'center' as const,
-  },
-  chipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  chipText: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  chipTextActive: {
-    color: colors.white,
-  },
-  severityRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  severityChip: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-    alignItems: 'center' as const,
-    height: 36,
-    justifyContent: 'center' as const,
-  },
-  severityChipActive: {
-    backgroundColor: colors.primary,
-    borderColor: colors.primary,
-  },
-  severityText: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-  },
-  severityTextActive: {
-    color: colors.white,
-  },
+  content: { flex: 1, paddingHorizontal: 16 },
+  section: { marginTop: 22 },
+  sectionTitle: { fontSize: 15, lineHeight: 20, fontWeight: '600', color: colors.label, marginBottom: 8, marginLeft: 4 },
+  mainInput: { backgroundColor: colors.card, borderRadius: 28, paddingHorizontal: 18, paddingTop: 16, paddingBottom: 16, minHeight: 110, fontSize: 20, lineHeight: 26, fontWeight: '600', color: colors.label, textAlignVertical: 'top' },
+  charCount: { fontSize: 13, color: colors.secondary, textAlign: 'right', marginTop: 6, marginRight: 4 },
+  chipGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { minHeight: 40, paddingHorizontal: 16, borderRadius: 20, backgroundColor: colors.fill, justifyContent: 'center' },
+  chipActive: { backgroundColor: colors.tint },
+  chipText: { fontSize: 15, fontWeight: '600', color: colors.label },
+  chipTextActive: { color: colors.accentText },
+  severityRow: { flexDirection: 'row', gap: 8 },
+  severityChip: { flex: 1, height: 44, borderRadius: 22, backgroundColor: colors.fill, alignItems: 'center', justifyContent: 'center' },
+  severityChipActive: { backgroundColor: colors.button },
+  severityText: { fontSize: 17, fontWeight: '600', color: colors.label },
+  severityTextActive: { color: colors.onButton },
   severityLabels: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     marginTop: 8,
   },
-  severityLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  detailHint: {
-    fontSize: 13,
-    color: colors.textMuted,
-    marginBottom: 16,
-    marginTop: -4,
-  },
-  localToggleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
+  severityLabel: { fontSize: 13, color: colors.secondary },
+  detailHint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: -4, marginBottom: 10, marginLeft: 4 },
+  localToggleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: colors.card, borderRadius: 28, paddingHorizontal: 18, paddingVertical: 14, gap: 12 },
   localToggleInfo: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -577,51 +462,19 @@ const styles = StyleSheet.create({
   },
   localToggleLabel: {
     fontSize: 15,
-    fontFamily: fonts.semibold,
+    fontWeight: '600',
     color: colors.text,
   },
   localToggleHint: {
     fontSize: 13,
-    color: colors.textMuted,
+    color: colors.secondary,
     marginTop: 2,
   },
-  detailField: {
-    marginBottom: 16,
-  },
-  detailLabel: {
-    fontSize: 14,
-    fontFamily: fonts.medium,
-    color: colors.textSecondary,
-    marginBottom: 8,
-  },
-  detailInput: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    padding: 14,
-    fontSize: 15,
-    color: colors.text,
-    minHeight: 80,
-    textAlignVertical: 'top',
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  deleteButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginHorizontal: 16,
-    marginTop: 32,
-    paddingVertical: 14,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.error + '40',
-    gap: 8,
-  },
-  deleteButtonText: {
-    fontSize: 16,
-    fontFamily: fonts.semibold,
-    color: colors.error,
-  },
+  detailField: { marginBottom: 14 },
+  detailLabel: { fontSize: 15, lineHeight: 20, color: colors.label, marginBottom: 6, marginLeft: 4 },
+  detailInput: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
+  deleteButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.card, borderRadius: 26, height: 52, marginTop: 26 },
+  deleteButtonText: { fontSize: 17, fontWeight: '600', color: colors.destructive },
   bottomPadding: {
     height: 40,
   },

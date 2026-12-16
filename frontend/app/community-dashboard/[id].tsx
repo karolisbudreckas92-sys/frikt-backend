@@ -14,9 +14,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts, radius } from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
 
-const CORAL = '#E85D3A';
+const CORAL = colors.coral;
 
 const PERIODS: { label: string; days: number }[] = [
   { label: '7d', days: 7 },
@@ -50,7 +53,8 @@ export default function CommunityDashboard() {
       const res = await api.getCommunityDashboard(id!, days, 50, 0);
       setData(res);
     } catch (e: any) {
-      Alert.alert('Error', 'Failed to load dashboard', [{ text: 'OK', onPress: () => router.back() }]);
+      showToast("Couldn't load dashboard. Try again.", true);
+      router.back();
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -64,13 +68,7 @@ export default function CommunityDashboard() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle} numberOfLines={1}>{community?.name || 'Dashboard'}</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title={community?.name || 'Dashboard'} />
 
       {isLoading ? (
         <View style={styles.center}><ActivityIndicator color={CORAL} /></View>
@@ -80,18 +78,12 @@ export default function CommunityDashboard() {
           refreshControl={<RefreshControl refreshing={isRefreshing} onRefresh={() => { setIsRefreshing(true); load(); }} tintColor={CORAL} />}
         >
           {/* Period */}
-          <View style={styles.periodRow}>
-            {PERIODS.map((p) => (
-              <TouchableOpacity
-                key={p.days}
-                style={[styles.periodBtn, days === p.days && styles.periodBtnActive]}
-                onPress={() => setDays(p.days)}
-                data-testid={`period-${p.label}`}
-              >
-                <Text style={[styles.periodText, days === p.days && styles.periodTextActive]}>{p.label}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <SegmentedControl
+            options={PERIODS.map((p) => ({ value: String(p.days), label: `${p.days} Days` }))}
+            value={String(days)}
+            onChange={(v) => v && setDays(Number(v))}
+            testIDPrefix="period"
+          />
 
           {(data?.total_frikts ?? 0) === 0 ? (
             /* Empty: the only useful thing to do is share the link */
@@ -104,7 +96,7 @@ export default function CommunityDashboard() {
                   style={styles.emptyBtn}
                   onPress={() => Share.share({ message: `Tell us what's bothering you, anonymously: ${data?.share_url}`, url: data?.share_url })}
                 >
-                  <Ionicons name="share-outline" size={16} color="#fff" />
+                  <Ionicons name="share-outline" size={16} color={colors.onButton} />
                   <Text style={styles.emptyBtnText}>Share link</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.emptyBtnOutline} onPress={() => router.push(`/community-ready/${id}`)}>
@@ -117,7 +109,7 @@ export default function CommunityDashboard() {
             <>
               {/* This week vs last week */}
               <View style={styles.weekCard}>
-                <Text style={styles.weekTitle}>This week</Text>
+                <Text style={styles.weekTitle}>This Week</Text>
                 <View style={styles.weekRow}>
                   {[
                     { label: 'new frikts', now: data?.this_week?.frikts ?? 0, before: data?.last_week?.frikts ?? 0 },
@@ -126,7 +118,7 @@ export default function CommunityDashboard() {
                     <View key={m.label} style={styles.weekItem}>
                       <Text style={styles.weekValue}>{m.now}</Text>
                       <Text style={styles.weekLabel}>{m.label}</Text>
-                      <Text style={[styles.weekDelta, { color: m.now >= m.before ? '#2E9F5F' : colors.error }]}>
+                      <Text style={[styles.weekDelta, { color: m.now >= m.before ? colors.green : colors.error }]}>
                         {m.now === m.before ? 'same as last week' : `${m.now > m.before ? '↑' : '↓'} ${Math.abs(m.now - m.before)} vs last week`}
                       </Text>
                     </View>
@@ -246,75 +238,72 @@ export default function CommunityDashboard() {
 }
 
 const styles = StyleSheet.create({
-  emptyCard: {
-    alignItems: 'center', padding: 20, marginTop: 12, borderRadius: radius.lg,
-    backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, gap: 8,
-  },
-  emptyTitle: { fontSize: 17, fontFamily: fonts.bold, color: colors.text, textAlign: 'center' },
-  emptyUrl: { fontSize: 14, color: colors.textSecondary },
+  emptyCard: { alignItems: 'center', padding: 20, marginTop: 12, borderRadius: 28, backgroundColor: colors.card, gap: 8 },
+  emptyTitle: { fontSize: 17, fontWeight: '700', color: colors.text, textAlign: 'center' },
+  emptyUrl: { fontSize: 15, color: colors.textSecondary },
   emptyActions: { flexDirection: 'row', gap: 10, marginTop: 6 },
-  emptyBtn: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: CORAL, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 10 },
-  emptyBtnText: { color: '#fff', fontFamily: fonts.semibold, fontSize: 14 },
-  emptyBtnOutline: { flexDirection: 'row', gap: 6, alignItems: 'center', borderWidth: 1, borderColor: CORAL, borderRadius: radius.md, paddingHorizontal: 16, paddingVertical: 10 },
-  emptyBtnOutlineText: { color: CORAL, fontFamily: fonts.semibold, fontSize: 14 },
-  weekCard: { marginTop: 12, padding: 16, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  weekTitle: { fontSize: 13, color: colors.textMuted, fontFamily: fonts.semibold, textTransform: 'uppercase' },
+  emptyBtn: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: colors.button, borderRadius: 22, paddingHorizontal: 18, minHeight: 44 },
+  emptyBtnText: { color: colors.onButton, fontWeight: '600', fontSize: 17 },
+  emptyBtnOutline: { flexDirection: 'row', gap: 6, alignItems: 'center', backgroundColor: colors.fill, borderRadius: 22, paddingHorizontal: 18, minHeight: 44 },
+  emptyBtnOutlineText: { color: colors.label, fontWeight: '600', fontSize: 17 },
+  weekCard: { marginTop: 12, padding: 18, borderRadius: 28, backgroundColor: colors.card },
+  weekTitle: { fontSize: 15, color: colors.secondary, fontWeight: '600' },
   weekRow: { flexDirection: 'row', marginTop: 8 },
   weekItem: { flex: 1 },
-  weekValue: { fontSize: 28, fontFamily: fonts.bold, color: colors.text },
+  weekValue: { fontSize: 28, lineHeight: 34, fontWeight: '700', color: colors.label },
   weekLabel: { fontSize: 13, color: colors.textSecondary },
-  weekDelta: { fontSize: 12, marginTop: 2, fontFamily: fonts.semibold },
+  weekDelta: { fontSize: 13, marginTop: 2, fontWeight: '600' },
   topRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12,
     borderBottomWidth: 1, borderBottomColor: colors.border,
   },
-  topRank: { width: 22, fontSize: 15, fontFamily: fonts.bold, color: CORAL },
+  topRank: { width: 22, fontSize: 15, fontWeight: '700', color: colors.accentText },
   topTitle: { flex: 1, fontSize: 15, color: colors.text },
-  topRelates: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: CORAL + '14', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
-  topRelatesText: { fontSize: 13, color: CORAL, fontFamily: fonts.bold },
+  topRelates: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.tint, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12 },
+  topRelatesText: { fontSize: 13, color: colors.accentText, fontWeight: '700' },
   wordsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  wordChip: { flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  wordText: { fontSize: 13, color: colors.text, fontFamily: fonts.semibold },
-  wordCount: { fontSize: 12, color: colors.textMuted },
-  container: { flex: 1, backgroundColor: colors.background },
+  wordChip: { flexDirection: 'row', gap: 4, alignItems: 'center', paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, backgroundColor: colors.card },
+  wordText: { fontSize: 13, color: colors.text, fontWeight: '600' },
+  wordCount: { fontSize: 13, color: colors.secondary },
+  container: { flex: 1, backgroundColor: colors.bg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   header: {
     flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 12,
     backgroundColor: colors.surface, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
   backButton: { padding: 4 },
-  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontFamily: fonts.semibold },
-  scroll: { padding: 16, paddingBottom: 120 },
+  headerTitle: { flex: 1, fontSize: 17, color: colors.text, textAlign: 'center', fontWeight: '600' },
+  scroll: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 120 },
 
   periodRow: { flexDirection: 'row', gap: 8 },
-  periodBtn: { paddingVertical: 6, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
-  periodBtnActive: { backgroundColor: CORAL, borderColor: CORAL },
+  periodBtn: { paddingVertical: 6, paddingHorizontal: 14, borderRadius: 16, backgroundColor: colors.surface },
+  periodBtnActive: { backgroundColor: colors.button, borderColor: colors.coral },
   periodText: { fontSize: 13, color: colors.text },
-  periodTextActive: { color: '#fff', fontFamily: fonts.semibold },
+  periodTextActive: { color: colors.onButton, fontWeight: '600' },
 
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  statCard: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingVertical: 14, alignItems: 'center' },
-  statValue: { fontSize: 22, color: colors.text, fontFamily: fonts.bold },
-  statLabel: { fontSize: 12, color: colors.textMuted, marginTop: 2 },
+  statCard: { flex: 1, backgroundColor: colors.card, borderRadius: 22, paddingVertical: 14, alignItems: 'center' },
+  statValue: { fontSize: 20, lineHeight: 25, color: colors.label, fontWeight: '700' },
+  statLabel: { fontSize: 13, color: colors.secondary, marginTop: 2 },
 
-  sectionTitle: { fontSize: 15, color: colors.text, fontFamily: fonts.bold, marginTop: 20, marginBottom: 8 },
-  chartCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, padding: 12 },
+  sectionTitle: { fontSize: 20, lineHeight: 25, color: colors.label, fontWeight: '600', marginTop: 22, marginBottom: 10 },
+  chartCard: { backgroundColor: colors.card, borderRadius: 28, padding: 16 },
   bars: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'center', gap: 4, minHeight: 140 },
   // maxWidth: with only a few days the bars shouldn't stretch across the whole card
   barCol: { flex: 1, maxWidth: 44, alignItems: 'center' },
-  barCount: { fontSize: 11, color: colors.textMuted, marginBottom: 2 },
-  bar: { width: '100%', backgroundColor: CORAL, borderTopLeftRadius: 3, borderTopRightRadius: 3, minWidth: 4 },
-  barLabel: { fontSize: 9, color: colors.textMuted, marginTop: 4 },
+  barCount: { fontSize: 11, color: colors.secondary, marginBottom: 2 },
+  bar: { width: '100%', backgroundColor: colors.button, borderTopLeftRadius: 6, borderTopRightRadius: 6, minWidth: 4 },
+  barLabel: { fontSize: 11, color: colors.secondary, marginTop: 4 },
 
   friktRow: {
     flexDirection: 'row', alignItems: 'center', gap: 10,
     paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border,
   },
-  friktTitle: { fontSize: 14, color: colors.text, fontFamily: fonts.semibold },
-  friktMeta: { fontSize: 11, color: colors.textMuted, marginTop: 2 },
+  friktTitle: { fontSize: 15, color: colors.text, fontWeight: '600' },
+  friktMeta: { fontSize: 13, color: colors.secondary, marginTop: 2 },
   friktStats: { alignItems: 'flex-end', gap: 4 },
   friktStat: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  friktStatText: { fontSize: 12, color: colors.textMuted },
+  friktStatText: { fontSize: 13, color: colors.secondary },
 
-  emptyText: { fontSize: 13, color: colors.textMuted, textAlign: 'center', paddingVertical: 24 },
+  emptyText: { fontSize: 13, color: colors.secondary, textAlign: 'center', paddingVertical: 24 },
 });

@@ -22,7 +22,7 @@ export default function FriktLink() {
 
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background }}>
-      <ActivityIndicator color="#E85D3A" />
+      <ActivityIndicator color={colors.coral} />
     </View>
   );
 }

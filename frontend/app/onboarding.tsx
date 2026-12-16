@@ -13,12 +13,15 @@ import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { colors } from '@/src/theme/colors';
+import Button from '@/src/components/ui/Button';
+import { GlassTextButton } from '@/src/components/ui/Glass';
 
 const { width } = Dimensions.get('window');
-const CORAL = '#E85D3A';
-const BG = '#FAF8F3';
-const DARK = '#333333';
-const MUTED = '#999999';
+const CORAL = colors.coral;
+const BG = colors.bg;
+const DARK = colors.label;
+const MUTED = colors.secondary;
 
 const slides = [
   {
@@ -42,6 +45,7 @@ const slides = [
 export default function Onboarding() {
   const router = useRouter();
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [pageHeight, setPageHeight] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 
   const completeOnboarding = async () => {
@@ -62,49 +66,25 @@ export default function Onboarding() {
     }
   };
 
-  const renderSlide = ({ item, index }: { item: typeof slides[0]; index: number }) => (
-    <View style={styles.slide}>
-      <View style={styles.iconContainer}>
-        <Ionicons name={item.icon} size={64} color={CORAL} />
-      </View>
-      <Text style={styles.title}>{item.title}</Text>
+  const renderSlide = ({ item }: { item: typeof slides[0]; index: number }) => (
+    <View style={[styles.slide, pageHeight ? { height: pageHeight } : null]}>
+      <Ionicons name={item.icon} size={56} color={CORAL} style={{ marginBottom: 28 }} />
+      <Text style={styles.title} accessibilityRole="header">
+        {item.title}
+      </Text>
       <Text style={styles.body}>{item.body}</Text>
-      {item.isLast ? (
-        <TouchableOpacity
-          style={styles.ctaButton}
-          onPress={completeOnboarding}
-          activeOpacity={0.8}
-          data-testid="onboarding-get-started-btn"
-        >
-          <Text style={styles.ctaText}>Get Started</Text>
-        </TouchableOpacity>
-      ) : (
-        <TouchableOpacity
-          style={styles.nextButton}
-          onPress={goNext}
-          activeOpacity={0.8}
-          data-testid={`onboarding-next-btn-${index}`}
-        >
-          <Text style={styles.nextText}>Next</Text>
-          <Ionicons name="arrow-forward" size={18} color={CORAL} />
-        </TouchableOpacity>
-      )}
     </View>
   );
 
+  const isLast = currentIndex >= slides.length - 1;
+
   return (
     <SafeAreaView style={styles.container}>
-      {currentIndex < slides.length - 1 && (
-        <TouchableOpacity
-          style={styles.skipButton}
-          onPress={completeOnboarding}
-          activeOpacity={0.7}
-          data-testid="onboarding-skip-btn"
-        >
-          <Text style={styles.skipText}>Skip</Text>
-        </TouchableOpacity>
-      )}
+      <View style={styles.topBar}>
+        {!isLast ? <GlassTextButton title="Skip" onPress={completeOnboarding} testID="onboarding-skip-btn" /> : null}
+      </View>
 
+      <View style={{ flex: 1 }} onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}>
       <FlatList
         ref={flatListRef}
         data={slides}
@@ -122,17 +102,20 @@ export default function Onboarding() {
           index,
         })}
       />
+      </View>
 
-      <View style={styles.dots}>
-        {slides.map((_, i) => (
-          <View
-            key={i}
-            style={[
-              styles.dot,
-              i === currentIndex ? styles.dotActive : styles.dotInactive,
-            ]}
-          />
-        ))}
+      <View style={styles.bottom}>
+        <View style={styles.dots} accessibilityLabel={`Page ${currentIndex + 1} of ${slides.length}`} accessible>
+          {slides.map((_, i) => (
+            <View key={i} style={[styles.dot, i === currentIndex ? styles.dotActive : styles.dotInactive]} />
+          ))}
+        </View>
+        <Button
+          title={isLast ? 'Get Started' : 'Continue'}
+          onPress={isLast ? completeOnboarding : goNext}
+          testID={isLast ? 'onboarding-get-started-btn' : `onboarding-next-btn-${currentIndex}`}
+          style={{ alignSelf: 'stretch' }}
+        />
       </View>
     </SafeAreaView>
   );
@@ -143,104 +126,56 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: BG,
   },
-  skipButton: {
-    position: 'absolute',
-    top: 60,
-    right: 24,
-    zIndex: 10,
-    paddingVertical: 8,
+  topBar: {
+    height: 58,
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
     paddingHorizontal: 16,
-  },
-  skipText: {
-    fontSize: 15,
-    color: MUTED,
-    fontWeight: '500',
   },
   slide: {
     width,
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 40,
-    paddingBottom: 80,
-  },
-  iconContainer: {
-    width: 120,
-    height: 120,
-    borderRadius: 60,
-    backgroundColor: '#FFF',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 40,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
-  },
-  logo: {
-    fontSize: 36,
-    fontWeight: '800',
-    color: CORAL,
-    letterSpacing: -1,
+    paddingHorizontal: 32,
+    paddingBottom: 40,
   },
   title: {
-    fontSize: 26,
+    fontSize: 28,
+    lineHeight: 34,
     fontWeight: '700',
     color: DARK,
     textAlign: 'center',
-    marginBottom: 16,
-    lineHeight: 32,
   },
   body: {
-    fontSize: 16,
-    color: '#666666',
-    textAlign: 'center',
+    fontSize: 17,
     lineHeight: 24,
-    marginBottom: 40,
+    color: MUTED,
+    textAlign: 'center',
+    marginTop: 12,
   },
-  nextButton: {
-    flexDirection: 'row',
+  bottom: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
     alignItems: 'center',
-    gap: 6,
-    paddingVertical: 14,
-    paddingHorizontal: 32,
-  },
-  nextText: {
-    fontSize: 17,
-    fontWeight: '600',
-    color: CORAL,
-  },
-  ctaButton: {
-    backgroundColor: CORAL,
-    paddingVertical: 16,
-    paddingHorizontal: 48,
-    borderRadius: 30,
-    width: '100%',
-    alignItems: 'center',
-  },
-  ctaText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#FFFFFF',
   },
   dots: {
     flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingBottom: 40,
     gap: 8,
+    marginBottom: 20,
   },
   dot: {
-    width: 8,
     height: 8,
     borderRadius: 4,
   },
   dotActive: {
+    width: 22,
     backgroundColor: CORAL,
-    width: 24,
   },
   dotInactive: {
-    backgroundColor: '#D9D9D9',
+    width: 8,
+    backgroundColor: colors.secondary,
+    opacity: 0.35,
   },
 });

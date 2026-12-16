@@ -12,23 +12,18 @@ import * as Clipboard from 'expo-clipboard';
 import * as Sharing from 'expo-sharing';
 import Toast from 'react-native-root-toast';
 import { colors, fonts } from '@/src/theme/colors';
+import { showToast } from '@/src/services/toast';
+import { WORDMARK_FONT } from '@/src/theme/tokens';
 import { api } from '@/src/services/api';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
 
 const THEMES = [
-  { id: 'coral', bg: '#D24E2B', fg: '#FFFFFF', sub: 'rgba(255,255,255,0.88)' },
+  { id: 'coral', bg: '#C94A30', fg: '#FFFFFF', sub: '#FFFFFF' },
   { id: 'black', bg: '#1E1E1E', fg: '#FFFFFF', sub: 'rgba(255,255,255,0.8)' },
-  { id: 'cream', bg: '#FBE3DA', fg: '#2D2D2D', sub: '#6B4A3F' },
+  // Fixed colors: the card is an image people share, it must look the same in light and dark mode
+  { id: 'cream', bg: '#FBEDE8', fg: '#2D2D2D', sub: '#6B4A3F' },
 ];
 
-const showToast = (msg: string, isError = false) => {
-  Toast.show(msg, {
-    duration: Toast.durations.SHORT,
-    position: Toast.positions.BOTTOM,
-    backgroundColor: isError ? colors.error : '#E85D3A',
-    textColor: '#fff',
-    containerStyle: { borderRadius: 8, paddingHorizontal: 20, paddingVertical: 12, marginBottom: 80 },
-  });
-};
 
 /** A shareable image (Instagram story, WhatsApp...) with the community's question and QR. */
 export default function CommunityInvite() {
@@ -55,7 +50,7 @@ export default function CommunityInvite() {
   if (!community) {
     return (
       <SafeAreaView style={styles.center}>
-        <ActivityIndicator color="#E85D3A" />
+        <ActivityIndicator color={colors.coral} />
       </SafeAreaView>
     );
   }
@@ -131,7 +126,7 @@ export default function CommunityInvite() {
       showToast(draft.trim() ? 'Question saved — it also shows on your web page' : 'Back to the default question');
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      Alert.alert('Error', typeof detail === 'string' ? detail : 'Could not save the question');
+      showToast(typeof detail === 'string' ? detail : 'Could not save the question', true);
     } finally {
       setSaving(false);
     }
@@ -139,13 +134,7 @@ export default function CommunityInvite() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
-          <Ionicons name="close" size={26} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Invite people</Text>
-        <View style={{ width: 40 }} />
-      </View>
+      <ScreenHeader title="Invite People" close />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
@@ -185,7 +174,7 @@ export default function CommunityInvite() {
                     <Text style={styles.editCancel}>Cancel</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.editSave} onPress={saveQuestion} disabled={saving}>
-                    {saving ? <ActivityIndicator color="#fff" size="small" /> : <Text style={styles.editSaveText}>Save</Text>}
+                    {saving ? <ActivityIndicator color={colors.onButton} size="small" /> : <Text style={styles.editSaveText}>Save</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
@@ -207,8 +196,8 @@ export default function CommunityInvite() {
                     : `People will need the code (${community.access_code || 'see Manage'}) after scanning.`}
                 </Text>
               </View>
-              {keyBusy ? <ActivityIndicator color="#E85D3A" /> : (
-                <Switch value={!!inviteUrl} onValueChange={toggleCodeInLink} trackColor={{ false: colors.border, true: '#E85D3A' }} thumbColor="#fff" />
+              {keyBusy ? <ActivityIndicator color={colors.coral} /> : (
+                <Switch value={!!inviteUrl} onValueChange={toggleCodeInLink} trackColor={{ false: colors.border, true: colors.button }} thumbColor="#fff" />
               )}
             </View>
           ) : null}
@@ -220,6 +209,9 @@ export default function CommunityInvite() {
                 key={t.id}
                 onPress={() => setTheme(t)}
                 style={[styles.themeDot, { backgroundColor: t.bg }, theme.id === t.id && styles.themeDotActive]}
+                accessibilityRole="button"
+                accessibilityLabel={`${t.id.charAt(0).toUpperCase() + t.id.slice(1)} card`}
+                accessibilityState={{ selected: theme.id === t.id }}
                 data-testid={`invite-theme-${t.id}`}
               />
             ))}
@@ -228,9 +220,9 @@ export default function CommunityInvite() {
           {/* Share */}
           <View style={styles.actions}>
             {[
-              { key: 'image', icon: 'share-social-outline', label: 'Share image', onPress: shareImage },
+              { key: 'image', icon: 'share-social-outline', label: 'Share Image', onPress: shareImage },
               { key: 'wa', icon: 'logo-whatsapp', label: 'WhatsApp', onPress: shareWhatsApp },
-              { key: 'copy', icon: 'link-outline', label: 'Copy link', onPress: copyLink },
+              { key: 'copy', icon: 'link-outline', label: 'Copy Link', onPress: copyLink },
             ].map((a) => (
               <TouchableOpacity key={a.key} style={styles.action} onPress={a.onPress} disabled={busy} data-testid={`invite-${a.key}`}>
                 <View style={styles.actionCircle}>
@@ -240,7 +232,7 @@ export default function CommunityInvite() {
               </TouchableOpacity>
             ))}
           </View>
-          <Text style={styles.tip}>Tip: "Share image" lets you post it to your Instagram story or save it.</Text>
+          <Text style={styles.tip}>Tip: "Share Image" lets you post it to your Instagram story or save it.</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -249,36 +241,36 @@ export default function CommunityInvite() {
 
 const styles = StyleSheet.create({
   codeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, alignSelf: 'stretch', backgroundColor: colors.surface, borderRadius: 16, padding: 14, marginTop: 16 },
-  codeRowTitle: { fontSize: 15, fontFamily: fonts.bold, color: colors.text },
+  codeRowTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   codeRowText: { fontSize: 13, color: colors.textSecondary, marginTop: 3, lineHeight: 18 },
   container: { flex: 1, backgroundColor: colors.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.background },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingVertical: 8 },
   iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 18, fontFamily: fonts.bold, color: colors.text },
+  headerTitle: { fontSize: 17, fontWeight: '700', color: colors.text },
   scroll: { padding: 20, alignItems: 'center', paddingBottom: 60 },
   card: { width: 280, height: 420, borderRadius: 28, padding: 24 },
-  brand: { fontSize: 26, fontFamily: fonts.bold, letterSpacing: -0.5 },
-  cardCommunity: { fontSize: 13, fontFamily: fonts.bold, letterSpacing: 1.2, opacity: 0.9 },
-  cardQuestion: { fontSize: 30, lineHeight: 34, fontFamily: fonts.bold, marginTop: 8, letterSpacing: -0.5 },
-  cardSub: { fontSize: 15, marginTop: 12, fontFamily: fonts.semibold, lineHeight: 20 },
+  brand: { fontFamily: WORDMARK_FONT, fontSize: 28, letterSpacing: -0.8 },
+  cardCommunity: { fontSize: 13, fontWeight: '700', letterSpacing: 1.2 },
+  cardQuestion: { fontSize: 28, lineHeight: 34, fontWeight: '700', marginTop: 8, letterSpacing: -0.5 },
+  cardSub: { fontSize: 15, marginTop: 12, fontWeight: '600', lineHeight: 20 },
   cardFooter: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  qrBox: { backgroundColor: '#fff', padding: 8, borderRadius: 14 },
-  cardUrl: { flex: 1, fontSize: 14, fontFamily: fonts.bold, lineHeight: 19 },
+  qrBox: { backgroundColor: colors.card, padding: 8, borderRadius: 14 },
+  cardUrl: { flex: 1, fontSize: 15, fontWeight: '700', lineHeight: 19 },
   editLink: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 18, padding: 6 },
-  editLinkText: { fontSize: 15, fontFamily: fonts.semibold, color: colors.text },
-  editBox: { alignSelf: 'stretch', marginTop: 18, backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 12 },
-  editInput: { fontSize: 16, color: colors.text, minHeight: 50, textAlignVertical: 'top' },
+  editLinkText: { fontSize: 15, fontWeight: '600', color: colors.text },
+  editBox: { alignSelf: 'stretch', marginTop: 18, backgroundColor: colors.surface, borderRadius: 16, padding: 12 },
+  editInput: { fontSize: 17, color: colors.text, minHeight: 50, textAlignVertical: 'top' },
   editActions: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 16, marginTop: 8 },
-  editCancel: { fontSize: 14, color: colors.textSecondary, fontFamily: fonts.semibold },
-  editSave: { backgroundColor: '#E85D3A', borderRadius: 16, paddingHorizontal: 18, paddingVertical: 8 },
-  editSaveText: { color: '#fff', fontFamily: fonts.bold, fontSize: 14 },
+  editCancel: { fontSize: 15, color: colors.textSecondary, fontWeight: '600' },
+  editSave: { backgroundColor: colors.button, borderRadius: 16, paddingHorizontal: 18, paddingVertical: 8 },
+  editSaveText: { color: colors.onButton, fontWeight: '700', fontSize: 15 },
   themes: { flexDirection: 'row', gap: 16, marginTop: 16 },
-  themeDot: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, borderColor: colors.border },
-  themeDotActive: { borderWidth: 3, borderColor: colors.text },
+  themeDot: { width: 40, height: 40, borderRadius: 20, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.separator },
+  themeDotActive: { borderWidth: 3, borderColor: colors.label },
   actions: { flexDirection: 'row', justifyContent: 'space-around', alignSelf: 'stretch', marginTop: 24 },
   action: { alignItems: 'center', gap: 8, width: 96 },
-  actionCircle: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
-  actionLabel: { fontSize: 13, fontFamily: fonts.semibold, color: colors.text },
-  tip: { marginTop: 18, fontSize: 12, color: colors.textMuted, textAlign: 'center' },
+  actionCircle: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  actionLabel: { fontSize: 13, fontWeight: '600', color: colors.text },
+  tip: { marginTop: 18, fontSize: 13, color: colors.secondary, textAlign: 'center' },
 });

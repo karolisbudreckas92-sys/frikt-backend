@@ -17,6 +17,9 @@ import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useNotifications } from '@/src/contexts/NotificationContext';
 import { clearNotificationBadge, syncBadgeWithUnreadCount } from '@/src/services/notifications';
+import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { EmptyState } from '@/src/components/ui/States';
+import { iconColors } from '@/src/theme/tokens';
 
 export default function Notifications() {
   const router = useRouter();
@@ -60,29 +63,47 @@ export default function Notifications() {
     loadNotifications();
   }, []);
 
-  const getIcon = (type: string) => {
+  const getIcon = (type: string): { name: string; bg: string } => {
     switch (type) {
       case 'new_relate':
-        return { name: 'heart', color: colors.relateActive };
+      case 'relate_added':
+        return { name: 'heart', bg: colors.button };
       case 'new_comment':
-        return { name: 'chatbubble', color: colors.primary };
+      case 'comment_posted':
+        return { name: 'chatbubble', bg: ICON_BLUE };
+      case 'comment_reply':
+        return { name: 'arrow-undo', bg: ICON_BLUE };
+      case 'local_new_frikt':
+      case 'weekly_summary':
+      case 'community_access':
+        return { name: 'people', bg: ICON_GREEN };
       case 'problem_trending':
-        return { name: 'trending-up', color: colors.accent };
+        return { name: 'trending-up', bg: colors.button };
       case 'new_follower':
-        return { name: 'person-add', color: colors.accent };
+        return { name: 'person-add', bg: ICON_PURPLE };
       case 'broadcast':
-        return { name: 'megaphone', color: colors.primary };
+        return { name: 'megaphone', bg: colors.button };
+      case 'badge_earned':
+        return { name: 'ribbon', bg: ICON_AMBER };
+      case 'needs_context':
+        return { name: 'help', bg: ICON_AMBER };
       case 'community_report':
-        return { name: 'flag', color: colors.error };
+      case 'admin_report':
+      case 'content_removed':
+        return { name: 'flag', bg: ICON_RED };
+      case 'new_feedback':
+        return { name: 'chatbox-ellipses', bg: ICON_PURPLE };
       default:
-        return { name: 'notifications', color: colors.textSecondary };
+        return { name: 'notifications', bg: ICON_GRAY };
     }
   };
 
-  const renderNotification = ({ item }: { item: any }) => {
+  const renderNotification = ({ item, index }: { item: any; index: number }) => {
     const icon = getIcon(item.type);
     const timeAgo = formatDistanceToNow(parseUTCDate(item.created_at), { addSuffix: true });
-    
+    const first = index === 0;
+    const last = index === notifications.length - 1;
+
     // Determine navigation based on notification type
     const handlePress = () => {
       if (item.type === 'new_follower') {
@@ -98,19 +119,20 @@ export default function Notifications() {
 
     return (
       <TouchableOpacity
-        style={[styles.notificationCard, !item.is_read && styles.unread]}
+        style={[styles.row, first && styles.rowFirst, last && styles.rowLast]}
         onPress={handlePress}
+        activeOpacity={0.6}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.is_read ? '' : 'Unread. '}${item.message}, ${timeAgo}`}
       >
-        <View style={[styles.iconContainer, { backgroundColor: icon.color + '20' }]}>
-          <Ionicons name={icon.name as any} size={20} color={icon.color} />
+        <View style={[styles.iconCircle, { backgroundColor: icon.bg }]}>
+          <Ionicons name={icon.name as any} size={17} color="#FFFFFF" />
         </View>
-        <View style={styles.notificationContent}>
-          <Text style={styles.notificationMessage}>{item.message}</Text>
-          <Text style={styles.notificationTime}>{timeAgo}</Text>
+        <View style={styles.rowContent}>
+          <Text style={[styles.message, !item.is_read && styles.messageUnread]}>{item.message}</Text>
+          <Text style={styles.time}>{timeAgo}</Text>
         </View>
-        {item.problem_id && (
-          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
-        )}
+        {!item.is_read ? <View style={styles.unreadDot} /> : null}
       </TouchableOpacity>
     );
   };
@@ -118,15 +140,17 @@ export default function Notifications() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.title}>Notifications</Text>
-          <View style={{ width: 32 }} />
-        </View>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary} />
+        <ScreenHeader title="Notifications" />
+        <View style={styles.skeleton} accessibilityLabel="Loading" accessible>
+          {[0, 1, 2, 3].map((i) => (
+            <View key={i} style={styles.skeletonRow}>
+              <View style={[styles.iconCircle, { backgroundColor: colors.fill }]} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <View style={[styles.skeletonBar, { width: '85%' }]} />
+                <View style={[styles.skeletonBar, { width: '35%' }]} />
+              </View>
+            </View>
+          ))}
         </View>
       </SafeAreaView>
     );
@@ -134,116 +158,128 @@ export default function Notifications() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={24} color={colors.text} />
-        </TouchableOpacity>
-        <Text style={styles.title}>Notifications</Text>
-        <View style={{ width: 32 }} />
-      </View>
+      <ScreenHeader title="Notifications" />
 
       <FlatList
         data={notifications}
         keyExtractor={(item) => item.id}
         renderItem={renderNotification}
+        ItemSeparatorComponent={() => (
+          <View style={styles.separatorWrap}>
+            <View style={styles.separator} />
+          </View>
+        )}
         contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
             onRefresh={() => loadNotifications(true)}
-            tintColor={colors.primary}
+            tintColor={colors.coral}
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Ionicons name="notifications-outline" size={64} color={colors.textMuted} />
-            <Text style={styles.emptyTitle}>No notifications</Text>
-            <Text style={styles.emptyText}>You&apos;ll see updates here</Text>
-          </View>
+          <EmptyState
+            title="No notifications yet"
+            message="Relates, comments and replies to your Frikts show up here."
+          />
         }
       />
     </SafeAreaView>
   );
 }
 
+const ICON_BLUE = iconColors.blue;
+const ICON_GREEN = iconColors.green;
+const ICON_PURPLE = iconColors.purple;
+const ICON_AMBER = iconColors.amber;
+const ICON_RED = iconColors.red;
+const ICON_GRAY = iconColors.gray;
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {
-    padding: 4,
-  },
-  title: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: colors.bg,
   },
   listContent: {
-    padding: 16,
+    paddingTop: 4,
+    paddingBottom: 40,
   },
-  notificationCard: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.surface,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
+    gap: 14,
+    backgroundColor: colors.card,
+    marginHorizontal: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    minHeight: 60,
   },
-  unread: {
-    borderLeftWidth: 3,
-    borderLeftColor: colors.primary,
+  rowFirst: {
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    paddingTop: 16,
   },
-  iconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
+  rowLast: {
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    paddingBottom: 16,
+  },
+  separatorWrap: {
+    backgroundColor: colors.card,
+    marginHorizontal: 16,
+  },
+  separator: {
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: colors.separator,
+    marginLeft: 16 + 32 + 14,
+  },
+  iconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  notificationContent: {
+  rowContent: {
     flex: 1,
-    marginLeft: 12,
   },
-  notificationMessage: {
-    fontSize: 14,
-    color: colors.text,
-    lineHeight: 20,
+  message: {
+    fontSize: 17,
+    lineHeight: 22,
+    color: colors.label,
   },
-  notificationTime: {
-    fontSize: 12,
-    color: colors.textMuted,
+  messageUnread: {
+    fontWeight: '600',
+  },
+  time: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+    marginTop: 2,
+  },
+  unreadDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: colors.coral,
+  },
+  skeleton: {
+    backgroundColor: colors.card,
+    borderRadius: 28,
+    marginHorizontal: 16,
     marginTop: 4,
+    paddingVertical: 8,
   },
-  emptyContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  skeletonRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 80,
+    gap: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
   },
-  emptyTitle: {
-    fontSize: 18,
-    fontFamily: fonts.semibold,
-    color: colors.text,
-    marginTop: 16,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    marginTop: 8,
+  skeletonBar: {
+    height: 14,
+    borderRadius: 7,
+    backgroundColor: colors.fill,
   },
 });

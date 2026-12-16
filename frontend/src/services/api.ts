@@ -202,8 +202,8 @@ class ApiService {
   }
 
   // Categories
-  async getCategories() {
-    const response = await this.client.get('/categories');
+  async getCategories(withCounts = false) {
+    const response = await this.client.get('/categories', withCounts ? { params: { counts: 1 } } : undefined);
     return response.data;
   }
 
@@ -336,9 +336,13 @@ class ApiService {
   }
 
   // Mission
+  /** Today's theme for the person's own day (it changes at their midnight). */
   async getMission() {
-    const response = await this.client.get('/mission');
-    return response.data;
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const response = await this.client.get('/mission', { params: { date } });
+    return response.data as { id: string; theme: string; prompt: string; category_id?: string; date: string; posted_today: number };
   }
 
   // User
