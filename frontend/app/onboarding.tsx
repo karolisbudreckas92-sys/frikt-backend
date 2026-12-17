@@ -12,10 +12,12 @@ import {
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '@/src/theme/colors';
 import Button from '@/src/components/ui/Button';
 import { GlassTextButton } from '@/src/components/ui/Glass';
+import { useAuth } from '@/src/context/AuthContext';
+import { markIntroSeen, setBrowsing } from '@/src/services/browse';
+import { useGoHome } from '@/src/hooks/useGoHome';
 
 const { width } = Dimensions.get('window');
 const CORAL = colors.coral;
@@ -44,13 +46,23 @@ const slides = [
 
 export default function Onboarding() {
   const router = useRouter();
+  const { user } = useAuth();
+  const goHome = useGoHome();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [pageHeight, setPageHeight] = useState(0);
   const flatListRef = useRef<FlatList>(null);
 
+  // The intro comes first, before any account: after it people land on the feed and are
+  // only asked to sign up when they want to post, relate or comment.
   const completeOnboarding = async () => {
-    await AsyncStorage.setItem('onboarding_complete', 'true');
-    router.replace('/(tabs)/home');
+    await markIntroSeen();
+    if (!user) await setBrowsing(true);
+    goHome();
+  };
+
+  const goToSignIn = async () => {
+    await markIntroSeen();
+    router.replace('/(auth)/login');
   };
 
   const goNext = () => {
@@ -116,6 +128,18 @@ export default function Onboarding() {
           testID={isLast ? 'onboarding-get-started-btn' : `onboarding-next-btn-${currentIndex}`}
           style={{ alignSelf: 'stretch' }}
         />
+        {!user ? (
+          <TouchableOpacity
+            onPress={goToSignIn}
+            style={styles.signInLink}
+            accessibilityRole="button"
+            testID="onboarding-sign-in-btn"
+          >
+            <Text style={styles.signInText}>
+              I already have an account · <Text style={styles.signInTextBold}>Sign In</Text>
+            </Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
     </SafeAreaView>
   );
@@ -165,6 +189,9 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 20,
   },
+  signInLink: { minHeight: 44, justifyContent: 'center', alignItems: 'center', marginTop: 6, paddingHorizontal: 12 },
+  signInText: { fontSize: 15, color: MUTED },
+  signInTextBold: { fontWeight: '600', color: colors.accentText },
   dot: {
     height: 8,
     borderRadius: 4,

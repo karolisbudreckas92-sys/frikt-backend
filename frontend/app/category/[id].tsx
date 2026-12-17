@@ -17,7 +17,7 @@ import ProblemCard from '@/src/components/ProblemCard';
 import { useAuth } from '@/src/context/AuthContext';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
-import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
 
 
@@ -31,13 +31,15 @@ export default function CategoryProblems() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
+  const [hasError, setHasError] = useState(false);
 
   const loadData = async (refresh = false) => {
     if (!id) return;
     
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
-    
+    setHasError(false);
+
     try {
       const [categoriesData, problemsData] = await Promise.all([
         api.getCategories(),
@@ -50,6 +52,8 @@ export default function CategoryProblems() {
       setIsFollowing(user?.followed_categories?.includes(id) || false);
     } catch (error) {
       console.error('Error loading category:', error);
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setHasError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -122,6 +126,8 @@ export default function CategoryProblems() {
         <ScreenHeader title={category?.name || 'Category'} />
         {isLoading ? (
           <SkeletonCards count={3} />
+        ) : hasError ? (
+          <ErrorState title="Couldn't load this category" onRetry={() => loadData()} />
         ) : (
           <EmptyState
             title="Category not found"

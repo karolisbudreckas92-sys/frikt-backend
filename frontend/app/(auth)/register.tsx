@@ -18,10 +18,14 @@ import { useAuth } from '@/src/context/AuthContext';
 import { colors, radius, fonts } from '@/src/theme/colors';
 import SocialSignInButtons from '@/src/components/SocialSignInButtons';
 import WordMark from '@/src/components/ui/WordMark';
+import { routeAfterSignIn } from '@/src/services/browse';
+import { friendlyError, isValidEmail } from '@/src/services/errors';
+import { useGoHome } from '@/src/hooks/useGoHome';
 
 export default function Register() {
   const router = useRouter();
   const { register } = useAuth();
+  const goHome = useGoHome();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -33,6 +37,10 @@ export default function Register() {
   const handleRegister = async () => {
     if (!email.trim() || !password.trim()) {
       setError('Enter your email and a password.');
+      return;
+    }
+    if (!isValidEmail(email)) {
+      setError('Check your email address.');
       return;
     }
     if (password !== confirmPassword) {
@@ -52,10 +60,11 @@ export default function Register() {
     setIsLoading(true);
     try {
       await register(email.trim(), password);
-      router.replace('/onboarding');
+      const next = await routeAfterSignIn();
+      if (next === '/onboarding') router.replace('/onboarding');
+      else goHome();
     } catch (error: any) {
-      const detail = error.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : "Couldn't create your account. Check your connection and try again.");
+      setError(friendlyError(error, "Couldn't create your account. Try again."));
     } finally {
       setIsLoading(false);
     }
@@ -85,10 +94,12 @@ export default function Register() {
 
             <SocialSignInButtons
               mode="register"
-              onSuccess={(signedInUser) =>
-                // Apple/Google may sign in an account that already exists: skip onboarding then
-                router.replace(signedInUser?.onboarding_completed ? '/(tabs)/home' : '/onboarding')
-              }
+              onSuccess={async (signedInUser) => {
+                // Apple/Google may sign in an account that already exists: skip the intro then
+                const next = await routeAfterSignIn(!!signedInUser?.onboarding_completed);
+                if (next === '/onboarding') router.replace('/onboarding');
+                else goHome();
+              }}
             />
 
             <View style={styles.group}>
@@ -148,24 +159,31 @@ export default function Register() {
               />
             </View>
 
-            <TouchableOpacity
-              style={styles.termsContainer}
-              onPress={() => setAcceptedTerms(!acceptedTerms)}
-              activeOpacity={0.7}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: acceptedTerms }}
-              data-testid="terms-checkbox"
-            >
-              <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
-                {acceptedTerms && <Ionicons name="checkmark" size={14} color={colors.onButton} />}
-              </View>
-              <Text style={styles.termsText}>
-                I accept the{' '}
-                <Text style={styles.termsLink} onPress={() => router.push('/terms')}>
-                  Terms & Conditions
-                </Text>
-              </Text>
-            </TouchableOpacity>
+            <View style={styles.termsRow}>
+              <TouchableOpacity
+                style={styles.termsToggle}
+                onPress={() => setAcceptedTerms(!acceptedTerms)}
+                activeOpacity={0.7}
+                accessibilityRole="checkbox"
+                accessibilityLabel="I accept the Terms & Conditions"
+                accessibilityState={{ checked: acceptedTerms }}
+                data-testid="terms-checkbox"
+              >
+                <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
+                  {acceptedTerms && <Ionicons name="checkmark" size={14} color={colors.onButton} />}
+                </View>
+                <Text style={styles.termsText}>I accept the Terms & Conditions</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => router.push('/terms')}
+                style={styles.termsRead}
+                accessibilityRole="link"
+                accessibilityLabel="Read the Terms & Conditions"
+                data-testid="terms-read"
+              >
+                <Text style={styles.termsLink}>Read</Text>
+              </TouchableOpacity>
+            </View>
 
             {error ? (
               <Text style={styles.errorText} accessibilityLiveRegion="polite">
@@ -221,7 +239,9 @@ const styles = StyleSheet.create({
   input: { minHeight: 52, paddingHorizontal: 18, paddingVertical: 14, fontSize: 17, color: colors.label },
   passwordRow: { flexDirection: 'row', alignItems: 'center', paddingRight: 6 },
   eyeButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  termsContainer: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, marginTop: 14, paddingHorizontal: 4 },
+  termsRow: { flexDirection: 'row', alignItems: 'center', marginTop: 14, paddingLeft: 4 },
+  termsToggle: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44 },
+  termsRead: { minWidth: 56, minHeight: 44, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
   checkbox: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: colors.secondary, alignItems: 'center', justifyContent: 'center' },
   checkboxChecked: { backgroundColor: colors.button, borderColor: colors.button },
   termsText: { flex: 1, fontSize: 15, lineHeight: 20, color: colors.label },

@@ -49,7 +49,7 @@ const REPORT_REASONS = [
 
 
 // Must match the server's minimum (CommentCreate.content min_length)
-const MIN_COMMENT_LENGTH = 10;
+const MIN_COMMENT_LENGTH = 2; // short replies like "Same!" are welcome
 
 export default function ProblemDetail() {
   const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
@@ -61,6 +61,8 @@ export default function ProblemDetail() {
   const [comments, setComments] = useState<any[]>([]);
   const [relatedProblems, setRelatedProblems] = useState<any[]>([]); // kept for backwards compat; unused
   const [isLoading, setIsLoading] = useState(true);
+  // true when the frikt couldn't be loaded because of the connection or the server (not "deleted")
+  const [loadFailed, setLoadFailed] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showReportModal, setShowReportModal] = useState(false);
@@ -93,6 +95,7 @@ export default function ProblemDetail() {
 
   const loadData = async () => {
     if (!id) return;
+    setLoadFailed(false);
     
     try {
       const [problemData, commentsData] = await Promise.all([
@@ -106,9 +109,11 @@ export default function ProblemDetail() {
       if (problemData.newly_awarded_badges && problemData.newly_awarded_badges.length > 0) {
         showCelebration(problemData.newly_awarded_badges);
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error loading problem:', error);
-      showToast("Couldn't load this Frikt. Check your connection and try again.", true);
+      const status = error?.response?.status;
+      // 404 / 403: it's gone or not for this person. Anything else: try again.
+      if (status !== 404 && status !== 403) setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -416,8 +421,11 @@ export default function ProblemDetail() {
   };
 
   const handleSaveEdit = async (commentId: string) => {
-    if (!editedContent.trim()) return;
-    
+    if (editedContent.trim().length < MIN_COMMENT_LENGTH) {
+      showToast(`Comment must be at least ${MIN_COMMENT_LENGTH} characters`, true);
+      return;
+    }
+
     try {
       await api.editComment(commentId, editedContent.trim());
       const newContent = editedContent.trim();
@@ -498,6 +506,23 @@ export default function ProblemDetail() {
     );
   }
 
+  if (!problem && loadFailed) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <ScreenHeader />
+        <EmptyState
+          title="Couldn't load this Frikt"
+          message="Check your connection and try again."
+          actionTitle="Try Again"
+          onAction={() => {
+            setIsLoading(true);
+            loadData();
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
+
   if (!problem) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
@@ -514,9 +539,10 @@ export default function ProblemDetail() {
 
   const timeAgo = formatTimeAgo(problem.created_at);
   const FREQ: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', rare: 'Rarely' };
+  // Zeros aren't shown: "0 Relates, 0 Comments" on a new frikt says nothing
   const stats = [
-    { value: String(problem.relates_count), label: problem.relates_count === 1 ? 'Relate' : 'Relates' },
-    { value: String(problem.comments_count), label: problem.comments_count === 1 ? 'Comment' : 'Comments' },
+    ...(problem.relates_count > 0 ? [{ value: String(problem.relates_count), label: problem.relates_count === 1 ? 'Relate' : 'Relates' }] : []),
+    ...(problem.comments_count > 0 ? [{ value: String(problem.comments_count), label: problem.comments_count === 1 ? 'Comment' : 'Comments' }] : []),
     ...(problem.frequency ? [{ value: FREQ[problem.frequency] || problem.frequency, label: 'How often' }] : []),
     ...(problem.pain_level ? [{ value: `${problem.pain_level}/5`, label: 'Pain' }] : []),
   ];
@@ -597,16 +623,20 @@ export default function ProblemDetail() {
           ) : null}
 
           {/* Signal summary: only what this frikt has */}
-          <View style={styles.statsCard}>
-            {stats.map((st, i) => (
-              <View key={st.label} style={[styles.statItem, i > 0 && styles.statDivider]}>
-                <Text style={styles.statValue} numberOfLines={1}>{st.value}</Text>
-                <Text style={styles.statLabel} numberOfLines={1}>{st.label}</Text>
-              </View>
-            ))}
-          </View>
+          {stats.length > 0 ? (
+            <View style={styles.statsCard}>
+              {stats.map((st, i) => (
+                <View key={st.label} style={[styles.statItem, i > 0 && styles.statDivider]}>
+                  <Text style={styles.statValue} numberOfLines={1}>{st.value}</Text>
+                  <Text style={styles.statLabel} numberOfLines={1}>{st.label}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
-          {/* I Relate + Save */}
+          {/* I Relate + Save. Nobody can relate to their own frikt (the server says no), so
+              the owner just sees the counts above. */}
+          {!isOwner ? (
           <View style={styles.primaryRow}>
             <Button
               title={problem.user_has_related ? 'You Relate' : 'I Relate'}
@@ -634,6 +664,7 @@ export default function ProblemDetail() {
               <Ionicons name={problem.user_has_saved ? 'bookmark' : 'bookmark-outline'} size={22} color={colors.coral} />
             </TouchableOpacity>
           </View>
+          ) : null}
 
           {/* Comments */}
           <View style={styles.commentsSection}>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -57,21 +57,24 @@ export default function Profile() {
     }
   };
 
-  useEffect(() => {
-    loadStats();
-    loadPendingReports();
-  }, [user, isAdmin]);
-
   // Refresh user data when screen comes into focus
   useEffect(() => {
     refreshUser();
   }, []);
 
   const [myCommunities, setMyCommunities] = useState<any[]>([]);
+  const [badgeRefresh, setBadgeRefresh] = useState(0);
+  const seenFirstFocus = useRef(false);
+  // Every time the tab comes back into view the numbers are re-read quietly (no spinner),
+  // so a Frikt posted or a badge earned elsewhere shows up without restarting the app
   useFocusEffect(
     useCallback(() => {
+      loadStats();
+      loadPendingReports();
       api.getCommunitiesMine().then((l: any) => setMyCommunities(Array.isArray(l) ? l : [])).catch(() => {});
-    }, [])
+      if (seenFirstFocus.current) setBadgeRefresh((n) => n + 1);
+      seenFirstFocus.current = true;
+    }, [user?.id, isAdmin])
   );
 
   const getDisplayName = () => {
@@ -142,7 +145,7 @@ export default function Profile() {
             onPress={() => router.push('/my-communities')}
             testID="my-communities-link"
           />
-          <BadgeSection />
+          <BadgeSection refreshKey={badgeRefresh} />
         </Group>
 
         {isAdmin ? (

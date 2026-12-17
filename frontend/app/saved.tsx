@@ -17,7 +17,7 @@ import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
-import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 
 
 export default function SavedProblems() {
@@ -25,16 +25,20 @@ export default function SavedProblems() {
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasError, setHasError] = useState(false);
 
   const loadSaved = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
-    
+    setHasError(false);
+
     try {
       const data = await api.getSavedProblems();
       setProblems(data);
     } catch (error) {
       console.error('Error loading saved:', error);
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setHasError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -112,10 +116,14 @@ export default function SavedProblems() {
           />
         }
         ListEmptyComponent={
-          <EmptyState
-            title="No saved Frikts"
-            message="Tap the bookmark on a Frikt to keep it here."
-          />
+          hasError ? (
+            <ErrorState title="Couldn't load your saved Frikts" onRetry={() => loadSaved()} />
+          ) : (
+            <EmptyState
+              title="No saved Frikts"
+              message="Tap the bookmark on a Frikt to keep it here."
+            />
+          )
         }
       />
     </SafeAreaView>

@@ -15,23 +15,28 @@ import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import ProblemCard from '@/src/components/ProblemCard';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
-import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
+import { showToast } from '@/src/services/toast';
 
 export default function MyPosts() {
   const router = useRouter();
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasError, setHasError] = useState(false);
 
   const loadMyPosts = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
-    
+    setHasError(false);
+
     try {
       const data = await api.getMyPosts();
       setProblems(data);
     } catch (error) {
       console.error('Error loading posts:', error);
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setHasError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -96,12 +101,16 @@ export default function MyPosts() {
           />
         }
         ListEmptyComponent={
-          <EmptyState
-            title="No Frikts yet"
-            message="Be the first to share a friction."
-            actionTitle="Drop a Frikt"
-            onAction={() => router.push('/new-frikt')}
-          />
+          hasError ? (
+            <ErrorState title="Couldn't load your Frikts" onRetry={() => loadMyPosts()} />
+          ) : (
+            <EmptyState
+              title="No Frikts yet"
+              message="Be the first to share a friction."
+              actionTitle="Drop a Frikt"
+              onAction={() => router.push('/new-frikt')}
+            />
+          )
         }
       />
     </SafeAreaView>
