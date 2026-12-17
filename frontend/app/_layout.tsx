@@ -1,12 +1,15 @@
 import React, { useEffect } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { View } from 'react-native';
+import { colors } from '@/src/theme/colors';
 import { AuthProvider, useAuth } from '@/src/context/AuthContext';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { usePushNotifications, syncBadgeWithUnreadCount } from '@/src/services/notifications';
 import PushPrompt from '@/src/components/PushPrompt';
 import { ActionSheetHost } from '@/src/components/ui/ActionSheet';
 import { setBrowsing } from '@/src/services/browse';
+import { openFromNotification } from '@/src/services/notificationRoute';
 import * as Notifications from 'expo-notifications';
 import { RootSiblingParent } from 'react-native-root-siblings';
 import { BadgeProvider } from '@/src/contexts/BadgeContext';
@@ -40,6 +43,10 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 // Debug: Show backend URL on first launch
 const BACKEND_URL = 'https://frikt-backend-production.up.railway.app';
 let hasShownDebug = false;
+
+// On iPad (and any wide window) the app keeps the width of a large phone, centered:
+// full-width cards and a full-width tab bar look stretched
+const MAX_CONTENT_WIDTH = 640;
 
 function RootLayoutNav() {
   const router = useRouter();
@@ -78,41 +85,51 @@ function RootLayoutNav() {
     };
   }, [user]);
 
+  // A notification tapped while the app is open or in the background
   useEffect(() => {
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const data = response.notification.request.content.data;
-      if (data?.problemId && user) {
-        router.push(`/problem/${data.problemId}`);
-      } else if (data?.communityId && user) {
-        // Weekly summary for community owners
-        router.push(`/community-dashboard/${data.communityId}`);
-      }
+      openFromNotification(router, response);
     });
-
     return () => subscription.remove();
-  }, [user]);
+  }, []);
+
+  // A notification tapped while the app was closed: the OS keeps that tap for us to read,
+  // because this screen didn't exist yet when it happened
+  useEffect(() => {
+    try {
+      const last = Notifications.getLastNotificationResponse();
+      if (last) {
+        openFromNotification(router, last);
+        Notifications.clearLastNotificationResponse?.();
+      }
+    } catch (e) {
+      console.warn('[layout] could not read the launch notification:', e);
+    }
+  }, []);
 
   return (
-    <>
-      <StatusBar style="auto" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="index" />
-        <Stack.Screen name="(auth)" />
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="problem/[id]" options={{ presentation: 'card' }} />
-        <Stack.Screen name="notifications" options={{ presentation: 'card' }} />
-        <Stack.Screen name="notification-settings" options={{ presentation: 'card' }} />
-        <Stack.Screen name="saved" options={{ presentation: 'card' }} />
-        <Stack.Screen name="my-posts" options={{ presentation: 'card' }} />
-        <Stack.Screen name="category/[id]" options={{ presentation: 'card' }} />
-        <Stack.Screen name="edit-profile" options={{ presentation: 'card' }} />
-        <Stack.Screen name="edit-problem" options={{ presentation: 'card' }} />
-        <Stack.Screen name="onboarding" options={{ presentation: 'card', gestureEnabled: false }} />
-        <Stack.Screen name="new-frikt" options={{ presentation: 'modal' }} />
-      </Stack>
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={{ flex: 1, width: '100%', maxWidth: MAX_CONTENT_WIDTH, alignSelf: 'center' }}>
+        <StatusBar style="auto" />
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="index" />
+          <Stack.Screen name="(auth)" />
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="problem/[id]" options={{ presentation: 'card' }} />
+          <Stack.Screen name="notifications" options={{ presentation: 'card' }} />
+          <Stack.Screen name="notification-settings" options={{ presentation: 'card' }} />
+          <Stack.Screen name="saved" options={{ presentation: 'card' }} />
+          <Stack.Screen name="my-posts" options={{ presentation: 'card' }} />
+          <Stack.Screen name="category/[id]" options={{ presentation: 'card' }} />
+          <Stack.Screen name="edit-profile" options={{ presentation: 'card' }} />
+          <Stack.Screen name="edit-problem" options={{ presentation: 'card' }} />
+          <Stack.Screen name="onboarding" options={{ presentation: 'card', gestureEnabled: false }} />
+          <Stack.Screen name="new-frikt" options={{ presentation: 'modal' }} />
+        </Stack>
+      </View>
       {user ? <PushPrompt /> : null}
       <ActionSheetHost />
-    </>
+    </View>
   );
 }
 

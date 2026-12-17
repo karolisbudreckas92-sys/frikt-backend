@@ -28,7 +28,6 @@ export default function Register() {
   const goHome = useGoHome();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -41,10 +40,6 @@ export default function Register() {
     }
     if (!isValidEmail(email)) {
       setError('Check your email address.');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setError("The passwords don't match. Type the same password twice.");
       return;
     }
     if (password.length < 6) {
@@ -70,8 +65,7 @@ export default function Register() {
     }
   };
 
-  const isFormValid =
-    email.trim() && password.trim() && confirmPassword && password === confirmPassword && acceptedTerms;
+  const isFormValid = email.trim() && password.trim() && acceptedTerms;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -90,7 +84,7 @@ export default function Register() {
 
           <View style={styles.form}>
             <Text style={styles.title}>Create account</Text>
-            <Text style={styles.subtitle}>One tap. No name needed.</Text>
+            <Text style={styles.subtitle}>Anonymous by default. No name needed.</Text>
 
             <SocialSignInButtons
               mode="register"
@@ -130,6 +124,8 @@ export default function Register() {
                   autoCorrect={false}
                   autoComplete="new-password"
                   textContentType="newPassword"
+                  returnKeyType="go"
+                  onSubmitEditing={handleRegister}
                   accessibilityLabel="Password"
                   data-testid="register-password"
                 />
@@ -142,21 +138,6 @@ export default function Register() {
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
                 </TouchableOpacity>
               </View>
-              <View style={styles.separator} />
-              <TextInput
-                style={styles.input}
-                placeholder="Confirm Password"
-                placeholderTextColor={colors.secondary}
-                value={confirmPassword}
-                onChangeText={(t) => { setConfirmPassword(t); if (error) setError(''); }}
-                secureTextEntry={!showPassword}
-                autoCapitalize="none"
-                autoCorrect={false}
-                autoComplete="new-password"
-                textContentType="newPassword"
-                accessibilityLabel="Confirm password"
-                data-testid="register-confirm"
-              />
             </View>
 
             <View style={styles.termsRow}>

@@ -27,12 +27,15 @@ interface ProblemCardProps {
   problem: Problem;
   onPress: () => void;
   onRelate: () => void;
+  /** First-time tip under the heart: "Tap if this bugs you too" */
+  showRelateHint?: boolean;
+  onRelateHintDone?: () => void;
   // Inside a community screen the tag is redundant (you already know where you are)
   hideCommunityTag?: boolean;
 }
 
 /** Feed card: chip + time (+ community), title, snippet, Relate · Comments · Share. */
-export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false }: ProblemCardProps) {
+export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false, showRelateHint = false, onRelateHintDone }: ProblemCardProps) {
   const { user } = useAuth();
   // Nobody can relate to their own frikt: the owner sees the count without a button
   const isMine = !!user && !!problem.user_id && problem.user_id === user.id;
@@ -86,6 +89,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           style={[styles.pill, related && styles.pillActive]}
           onPress={() => {
             tapHaptic();
+            onRelateHintDone?.();
             onRelate();
           }}
           accessibilityRole="button"
@@ -118,6 +122,20 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           </TouchableOpacity>
         ) : null}
       </View>
+
+      {showRelateHint && !isMine ? (
+        <TouchableOpacity
+          style={styles.hint}
+          onPress={onRelateHintDone}
+          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          accessibilityRole="button"
+          accessibilityLabel="Tip: tap the heart if this bugs you too. Tap to dismiss."
+          testID={`relate-hint-${problem.id}`}
+        >
+          <Ionicons name="arrow-up" size={13} color={colors.accentText} />
+          <Text style={styles.hintText}>Tap if this bugs you too</Text>
+        </TouchableOpacity>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -149,6 +167,19 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  hint: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    marginTop: 10,
+    marginLeft: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: colors.tint,
+  },
+  hintText: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.accentText },
   // The owner's own count: no pill, so it doesn't look tappable
   countOnly: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 6, paddingRight: 10 },
   pillActive: { backgroundColor: colors.tint },

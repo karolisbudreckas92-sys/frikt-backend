@@ -18,7 +18,9 @@ import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { maybeAskForPush } from '@/src/services/notifications';
 import { takePendingLink } from '@/src/services/pendingLink';
+import { setHomeReady } from '@/src/services/notificationRoute';
 import { useAuth } from '@/src/context/AuthContext';
+import { useRelateHint } from '@/src/hooks/useRelateHint';
 import { requireAccount } from '@/src/services/browse';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
@@ -64,11 +66,14 @@ export default function Home() {
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<ViewMode>('global');
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
-  // A link opened before having an account (community, frikt, claim): open it now
+  // A link opened before having an account (community, frikt, claim) or a notification
+  // tapped while the app was closed: open it now that Home is on screen
   useEffect(() => {
+    setHomeReady(true);
     takePendingLink().then((path) => {
       if (path) setTimeout(() => router.push(path as any), 300);
     });
+    return () => setHomeReady(false);
   }, []);
   useEffect(() => {
     if (viewParam === 'comm' || viewParam === 'global') {
@@ -85,6 +90,7 @@ export default function Home() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasError, setHasError] = useState(false);
   const hasTrackedVisit = useRef(false);
+  const { hintProblemId, dismissRelateHint } = useRelateHint(problems, user?.id);
 
   // Comm state
   const [myCommunities, setMyCommunities] = useState<any[]>([]);
@@ -540,8 +546,11 @@ export default function Home() {
               problem={item}
               onPress={() => router.push(`/problem/${item.id}`)}
               onRelate={() => handleRelate(item.id, item.user_has_related)}
+              showRelateHint={item.id === hintProblemId}
+              onRelateHintDone={dismissRelateHint}
             />
           )}
+          extraData={hintProblemId}
           ListHeaderComponent={renderGlobalHeader}
           ListEmptyComponent={renderEmpty}
           refreshControl={

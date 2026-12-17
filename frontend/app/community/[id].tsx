@@ -16,6 +16,8 @@ import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, radius, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import { useAuth } from '@/src/context/AuthContext';
+import { useRelateHint } from '@/src/hooks/useRelateHint';
 import { maybeAskForPush } from '@/src/services/notifications';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
@@ -33,8 +35,10 @@ const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: '
 export default function CommunityDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
+  const { user } = useAuth();
   const [community, setCommunity] = useState<any>(null);
   const [problems, setProblems] = useState<any[]>([]);
+  const { hintProblemId, dismissRelateHint } = useRelateHint(problems, user?.id);
   const [sortBy, setSortBy] = useState<SortType>('new');
   // Category filter (community frikts now have categories)
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
@@ -403,6 +407,8 @@ export default function CommunityDetail() {
                 onPress={() => router.push(`/problem/${item.id}`)}
                 onRelate={() => handleRelate(item.id, item.user_has_related)}
                 hideCommunityTag
+                showRelateHint={item.id === hintProblemId && community?.read_mode !== 'owner'}
+                onRelateHintDone={dismissRelateHint}
               />
             ))
           ) : feedError ? (
