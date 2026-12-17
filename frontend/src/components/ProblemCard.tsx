@@ -5,9 +5,11 @@ import { colors } from '../theme/colors';
 import { formatTimeAgo } from '../utils/formatTimeAgo';
 import CategoryChip from './ui/CategoryChip';
 import { tapHaptic } from '../services/haptics';
+import { useAuth } from '../context/AuthContext';
 
 interface Problem {
   id: string;
+  user_id?: string;
   title: string;
   category_id?: string;
   category_name: string;
@@ -31,6 +33,9 @@ interface ProblemCardProps {
 
 /** Feed card: chip + time (+ community), title, snippet, Relate · Comments · Share. */
 export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false }: ProblemCardProps) {
+  const { user } = useAuth();
+  // Nobody can relate to their own frikt: the owner sees the count without a button
+  const isMine = !!user && !!problem.user_id && problem.user_id === user.id;
   const timeAgo = formatTimeAgo(problem.created_at);
   const snippet = (problem.when_happens || '').trim();
   const related = problem.user_has_related;
@@ -66,6 +71,17 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
       ) : null}
 
       <View style={styles.actions}>
+        {isMine ? (
+          <View
+            style={styles.countOnly}
+            accessible
+            accessibilityLabel={`${problem.relates_count} ${problem.relates_count === 1 ? 'person relates' : 'people relate'} to your frikt`}
+            testID={`relate-count-${problem.id}`}
+          >
+            <Ionicons name="heart-outline" size={20} color={colors.secondary} />
+            <Text style={styles.pillText}>{problem.relates_count}</Text>
+          </View>
+        ) : (
         <TouchableOpacity
           style={[styles.pill, related && styles.pillActive]}
           onPress={() => {
@@ -78,8 +94,11 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           testID={`relate-${problem.id}`}
         >
           <Ionicons name={related ? 'heart' : 'heart-outline'} size={20} color={related ? colors.coral : colors.secondary} />
-          <Text style={[styles.pillText, related && styles.pillTextActive]}>{problem.relates_count}</Text>
+          {problem.relates_count > 0 ? (
+            <Text style={[styles.pillText, related && styles.pillTextActive]}>{problem.relates_count}</Text>
+          ) : null}
         </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={styles.pill}
@@ -88,7 +107,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           accessibilityLabel={`${problem.comments_count} comments`}
         >
           <Ionicons name="chatbubble-outline" size={18} color={colors.secondary} />
-          <Text style={styles.pillText}>{problem.comments_count}</Text>
+          {problem.comments_count > 0 ? <Text style={styles.pillText}>{problem.comments_count}</Text> : null}
         </TouchableOpacity>
 
         <View style={{ flex: 1 }} />
@@ -121,13 +140,17 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 14 },
   pill: {
     minHeight: 44,
+    minWidth: 52,
     paddingHorizontal: 16,
     borderRadius: 22,
     backgroundColor: colors.fill,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'center',
     gap: 8,
   },
+  // The owner's own count: no pill, so it doesn't look tappable
+  countOnly: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 6, paddingRight: 10 },
   pillActive: { backgroundColor: colors.tint },
   pillText: { fontSize: 15, fontWeight: '600', color: colors.secondary },
   pillTextActive: { color: colors.accentText },

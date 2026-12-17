@@ -16,9 +16,10 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useAuth } from '@/src/context/AuthContext';
 import { colors, fonts} from '@/src/theme/colors';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import SocialSignInButtons from '@/src/components/SocialSignInButtons';
-import { setBrowsing } from '@/src/services/browse';
+import { setBrowsing, markIntroSeen } from '@/src/services/browse';
+import { friendlyError, isValidEmail } from '@/src/services/errors';
+import { useGoHome } from '@/src/hooks/useGoHome';
 import WordMark from '@/src/components/ui/WordMark';
 
 // Custom Logo Mark Component - exact brand specs from SVG
@@ -27,6 +28,7 @@ import WordMark from '@/src/components/ui/WordMark';
 export default function Login() {
   const router = useRouter();
   const { login } = useAuth();
+  const goHome = useGoHome();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,21 +40,19 @@ export default function Login() {
       setError('Enter your email and password.');
       return;
     }
+    if (!isValidEmail(email)) {
+      setError('Check your email address.');
+      return;
+    }
     setError('');
 
     setIsLoading(true);
     try {
       await login(email.trim(), password);
-      await AsyncStorage.setItem('onboarding_complete', 'true');
-      router.replace('/(tabs)/home');
+      await markIntroSeen();
+      goHome();
     } catch (error: any) {
-      console.log('Login error:', JSON.stringify(error, null, 2));
-      const detail = error.response?.data?.detail;
-      setError(
-        typeof detail === 'string'
-          ? detail
-          : "Couldn't sign in. Check your connection and try again."
-      );
+      setError(friendlyError(error, "Couldn't sign in. Try again."));
     } finally {
       setIsLoading(false);
     }
@@ -85,8 +85,8 @@ export default function Login() {
                   router.replace('/onboarding');
                   return;
                 }
-                await AsyncStorage.setItem('onboarding_complete', 'true');
-                router.replace('/(tabs)/home');
+                await markIntroSeen();
+                goHome();
               }}
             />
 
@@ -169,7 +169,7 @@ export default function Login() {
             <TouchableOpacity
               onPress={async () => {
                 await setBrowsing(true);
-                router.replace('/(tabs)/home');
+                goHome();
               }}
               style={styles.browseButton}
               accessibilityRole="button"

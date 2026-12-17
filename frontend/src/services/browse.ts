@@ -40,3 +40,32 @@ export function requireAccount(user: any, router: { push: (p: any) => void }, ac
   );
   return false;
 }
+
+/**
+ * The 3-screen intro is shown once per device, before anything else. After it people land
+ * on the feed without an account (see Onboarding), so the flag outlives sign-out.
+ */
+const INTRO_KEY = 'onboarding_complete';
+
+export async function hasSeenIntro(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(INTRO_KEY)) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export async function markIntroSeen(): Promise<void> {
+  try {
+    await AsyncStorage.setItem(INTRO_KEY, 'true');
+  } catch {}
+}
+
+/**
+ * Where to go right after sign-up / sign-in: straight to the feed when the intro was
+ * already seen on this device (or the account finished it before), otherwise the intro.
+ */
+export async function routeAfterSignIn(accountFinishedIntro?: boolean): Promise<'/(tabs)/home' | '/onboarding'> {
+  if (accountFinishedIntro) return '/(tabs)/home';
+  return (await hasSeenIntro()) ? '/(tabs)/home' : '/onboarding';
+}

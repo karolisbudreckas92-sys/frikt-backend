@@ -24,7 +24,7 @@ import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
 import MissionBanner from '@/src/components/MissionBanner';
 import WordMark from '@/src/components/ui/WordMark';
-import { GlassButton } from '@/src/components/ui/Glass';
+import { GlassButton, GlassTextButton } from '@/src/components/ui/Glass';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
 import Button from '@/src/components/ui/Button';
 import { Group, SectionHeader } from '@/src/components/ui/GroupedList';
@@ -77,6 +77,9 @@ export default function Home() {
     }
   }, [viewParam]);
   const [feed, setFeed] = useState<FeedType>('new');
+  // The server picks the layout: a single "Top" list while the feed is quiet, For You /
+  // Trending / New once enough people are posting. null = not known yet.
+  const [homeMode, setHomeMode] = useState<'top' | 'new' | null>(null);
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -127,8 +130,14 @@ export default function Home() {
     setHasError(false);
 
     try {
-      const data = await api.getProblems(feed);
-      setProblems(data);
+      if (feed === 'new') {
+        const data = await api.getHomeFeed();
+        setHomeMode(data.mode === 'top' ? 'top' : 'new');
+        setProblems(Array.isArray(data.problems) ? data.problems : []);
+      } else {
+        const data = await api.getProblems(feed);
+        setProblems(data);
+      }
     } catch (error) {
       console.error('Error loading Frikts:', error);
       setHasError(true);
@@ -290,23 +299,27 @@ export default function Home() {
     <View>
       {renderToggle()}
       <MissionBanner />
-      <View style={styles.feedTabs} accessibilityRole="tablist">
-        {FEEDS.map((f) => {
-          const on = feed === f.value;
-          return (
-            <TouchableOpacity
-              key={f.value}
-              style={[styles.feedTab, on && styles.feedTabOn]}
-              onPress={() => setFeed(f.value)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              hitSlop={{ top: 4, bottom: 4 }}
-            >
-              <Text style={[styles.feedTabText, on && styles.feedTabTextOn]}>{f.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
+      {homeMode === 'top' ? (
+        <Text style={styles.topTitle} accessibilityRole="header">Top</Text>
+      ) : homeMode === 'new' ? (
+        <View style={styles.feedTabs} accessibilityRole="tablist">
+          {FEEDS.map((f) => {
+            const on = feed === f.value;
+            return (
+              <TouchableOpacity
+                key={f.value}
+                style={[styles.feedTab, on && styles.feedTabOn]}
+                onPress={() => setFeed(f.value)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: on }}
+                hitSlop={{ top: 4, bottom: 4 }}
+              >
+                <Text style={[styles.feedTabText, on && styles.feedTabTextOn]}>{f.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      ) : null}
       {isLoading ? <SkeletonCards /> : null}
     </View>
   );
@@ -422,7 +435,9 @@ export default function Home() {
       {!commLoaded ? (
         <SkeletonCards count={1} />
       ) : exploreCommunities.length === 0 ? (
-        <Text style={styles.note}>No public communities found.</Text>
+        <Text style={styles.note}>
+          {exploreSearch.trim() ? 'No communities match your search.' : 'No public communities yet. Create the first one.'}
+        </Text>
       ) : (
         <Group>
           {exploreCommunities.map((c: any) => {
@@ -496,13 +511,22 @@ export default function Home() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.header}>
         <WordMark size={34} />
-        <GlassButton
-          icon="notifications-outline"
-          label="Notifications"
-          badge={unreadCount}
-          onPress={() => { if (requireAccount(user, router, 'get notifications')) router.push('/notifications'); }}
-          testID="home-bell"
-        />
+        {user ? (
+          <GlassButton
+            icon="notifications-outline"
+            label="Notifications"
+            badge={unreadCount}
+            onPress={() => router.push('/notifications')}
+            testID="home-bell"
+          />
+        ) : (
+          <GlassTextButton
+            title="Sign In"
+            primary
+            onPress={() => router.push('/(auth)/login')}
+            testID="home-sign-in"
+          />
+        )}
       </View>
 
       {viewMode === 'comm' ? (
@@ -545,6 +569,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   toggle: { marginHorizontal: 16 },
+  topTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, marginHorizontal: 20, marginTop: 20, marginBottom: 4 },
   feedTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 18, marginBottom: 2 },
   feedTab: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center' },
   feedTabOn: { backgroundColor: colors.fill },

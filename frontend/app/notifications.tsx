@@ -18,7 +18,8 @@ import { api } from '@/src/services/api';
 import { useNotifications } from '@/src/contexts/NotificationContext';
 import { clearNotificationBadge, syncBadgeWithUnreadCount } from '@/src/services/notifications';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
-import { EmptyState } from '@/src/components/ui/States';
+import { EmptyState, ErrorState } from '@/src/components/ui/States';
+import { showToast } from '@/src/services/toast';
 import { iconColors } from '@/src/theme/tokens';
 
 export default function Notifications() {
@@ -26,17 +27,21 @@ export default function Notifications() {
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [hasError, setHasError] = useState(false);
   const { markAllAsRead } = useNotifications();
 
   const loadNotifications = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
-    
+    setHasError(false);
+
     try {
       const data = await api.getNotifications();
       setNotifications(data.notifications);
     } catch (error) {
       console.error('Error loading notifications:', error);
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setHasError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -178,10 +183,14 @@ export default function Notifications() {
           />
         }
         ListEmptyComponent={
-          <EmptyState
-            title="No notifications yet"
-            message="Relates, comments and replies to your Frikts show up here."
-          />
+          hasError ? (
+            <ErrorState title="Couldn't load notifications" onRetry={() => loadNotifications()} />
+          ) : (
+            <EmptyState
+              title="No notifications yet"
+              message="Relates, comments and replies to your Frikts show up here."
+            />
+          )
         }
       />
     </SafeAreaView>

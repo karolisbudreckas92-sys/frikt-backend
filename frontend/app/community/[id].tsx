@@ -23,7 +23,7 @@ import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
 import Button from '@/src/components/ui/Button';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
-import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
 
 type SortType = 'trending' | 'new' | 'top';
@@ -41,6 +41,9 @@ export default function CommunityDetail() {
   const [availableCats, setAvailableCats] = useState<{ id: string; name: string }[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  // 'error' = the community itself couldn't be loaded; 'missing' = it was deleted
+  const [loadIssue, setLoadIssue] = useState<null | 'error' | 'missing'>(null);
+  const [feedError, setFeedError] = useState(false);
 
   // For private communities without access
   const [codeInput, setCodeInput] = useState('');
@@ -49,6 +52,7 @@ export default function CommunityDetail() {
   const loadCommunity = useCallback(async () => {
     try {
       const data = await api.getCommunity(id!);
+      setLoadIssue(null);
       setCommunity(data);
     } catch (error: any) {
       // 403 → private without access → we already handle that with has_access flag in detail,
@@ -56,13 +60,17 @@ export default function CommunityDetail() {
       if (error.response?.status === 403) {
         setCommunity({ id, requires_code: true, has_access: false, name: 'Private community' });
       } else {
-        showToast('Failed to load community', true);
+        // Stop the loading skeleton: show what happened, with a way to retry
+        setLoadIssue(error.response?.status === 404 ? 'missing' : 'error');
+        setIsLoading(false);
+        setIsRefreshing(false);
       }
     }
   }, [id]);
 
   const loadFeed = useCallback(async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
+    setFeedError(false);
     try {
       const data = await api.getProblems('local', categoryFilter || undefined, undefined, 0, id, sortBy);
       setProblems(data);
@@ -75,7 +83,7 @@ export default function CommunityDetail() {
         setAvailableCats(Array.from(seen, ([cid, name]) => ({ id: cid, name })));
       }
     } catch (error) {
-      // Community might be private without access; silently keep problems empty.
+      setFeedError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -340,6 +348,26 @@ export default function CommunityDetail() {
     );
   }
 
+  if (!community && loadIssue) {
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <ScreenHeader />
+        {loadIssue === 'missing' ? (
+          <EmptyState title="This community isn't here anymore" message="It may have been deleted by its owner." />
+        ) : (
+          <ErrorState
+            title="Couldn't load this community"
+            onRetry={() => {
+              setLoadIssue(null);
+              setIsLoading(true);
+              loadCommunity();
+            }}
+          />
+        )}
+      </SafeAreaView>
+    );
+  }
+
   const canView = community && (!community.requires_code || community.has_access !== false);
 
   return (
@@ -377,6 +405,8 @@ export default function CommunityDetail() {
                 hideCommunityTag
               />
             ))
+          ) : feedError ? (
+            <ErrorState title="Couldn't load the frikts" onRetry={() => { setIsLoading(true); loadFeed(); }} />
           ) : (
             <EmptyState title="No frikts yet" message="Be the first to share a friction." actionTitle="Drop a Frikt" onAction={handlePost} />
           )}

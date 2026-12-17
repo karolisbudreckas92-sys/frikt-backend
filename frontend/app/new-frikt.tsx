@@ -42,7 +42,9 @@ export default function NewFrikt() {
       }
     }, 60);
     if (newlyAwardedBadges && newlyAwardedBadges.length > 0) {
-      setTimeout(() => showCelebration(newlyAwardedBadges), 900);
+      // The first frikt always earns a badge: ask about notifications once it is closed,
+      // otherwise the person would never be asked at the best moment
+      setTimeout(() => showCelebration(newlyAwardedBadges, () => setTimeout(() => maybeAskForPush('post'), 500)), 900);
     } else {
       setTimeout(() => maybeAskForPush('post'), 1500);
     }

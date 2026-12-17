@@ -3,6 +3,9 @@ import axios, { AxiosInstance } from 'axios';
 // Production backend URL - HARDCODED for reliability
 const BASE_URL = 'https://frikt-backend-production.up.railway.app';
 
+// Feed reads give up after 15 s (and are retried once), so a stuck server never leaves a blank screen
+const FEED_TIMEOUT_MS = 15000;
+
 // Log the URL being used (for debugging)
 console.log('[API] Using backend URL:', BASE_URL);
 
@@ -34,8 +37,15 @@ class ApiService {
         console.log('[API] Response OK:', response.status);
         return response;
       },
-      (error) => {
+      async (error) => {
         console.log('[API] Error:', error.message);
+        // A cold-starting server or a network blip: give plain reads one more try before
+        // the screen shows an error. Writes are never repeated.
+        const cfg: any = error?.config;
+        if (cfg && !error.response && (cfg.method || 'get').toLowerCase() === 'get' && !cfg.__retried) {
+          cfg.__retried = true;
+          return this.client.request(cfg);
+        }
         if (error.response) {
           console.log('[API] Error status:', error.response.status);
           console.log('[API] Error data:', JSON.stringify(error.response.data));
@@ -94,8 +104,8 @@ class ApiService {
     return response.data;
   }
 
-  async getMe() {
-    const response = await this.client.get('/auth/me');
+  async getMe(timeoutMs?: number) {
+    const response = await this.client.get('/auth/me', timeoutMs ? { timeout: timeoutMs } : undefined);
     return response.data;
   }
 
@@ -214,8 +224,14 @@ class ApiService {
     if (search) params.search = search;
     if (communityId) params.community_id = communityId;
     if (sortBy) params.sort_by = sortBy;
-    const response = await this.client.get('/problems', { params });
+    const response = await this.client.get('/problems', { params, timeout: FEED_TIMEOUT_MS });
     return response.data;
+  }
+
+  // Home feed: the server decides between a single "top" list (quiet feed) and "new".
+  async getHomeFeed(limit: number = 50) {
+    const response = await this.client.get('/feed/home', { params: { limit }, timeout: FEED_TIMEOUT_MS });
+    return response.data as { mode: 'top' | 'new'; problems: any[] };
   }
 
   async getProblem(id: string) {

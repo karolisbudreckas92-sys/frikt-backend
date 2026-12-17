@@ -11,6 +11,7 @@ import { requireAccount } from '@/src/services/browse';
 import { LargeTitle } from '@/src/components/ui/ScreenHeader';
 import { tapHaptic } from '@/src/services/haptics';
 import { showToast } from '@/src/services/toast';
+import { ErrorState } from '@/src/components/ui/States';
 
 export default function Categories() {
   const router = useRouter();
@@ -19,6 +20,7 @@ export default function Categories() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [followedCategories, setFollowedCategories] = useState<string[]>([]);
+  const [hasError, setHasError] = useState(false);
 
   // Sync local state with user's followed categories
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function Categories() {
   const loadCategories = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
+    setHasError(false);
 
     try {
       const data = await api.getCategories(true);
@@ -37,6 +40,8 @@ export default function Categories() {
       setCategories((Array.isArray(data) ? data : []).filter((c: any) => c.id !== 'local'));
     } catch (error) {
       console.error('Error loading categories:', error);
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setHasError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -108,7 +113,7 @@ export default function Categories() {
         <Text style={styles.name} numberOfLines={2}>
           {item.name}
         </Text>
-        {count !== null ? (
+        {count !== null && count > 0 ? (
           <Text style={styles.count}>
             {count} {count === 1 ? 'Frikt' : 'Frikts'}
             {isFollowing ? ' · Following' : ''}
@@ -143,6 +148,8 @@ export default function Categories() {
                 <View key={i} style={[styles.card, styles.skeletonCard]} />
               ))}
             </View>
+          ) : hasError ? (
+            <ErrorState title="Couldn't load categories" onRetry={() => loadCategories()} />
           ) : null
         }
         contentContainerStyle={styles.listContent}

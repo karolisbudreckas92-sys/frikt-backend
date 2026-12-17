@@ -14,7 +14,6 @@ import { NotificationProvider } from '@/src/contexts/NotificationContext';
 import { useFonts } from 'expo-font';
 import * as Font from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
-import { Alert, Platform } from 'react-native';
 import * as Sentry from '@sentry/react-native';
 
 // Initialize Sentry BEFORE anything else
@@ -26,18 +25,12 @@ Sentry.init({
   enabled: !__DEV__, // Only send in production builds
 });
 
-// Catch native crashes globally and show them
+// Log crashes, then hand them to the previous handler (Sentry reports them). People never
+// see a debug dialog: the app either recovers or restarts.
 if ((global as any).ErrorUtils) {
   const defaultHandler = (global as any).ErrorUtils.getGlobalHandler();
   (global as any).ErrorUtils.setGlobalHandler((error: any, isFatal: boolean) => {
     console.error('[NATIVE CRASH]', isFatal ? 'FATAL' : 'NON-FATAL', error?.message || error);
-    if (isFatal && Platform.OS !== 'web') {
-      Alert.alert(
-        'App Error (Debug)',
-        `${error?.message || error}\n\nStack: ${error?.stack?.substring(0, 500) || 'none'}`,
-        [{ text: 'OK' }]
-      );
-    }
     defaultHandler(error, isFatal);
   });
 }

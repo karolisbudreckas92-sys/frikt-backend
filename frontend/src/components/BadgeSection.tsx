@@ -501,7 +501,8 @@ function BadgesModal({
 }
 
 // Main Export - Button for Profile
-export function BadgeSection() {
+// `refreshKey` changes when the screen comes back into view: the badge count is re-read quietly
+export function BadgeSection({ refreshKey = 0 }: { refreshKey?: number }) {
   const [badgeData, setBadgeData] = useState<BadgeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -526,7 +527,7 @@ export function BadgeSection() {
 
     loadBadges();
     return () => { mounted = false; };
-  }, []);
+  }, [refreshKey]);
 
   if (loading || error || !badgeData) {
     return <Row title="Badges" icon="ribbon" iconBg="#B25000" value={loading ? '…' : ''} testID="badges-row" />;

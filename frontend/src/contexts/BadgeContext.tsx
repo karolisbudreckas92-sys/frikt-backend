@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useCallback, useRef, ReactNode } from 'react';
 import { CelebrationModal } from '../components/CelebrationModal';
 import { api } from '../services/api';
 
@@ -11,7 +11,8 @@ interface Badge {
 }
 
 interface BadgeContextType {
-  showCelebration: (badges: Badge[]) => void;
+  /** `onClosed` runs once the person has dismissed the last badge (e.g. to ask for push permission). */
+  showCelebration: (badges: Badge[], onClosed?: () => void) => void;
   trackVisit: () => Promise<Badge[]>;
   checkPendingBadges: () => Promise<Badge[]>;
 }
@@ -22,9 +23,11 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   const [badgeQueue, setBadgeQueue] = useState<Badge[]>([]);
   const [currentBadge, setCurrentBadge] = useState<Badge | null>(null);
   const [showModal, setShowModal] = useState(false);
+  const onClosedRef = useRef<(() => void) | null>(null);
 
-  const showCelebration = useCallback((badges: Badge[]) => {
+  const showCelebration = useCallback((badges: Badge[], onClosed?: () => void) => {
     if (badges.length === 0) return;
+    if (onClosed) onClosedRef.current = onClosed;
 
     // If no modal is showing, show the first badge immediately
     if (!showModal && !currentBadge) {
@@ -49,6 +52,11 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
       // No more badges, close the modal
       setShowModal(false);
       setCurrentBadge(null);
+      const done = onClosedRef.current;
+      onClosedRef.current = null;
+      if (done) {
+        try { done(); } catch (e) { console.warn('[badges] onClosed failed:', e); }
+      }
     }
   }, [badgeQueue]);
 

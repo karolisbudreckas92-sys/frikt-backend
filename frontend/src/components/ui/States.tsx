@@ -24,6 +24,19 @@ export function EmptyState({
   );
 }
 
+/** A load that failed. Never show "nothing here yet" for it: say what happened and offer a retry. */
+export function ErrorState({
+  title = "Couldn't load this",
+  message = 'Check your connection and try again.',
+  onRetry,
+}: {
+  title?: string;
+  message?: string;
+  onRetry: () => void;
+}) {
+  return <EmptyState title={title} message={message} actionTitle="Try Again" onAction={onRetry} />;
+}
+
 /** Loading placeholders shaped like Frikt cards (instead of a full-screen spinner). */
 export function SkeletonCards({ count = 3 }: { count?: number }) {
   const opacity = useRef(new Animated.Value(0.55)).current;

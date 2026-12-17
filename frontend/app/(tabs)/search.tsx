@@ -115,6 +115,7 @@ export default function Search() {
     } catch (error) {
       console.error('Error loading communities:', error);
       setCommunitiesResults([]);
+      showToast("Couldn't search. Check your connection and try again.", true);
     } finally {
       setIsLoading(false);
     }
@@ -179,6 +180,7 @@ export default function Search() {
       }
     } catch (error) {
       console.error('Error searching:', error);
+      showToast("Couldn't search. Check your connection and try again.", true);
     } finally {
       setIsLoading(false);
     }

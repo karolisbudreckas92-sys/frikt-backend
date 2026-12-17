@@ -94,40 +94,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Use SecureStore for token (sensitive), AsyncStorage for user data (non-sensitive)
       const storedToken = await getSecureToken();
       const storedUser = await AsyncStorage.getItem('auth_user');
-      
+
       if (storedToken && storedUser) {
+        // Open the app right away with the cached session. The server check below runs in
+        // the background so a slow or waking-up server never blocks the first screen.
         setToken(storedToken);
         setUser(JSON.parse(storedUser));
         api.setToken(storedToken);
-        
-        // Verify token is still valid
-        try {
-          const response = await api.getMe();
-          setUser(response);
-          await AsyncStorage.setItem('auth_user', JSON.stringify(response));
-          // Renew the session so active users are never logged out after 30 days
-          api.refreshToken()
-            .then(async (fresh) => {
-              if (fresh) {
-                api.setToken(fresh);
-                setToken(fresh);
-                await setSecureToken(fresh);
-              }
-            })
-            .catch(() => {});
-        } catch (error: any) {
-          // Only sign out if the server rejected the session. Network errors, timeouts
-          // or a restarting server must not log the user out: keep the cached session.
-          const status = error?.response?.status;
-          if (status === 401 || status === 403) {
-            await logout();
-          }
-        }
+        setIsLoading(false);
+        verifyStoredSession();
+        return;
       }
     } catch (error) {
       console.error('Error loading auth:', error);
-    } finally {
-      setIsLoading(false);
+    }
+    setIsLoading(false);
+  };
+
+  const verifyStoredSession = async () => {
+    try {
+      const response = await api.getMe(8000);
+      setUser(response);
+      await AsyncStorage.setItem('auth_user', JSON.stringify(response));
+      // Renew the session so active users are never logged out after 30 days
+      api.refreshToken()
+        .then(async (fresh) => {
+          if (fresh) {
+            api.setToken(fresh);
+            setToken(fresh);
+            await setSecureToken(fresh);
+          }
+        })
+        .catch(() => {});
+    } catch (error: any) {
+      // Only sign out if the server rejected the session. Network errors, timeouts
+      // or a restarting server must not log the user out: keep the cached session.
+      const status = error?.response?.status;
+      if (status === 401 || status === 403) {
+        await logout();
+      }
     }
   };
 

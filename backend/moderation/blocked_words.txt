@@ -1,0 +1,188 @@
+# Words Frikt blocks in frikts, comments, names and descriptions.
+#
+# Frikt is for venting about everyday annoyances, so everyday swearing is allowed on purpose
+# (damn, hell, crap, shit, bullshit, piss/pissed, ass, asshole, bastard, bitch, stupid, idiot,
+# suck, screw, God, WTF...). Only what an app store would call objectionable is blocked:
+# slurs and hate, explicit sexual content, the strongest swear words and incitement to harm.
+# Medical and identity words (sex, sexual, gay, lesbian, queer, vagina, penis, uterus,
+# menstruation, HIV, herpes...) are NOT blocked: people post about health and discrimination.
+#
+# One word or phrase per line, lowercase. Lines starting with # are comments.
+# Extra words can also go in blocklist.txt (same format).
+
+# --- Slurs and hate ---
+nigger
+niggers
+nigga
+niggas
+niggaz
+nigg3r
+n1gger
+n1gga
+niglet
+chink
+chinks
+gook
+gooks
+coon
+coons
+kike
+kikes
+kyke
+spic
+spick
+spik
+spiks
+wetback
+beaner
+raghead
+towelhead
+paki
+abo
+wop
+injun
+jap
+japs
+polack
+darkie
+sambo
+faggot
+faggots
+faggit
+fagot
+fagots
+fag
+fags
+dyke
+dykes
+tranny
+shemale
+she male
+retard
+retarded
+retards
+r-tard
+rtard
+reetard
+fucktard
+fuck-tard
+mongoloid
+heeb
+jigaboo
+cracker
+honky
+whitey
+
+# --- The strongest swear words ---
+fuck
+fucks
+fucked
+fucker
+fuckers
+fucking
+fuckin
+fuckings
+fuckwit
+fuckwad
+fuckhead
+fuckface
+fuckoff
+fuckup
+motherfucker
+motherfuckers
+motherfucking
+motherfuckin
+mothafucka
+mothafucker
+mother fucker
+mofo
+fuk
+fuker
+fukker
+fukkin
+fukking
+fcuk
+fcuker
+fcuking
+fvck
+fxck
+phuck
+phuk
+phuq
+f-u-c-k
+f.u.c.k
+f_u_c_k
+cunt
+cunts
+cnut
+twat
+twats
+twunt
+cocksucker
+cocksuckers
+cocksucking
+pussy
+pussies
+whore
+whores
+whoring
+wh0re
+slut
+sluts
+skank
+tits
+titties
+titty
+titfuck
+
+# --- Explicit sexual content ---
+porn
+porno
+pornos
+pornography
+p0rn
+hentai
+xxx
+x-rated
+blowjob
+blowjobs
+blow job
+handjob
+hand job
+rimjob
+cumshot
+jizz
+jizzed
+jism
+jiz
+gangbang
+gang bang
+threesome
+bukkake
+bukake
+dildo
+dildos
+masturbate
+masturbating
+masturbation
+fellatio
+cunnilingus
+deepthroat
+deep throat
+milf
+incest
+bestiality
+beastiality
+rape
+raped
+raping
+rapist
+molest
+pedo
+pedophile
+pedophilia
+
+# --- Incitement to harm ---
+kill yourself
+kill urself
+kys

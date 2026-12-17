@@ -50,16 +50,30 @@ if SENTRY_DSN:
         send_default_pii=False,
     )
 
-# Profanity filter initialization
+# Profanity filter initialization.
+# Frikt is for venting, so everyday swearing ("damn", "crap", "shit", "hell"...) is allowed.
+# Only slurs, explicit sexual content, the strongest swear words and incitement to harm are
+# blocked: moderation/blocked_words.txt (curated) plus moderation/blocklist.txt (extra words).
 MODERATION_DIR = ROOT_DIR / "moderation"
+BLOCKED_WORDS_PATH = MODERATION_DIR / "blocked_words.txt"
 BLOCKLIST_PATH = MODERATION_DIR / "blocklist.txt"
-profanity.load_censor_words()
-if BLOCKLIST_PATH.exists():
-    with open(BLOCKLIST_PATH) as f:
-        custom_words = [w.strip() for w in f.readlines() if w.strip()]
-    profanity.add_censor_words(custom_words)
 
-CONTENT_VIOLATION_MSG = "Content violates community guidelines. Please rephrase."
+
+def _read_word_file(path) -> list:
+    if not path.exists():
+        return []
+    with open(path) as f:
+        return [w.strip().lower() for w in f.readlines() if w.strip() and not w.strip().startswith("#")]
+
+
+_blocked_words = _read_word_file(BLOCKED_WORDS_PATH) + _read_word_file(BLOCKLIST_PATH)
+if _blocked_words:
+    profanity.load_censor_words(list(dict.fromkeys(_blocked_words)))
+else:
+    # Never run without a filter: fall back to the library's default list
+    profanity.load_censor_words()
+
+CONTENT_VIOLATION_MSG = "Frikt doesn't allow slurs, hate or explicit language. Please rephrase it."
 
 def check_profanity(*texts: str):
     """Raise 400 if any text contains profanity."""
@@ -124,6 +138,106 @@ def get_real_ip(request: Request) -> str:
 
 limiter = Limiter(key_func=get_real_ip)
 app.state.limiter = limiter
+
+# ---------- Rate limits ----------
+# Two layers, so a whole room on one Wi-Fi (a gym, a meeting, a class) can sign up and post
+# at the same time without being blocked, while one person still can't flood:
+#  1. Per network address (slowapi decorators on each route): generous.
+#  2. Per person (check_person_limit): tight, counted on the signed-in user or the web guest.
+# Wrong passwords and wrong access codes are counted separately, so the people who get it
+# right never use up the budget of the ones who don't, and one person's typos on a shared
+# network (campus, carrier, venue Wi-Fi) don't lock out everyone else on it:
+#  - a wrong password counts against the account from that network (10/h), against the
+#    account from anywhere (40/h) and, much higher, against the network as a whole (150/h);
+#  - a wrong access code counts against the network (150/h) and against the community (300/h).
+# Counters live in memory (like slowapi's own), per server process. Turning slowapi off
+# (limiter.enabled = False, used by local test servers) turns all of these off too.
+_rate_hits: dict = {}
+LOGIN_FAILURES_PER_IP_PER_HOUR = int(os.environ.get("LOGIN_FAILURES_PER_IP_PER_HOUR", "150"))
+LOGIN_FAILURES_PER_ACCOUNT_PER_IP_PER_HOUR = int(os.environ.get("LOGIN_FAILURES_PER_ACCOUNT_PER_IP_PER_HOUR", "10"))
+LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR = int(os.environ.get("LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR", "40"))
+CODE_FAILURES_PER_IP_PER_HOUR = int(os.environ.get("CODE_FAILURES_PER_IP_PER_HOUR", "150"))
+CODE_FAILURES_PER_COMMUNITY_PER_HOUR = int(os.environ.get("CODE_FAILURES_PER_COMMUNITY_PER_HOUR", "300"))
+
+
+def _recent_hits(key: str, window: int, now: float) -> list:
+    return [t for t in _rate_hits.get(key, ()) if now - t < window]
+
+
+def _prune_rate_hits(now: float) -> None:
+    for k in [k for k, v in _rate_hits.items() if not v or now - v[-1] > 86400]:
+        _rate_hits.pop(k, None)
+
+
+def check_person_limit(person_id, scope: str, *rules) -> None:
+    """429 if this person (user or web guest id) did `scope` too often. rules: (max_hits, seconds)."""
+    if not person_id or not limiter.enabled:
+        return
+    now = time.time()
+    if len(_rate_hits) > 50000:
+        _prune_rate_hits(now)
+    pending = []
+    for max_hits, seconds in rules:
+        key = f"{scope}:{person_id}:{seconds}"
+        recent = _recent_hits(key, seconds, now)
+        if len(recent) >= max_hits:
+            _rate_hits[key] = recent
+            raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
+        pending.append((key, recent))
+    for key, recent in pending:
+        recent.append(now)
+        _rate_hits[key] = recent
+
+
+def too_many_failures(scope: str, who: str, max_failures: int, seconds: int = 3600) -> bool:
+    if not limiter.enabled:
+        return False
+    return len(_recent_hits(f"fail:{scope}:{who}", seconds, time.time())) >= max_failures
+
+
+def record_failure(scope: str, who: str, seconds: int = 3600) -> None:
+    if not limiter.enabled:
+        return
+    now = time.time()
+    if len(_rate_hits) > 50000:
+        _prune_rate_hits(now)
+    key = f"fail:{scope}:{who}"
+    recent = _recent_hits(key, seconds, now)
+    recent.append(now)
+    _rate_hits[key] = recent
+
+
+def login_blocked(ip: str, email: str) -> bool:
+    """Too many wrong passwords: for this account from this network, for this account from
+    anywhere, or from this network across many accounts (the last one is deliberately high)."""
+    return (
+        too_many_failures("login_acct_ip", f"{ip}|{email}", LOGIN_FAILURES_PER_ACCOUNT_PER_IP_PER_HOUR)
+        or too_many_failures("login_acct", email, LOGIN_FAILURES_PER_ACCOUNT_PER_HOUR)
+        or too_many_failures("login_ip", ip, LOGIN_FAILURES_PER_IP_PER_HOUR)
+    )
+
+
+def login_failed(ip: str, email: str) -> None:
+    record_failure("login_acct_ip", f"{ip}|{email}")
+    record_failure("login_acct", email)
+    record_failure("login_ip", ip)
+
+
+def guard_code_attempts(request: Request, community_id: Optional[str] = None) -> None:
+    """Stop a network (or an attack on one community) that keeps guessing access codes.
+    Only wrong codes count; right ones are free."""
+    if (
+        too_many_failures("code_ip", get_real_ip(request), CODE_FAILURES_PER_IP_PER_HOUR)
+        or (community_id and too_many_failures("code_comm", community_id, CODE_FAILURES_PER_COMMUNITY_PER_HOUR))
+    ):
+        raise HTTPException(status_code=429, detail="Too many wrong codes. Try again later.")
+
+
+def code_failed(request: Request, community_id: Optional[str] = None) -> None:
+    record_failure("code_ip", get_real_ip(request))
+    if community_id:
+        record_failure("code_comm", community_id)
+
 
 @app.exception_handler(RateLimitExceeded)
 async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
@@ -420,7 +534,7 @@ class ProblemResponse(Problem):
 # Comment Models
 class CommentCreate(BaseModel):
     problem_id: str
-    content: str = Field(..., min_length=10, max_length=1000)
+    content: str = Field(..., min_length=2, max_length=1000)  # short replies like "Same!" are welcome
     parent_comment_id: Optional[str] = None  # For replies
     reply_to_user_id: Optional[str] = None  # User whose Reply button was tapped
 
@@ -1460,7 +1574,7 @@ def is_valid_email_format(email: str) -> bool:
     return bool(EMAIL_REGEX.match(email))
 
 @api_router.post("/auth/register", response_model=TokenResponse)
-@limiter.limit("3/minute;10/hour")
+@limiter.limit("30/minute;300/hour")
 async def register(request: Request, user_data: UserCreate):
     # Normalize email to lowercase for consistent storage and lookup
     email_lower = user_data.email.lower().strip()
@@ -1507,15 +1621,19 @@ async def register(request: Request, user_data: UserCreate):
     )
 
 @api_router.post("/auth/login", response_model=TokenResponse)
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;600/hour")
 async def login(request: Request, credentials: UserLogin):
+    ip = get_real_ip(request)
     # Normalize email to lowercase for case-insensitive lookup
     email_lower = credentials.email.lower().strip()
+    if login_blocked(ip, email_lower):
+        raise HTTPException(status_code=429, detail="Too many sign-in attempts. Try again later.")
     user = await db.users.find_one({"email": email_lower})
     if user and not user.get("password_hash"):
         provider = {"apple": "Apple", "google": "Google"}.get(user.get("auth_provider"), "Apple or Google")
         raise HTTPException(status_code=401, detail=f"This account uses {provider} sign-in. Use the {provider} button.")
     if not user or not verify_password(credentials.password, user.get("password_hash", "")):
+        login_failed(ip, email_lower)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     
     # Check if user is banned
@@ -1541,10 +1659,11 @@ async def get_me(user: dict = Depends(require_auth)):
 
 
 @api_router.post("/auth/refresh")
-@limiter.limit("20/hour")
+@limiter.limit("300/hour")
 async def refresh_token(request: Request, user: dict = Depends(require_auth)):
     """A fresh 30-day session token, so people who keep using the app stay signed in.
     Only works with a still-valid token (an expired one has to sign in again)."""
+    check_person_limit(user["id"], "refresh", (20, 3600))
     return {"access_token": create_access_token({"sub": user["id"]})}
 
 # ===================== SIGN IN WITH APPLE / GOOGLE =====================
@@ -1680,7 +1799,7 @@ def _token_response(user: dict) -> TokenResponse:
 
 
 @api_router.post("/auth/apple", response_model=TokenResponse)
-@limiter.limit("10/minute;60/hour")
+@limiter.limit("30/minute;300/hour")
 async def sign_in_with_apple(request: Request, data: AppleSignInRequest):
     """Sign in or sign up with Apple (identityToken from expo-apple-authentication)."""
     claims = await verify_provider_token(data.identity_token, APPLE_JWKS_URL, (APPLE_ISSUER,), APPLE_AUDIENCES)
@@ -1689,7 +1808,7 @@ async def sign_in_with_apple(request: Request, data: AppleSignInRequest):
 
 
 @api_router.post("/auth/google", response_model=TokenResponse)
-@limiter.limit("10/minute;60/hour")
+@limiter.limit("30/minute;300/hour")
 async def sign_in_with_google(request: Request, data: GoogleSignInRequest):
     """Sign in or sign up with Google (idToken from Google Sign-In)."""
     claims = await verify_provider_token(data.id_token, GOOGLE_JWKS_URL, GOOGLE_ISSUERS, GOOGLE_AUDIENCES)
@@ -1755,7 +1874,7 @@ async def send_password_reset_email(email: str, token: str, user_name: str):
         return False
 
 @api_router.post("/auth/forgot-password")
-@limiter.limit("3/hour")
+@limiter.limit("15/hour")
 async def forgot_password(request: Request, reset_request: PasswordResetRequest, background_tasks: BackgroundTasks):
     """Request a password reset email"""
     email_lower = reset_request.email.lower().strip()
@@ -1854,7 +1973,7 @@ async def _get_usable_reset_token(code: str, email: Optional[str]) -> Optional[d
     return token_doc
 
 @api_router.post("/auth/reset-password")
-@limiter.limit("5/minute;20/hour")
+@limiter.limit("20/minute;100/hour")
 async def reset_password(request: Request, reset_data: PasswordResetConfirm):
     """Reset password using the reset token/code"""
     token_doc = await _get_usable_reset_token(reset_data.token, reset_data.email)
@@ -1889,7 +2008,7 @@ async def reset_password(request: Request, reset_data: PasswordResetConfirm):
     return {"success": True, "message": "Password has been reset successfully. You can now log in with your new password."}
 
 @api_router.post("/auth/verify-reset-code")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("30/minute;150/hour")
 async def verify_reset_code(request: Request, token: str, email: Optional[str] = None):
     """Verify if a reset code is valid (without using it)"""
     token_doc = await _get_usable_reset_token(token, email)
@@ -2395,6 +2514,40 @@ async def get_problems(
     
     return results
 
+# Home feed: while the global feed is quiet (fewer than FEED_QUIET_BELOW new frikts in the
+# last 7 days) the app shows one list, "Top" (most related of all time), instead of three
+# tabs that would all show the same few old frikts. The tabs come back on their own.
+FEED_QUIET_BELOW = int(os.environ.get("FEED_QUIET_BELOW", "5"))
+_feed_activity_cache = {"at": 0.0, "count": 0}
+
+
+async def recent_global_frikts_count() -> int:
+    now = time.time()
+    if now - _feed_activity_cache["at"] > 60:
+        query = {"is_hidden": False, "status": "active", "is_local": {"$ne": True},
+                 "created_at": {"$gte": datetime.utcnow() - timedelta(days=7)}}
+        shadowbanned = await get_shadowbanned_user_ids()
+        if shadowbanned:
+            query["user_id"] = {"$nin": shadowbanned}
+        _feed_activity_cache["count"] = await db.problems.count_documents(query)
+        _feed_activity_cache["at"] = now
+    return _feed_activity_cache["count"]
+
+
+@api_router.get("/feed/home")
+async def get_home_feed(limit: int = 50, user: Optional[dict] = Depends(get_current_user)):
+    """First load of the Home feed. {"mode": "top" | "new", "problems": [...]}: "top" while the
+    feed is quiet (a single list of the most related frikts), "new" otherwise (the app then
+    shows the For You / Trending / New tabs)."""
+    limit = max(1, min(limit, 50))
+    quiet = await recent_global_frikts_count() < FEED_QUIET_BELOW
+    problems = await get_problems(
+        feed="trending" if quiet else "new", category_id=None, community_id=None, search=None,
+        limit=limit, skip=0, sort_by=None, user=user,
+    )
+    return {"mode": "top" if quiet else "new", "problems": problems}
+
+
 @api_router.get("/problems/similar")
 async def get_similar_problems(title: str, limit: int = 3, is_local: bool = False, community_id: Optional[str] = None,
                                user: dict = Depends(get_current_user)):
@@ -2769,6 +2922,9 @@ async def unfollow_category(category_id: str, user: dict = Depends(require_auth)
 
 @api_router.post("/comments")
 async def create_comment(comment_data: CommentCreate, user: dict = Depends(require_auth)):
+    comment_data.content = comment_data.content.strip()
+    if len(comment_data.content) < 2:
+        raise HTTPException(status_code=400, detail="Write at least 2 characters")
     # Profanity check
     check_profanity(comment_data.content)
     
@@ -3148,8 +3304,8 @@ async def edit_comment(comment_id: str, request: CommentEditRequest, user: dict 
     if comment["user_id"] != user["id"]:
         raise HTTPException(status_code=403, detail="You can only edit your own comments")
     
-    if len(request.content.strip()) == 0:
-        raise HTTPException(status_code=400, detail="Comment cannot be empty")
+    if len(request.content.strip()) < 2:
+        raise HTTPException(status_code=400, detail="Write at least 2 characters")
     
     await db.comments.update_one(
         {"id": comment_id},
@@ -5951,15 +6107,18 @@ async def community_stats(community: dict) -> dict:
 
 
 @api_router.post("/communities/join")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;600/hour")
 async def join_community(request: Request, data: CommunityJoinCode, user: dict = Depends(require_auth)):
     """Access a community using an invite code (matches any of the community's codes).
 
     Users can be in many communities now, so this simply adds the community to the user's
     list. (Older app builds handled a 409 "switch?" answer; it is no longer returned.)
     """
+    check_person_limit(user["id"], "join_code", (10, 60), (30, 3600))
+    guard_code_attempts(request)
     community = await find_community_by_code(data.code)
     if not community:
+        code_failed(request)
         raise HTTPException(status_code=404, detail="Invalid community code")
 
     if not await add_community_access(user["id"], community["id"]):
@@ -5968,12 +6127,15 @@ async def join_community(request: Request, data: CommunityJoinCode, user: dict =
     return {"success": True, "community": public_community(community)}
 
 @api_router.post("/communities/switch")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;600/hour")
 async def switch_community(request: Request, data: CommunityJoinCode, user: dict = Depends(require_auth)):
     """Kept for older app builds. Communities are no longer exclusive, so "switching" just
     adds the community without removing the others."""
+    check_person_limit(user["id"], "join_code", (10, 60), (30, 3600))
+    guard_code_attempts(request)
     community = await find_community_by_code(data.code)
     if not community:
+        code_failed(request)
         raise HTTPException(status_code=404, detail="Invalid community code")
 
     await add_community_access(user["id"], community["id"])
@@ -6188,9 +6350,10 @@ async def get_community_by_slug(slug: str, user: dict = Depends(get_current_user
 
 
 @api_router.post("/communities")
-@limiter.limit("5/hour;20/day")
+@limiter.limit("30/hour;150/day")
 async def create_community(request: Request, data: CommunityCreate, user: dict = Depends(require_auth)):
     """Create a community. The creator becomes its owner and gets frikt.com/<slug>."""
+    check_person_limit(user["id"], "create_community", (15, 3600), (30, 86400))
     is_admin_user = user.get("role") == "admin"
     if not is_admin_user:
         owned = await db.communities.count_documents({"owner_user_id": user["id"]})
@@ -6334,20 +6497,23 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
 
 
 @api_router.post("/communities/{community_id}/access")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;600/hour")
 async def access_community(request: Request, community_id: str, data: CommunityAccessRequest,
                            user: dict = Depends(require_auth)):
     """Add a community to the user's list. Private communities need their access code."""
+    check_person_limit(user["id"], "access_community", (30, 60), (200, 3600))
     community = await db.communities.find_one({"id": community_id}, {"_id": 0})
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
     if is_blocked_from_community(user, community) and not is_community_owner(user, community):
         raise HTTPException(status_code=403, detail="You were removed from this community")
     if not await user_has_community_access(user, community):
+        guard_code_attempts(request, community["id"])
         code = (data.code or "").strip().upper()
         codes = community.get("access_codes") or [community.get("active_code")]
         key_ok = bool(data.key) and bool(community.get("invite_key")) and secrets.compare_digest(data.key, community["invite_key"])
         if not key_ok and (not code or code not in codes):
+            code_failed(request, community["id"])
             raise HTTPException(status_code=403, detail="Invalid access code")
     await add_community_access(user["id"], community_id)
     item = public_community(await community_stats(community))
@@ -6398,7 +6564,7 @@ async def block_from_community(community: dict, target_user_id: str):
 
 
 @api_router.post("/communities/{community_id}/frikts/{problem_id}/remove")
-@limiter.limit("60/minute")
+@limiter.limit("300/minute")
 async def owner_remove_frikt(request: Request, community_id: str, problem_id: str, data: OwnerRemoveFriktRequest,
                              user: dict = Depends(require_auth)):
     """The community owner hides a frikt posted in their community (optionally removing its
@@ -6729,7 +6895,7 @@ async def get_guest_from_credentials(credentials: Optional[HTTPAuthorizationCred
 # over and over to relate many times (or dodge the daily post limit), while still letting
 # a group on the same Wi-Fi (a gym, an office) take part. Kept in memory only: the IP is
 # never stored.
-GUEST_CREATIONS_PER_IP_PER_HOUR = int(os.environ.get("GUEST_CREATIONS_PER_IP_PER_HOUR", "15"))
+GUEST_CREATIONS_PER_IP_PER_HOUR = int(os.environ.get("GUEST_CREATIONS_PER_IP_PER_HOUR", "120"))
 _guest_creations: dict = {}
 
 
@@ -6873,20 +7039,23 @@ async def web_get_community(slug: str, request: Request):
 
 
 @api_router.post("/web/communities/{slug}/unlock")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;600/hour")
 async def web_unlock_community(slug: str, data: WebUnlockRequest, request: Request):
     """Check a private community's access code and return an access token for this browser."""
     community = await get_web_community(slug)
     if not community_requires_code(community):
         return {"access_token": None, "unlocked": True}
+    guard_code_attempts(request, community["id"])
     codes = community.get("access_codes") or [community.get("active_code")]
     if data.key:
         if not community.get("invite_key") or not secrets.compare_digest(data.key, community["invite_key"]):
+            code_failed(request, community["id"])
             raise HTTPException(status_code=403, detail="This invite link has expired. Ask for a new one or enter the code.")
         code = codes[0]
     else:
         code = (data.code or "").strip().upper()
         if not code or code not in codes:
+            code_failed(request, community["id"])
             raise HTTPException(status_code=403, detail="Invalid access code")
     return {"access_token": create_community_access_token(community["id"], code), "unlocked": True}
 
@@ -6928,7 +7097,7 @@ async def web_list_frikts(slug: str, request: Request, sort: str = "new", limit:
 
 
 @api_router.post("/web/communities/{slug}/frikts")
-@limiter.limit("5/minute;20/hour")
+@limiter.limit("60/minute;600/hour")
 async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
                            credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Post a frikt from the web without an account (as this browser's guest user)."""
@@ -6941,6 +7110,7 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
     check_profanity(title)
 
     guest, new_token = await get_or_create_guest(credentials, request)
+    check_person_limit(guest["id"], "web_post", (5, 60), (30, 3600))
     if is_blocked_from_community(guest, community):
         raise HTTPException(status_code=403, detail="You can't post in this community anymore")
     await reject_duplicate_post(guest["id"], title)
@@ -6999,12 +7169,13 @@ async def get_web_frikt_for_relate(problem_id: str, request: Request) -> dict:
 
 
 @api_router.post("/web/frikts/{problem_id}/relate")
-@limiter.limit("30/minute;300/hour")
+@limiter.limit("300/minute;3000/hour")
 async def web_relate(problem_id: str, request: Request,
                      credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Relate from the web (one relate per guest per frikt)."""
     problem = await get_web_frikt_for_relate(problem_id, request)
     guest, new_token = await get_or_create_guest(credentials, request)
+    check_person_limit(guest["id"], "web_relate", (30, 60), (300, 3600))
     community = await db.communities.find_one({"id": problem["community_id"]}, {"_id": 0, "blocked_user_ids": 1}) if problem.get("community_id") else None
     if is_blocked_from_community(guest, community):
         raise HTTPException(status_code=403, detail="You can't take part in this community anymore")
@@ -7021,23 +7192,26 @@ async def web_relate(problem_id: str, request: Request,
 
 
 @api_router.delete("/web/frikts/{problem_id}/relate")
-@limiter.limit("30/minute;300/hour")
+@limiter.limit("300/minute;3000/hour")
 async def web_unrelate(problem_id: str, request: Request,
                        credentials: HTTPAuthorizationCredentials = Depends(security)):
     await get_web_frikt_for_relate(problem_id, request)
     guest = await get_guest_from_credentials(credentials)
     if not guest:
         raise HTTPException(status_code=404, detail="Not related to this Frikt")
+    check_person_limit(guest["id"], "web_relate", (30, 60), (300, 3600))
     result = await remove_relate(problem_id, guest)
     return {"relates_count": result["relates_count"], "user_has_related": False}
 
 
 @api_router.delete("/web/frikts/{problem_id}")
-@limiter.limit("30/minute")
+@limiter.limit("120/minute")
 async def web_delete_own_frikt(problem_id: str, request: Request,
                                credentials: HTTPAuthorizationCredentials = Depends(security)):
     """A web visitor deletes a frikt they posted from this browser."""
     guest = await get_guest_from_credentials(credentials)
+    if guest:
+        check_person_limit(guest["id"], "web_delete", (30, 60))
     problem = await db.problems.find_one({"id": problem_id}, {"_id": 0, "id": 1, "user_id": 1})
     if not guest or not problem or problem["user_id"] != guest["id"]:
         raise HTTPException(status_code=404, detail="Frikt not found")
@@ -7053,7 +7227,7 @@ class WebReportRequest(BaseModel):
 
 
 @api_router.post("/web/frikts/{problem_id}/report")
-@limiter.limit("10/minute;30/hour")
+@limiter.limit("60/minute;300/hour")
 async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Request,
                            credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Report a frikt from the web. It goes to Frikt's admins and the community owner.
@@ -7063,6 +7237,7 @@ async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Req
     if data.reason not in REPORT_REASONS:
         raise HTTPException(status_code=400, detail="Invalid report reason")
     guest, new_token = await get_or_create_guest(credentials, request)
+    check_person_limit(guest["id"], "web_report", (10, 60), (30, 3600))
     if not await db.reports.find_one({"reporter_id": guest["id"], "target_type": "problem", "target_id": problem_id}, {"_id": 1}):
         report = Report(reporter_id=guest["id"], reporter_name=guest["displayName"], target_type="problem",
                         target_id=problem_id, reason=data.reason, details=(data.details or "").strip() or None)
@@ -7144,7 +7319,7 @@ def web_global_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> 
 
 
 @api_router.post("/web/frikts")
-@limiter.limit("3/minute;10/hour")
+@limiter.limit("60/minute;600/hour")
 async def web_create_global_frikt(data: WebGlobalFriktCreate, request: Request,
                                   credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Post a frikt to the global feed from the web, without an account."""
@@ -7155,6 +7330,7 @@ async def web_create_global_frikt(data: WebGlobalFriktCreate, request: Request,
     category_id = data.category_id if data.category_id in CATEGORY_IDS else "other"
 
     guest, new_token = await get_or_create_guest(credentials, request)
+    check_person_limit(guest["id"], "web_global_post", (3, 60), (15, 3600))
     await reject_duplicate_post(guest["id"], title)
     today_start = datetime.utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
     posted_today = await db.problems.count_documents(
@@ -7191,7 +7367,8 @@ async def web_related_ids(guest: Optional[dict], ids: List[str]) -> set:
 
 @api_router.get("/web/trending")
 async def web_trending(limit: int = 5, credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Most related global frikts of the last 30 days (for "do these bug you too?")."""
+    """Most related global frikts of the last 30 days (for "do these bug you too?"). When the
+    month is quiet it is filled up with the most related of all time, so it is never empty."""
     limit = max(1, min(limit, 10))
     guest = await get_guest_from_credentials(credentials)
     query = {"is_local": False, "is_hidden": False, "status": "active",
@@ -7200,6 +7377,12 @@ async def web_trending(limit: int = 5, credentials: HTTPAuthorizationCredentials
     if shadowbanned:
         query["user_id"] = {"$nin": shadowbanned}
     problems = await db.problems.find(query, {"_id": 0}).sort([("relates_count", -1), ("created_at", -1)]).limit(limit).to_list(limit)
+    if len(problems) < limit:
+        older = {"is_local": False, "is_hidden": False, "status": "active", "id": {"$nin": [p["id"] for p in problems]}}
+        if shadowbanned:
+            older["user_id"] = {"$nin": shadowbanned}
+        extra = await db.problems.find(older, {"_id": 0}).sort([("relates_count", -1), ("created_at", -1)]).limit(limit - len(problems)).to_list(limit)
+        problems = problems + extra
     related = await web_related_ids(guest, [p["id"] for p in problems])
     return [web_global_frikt(p, guest, related) for p in problems]
 
@@ -7309,7 +7492,7 @@ async def web_notify_status(credentials: HTTPAuthorizationCredentials = Depends(
 
 
 @api_router.post("/web/notify")
-@limiter.limit("3/hour;6/day")
+@limiter.limit("30/hour;100/day")
 async def web_notify_subscribe(data: WebNotifyRequest, request: Request,
                                credentials: HTTPAuthorizationCredentials = Depends(security)):
     """'Email me when people relate': sends a confirmation link first (nothing else is sent
@@ -7320,6 +7503,12 @@ async def web_notify_subscribe(data: WebNotifyRequest, request: Request,
     if not email_enabled():
         raise HTTPException(status_code=503, detail="Email updates aren't available right now")
     email = data.email.lower().strip()
+    check_person_limit(guest["id"], "web_notify", (3, 3600), (6, 86400))
+    try:
+        # Nobody can use Frikt to flood someone else's inbox with confirmation emails
+        check_person_limit(email, "notify_email", (1, 3600), (3, 86400))
+    except HTTPException:
+        raise HTTPException(status_code=429, detail="We already sent a confirmation to that address. Check your inbox and spam folder.")
     token = secrets.token_urlsafe(24)
     await db.users.update_one({"id": guest["id"]}, {"$set": {
         "notify_email_pending": email, "notify_confirm_hash": _token_hash(token),
@@ -7337,7 +7526,7 @@ async def web_notify_subscribe(data: WebNotifyRequest, request: Request,
 
 
 @api_router.post("/web/notify/confirm")
-@limiter.limit("20/hour")
+@limiter.limit("100/hour")
 async def web_notify_confirm(data: WebTokenRequest, request: Request):
     guest = await db.users.find_one({"notify_confirm_hash": _token_hash(data.token), "is_guest": True})
     if not guest or (guest.get("notify_confirm_expires") and guest["notify_confirm_expires"] < datetime.utcnow()):
@@ -7349,7 +7538,7 @@ async def web_notify_confirm(data: WebTokenRequest, request: Request):
 
 
 @api_router.post("/web/notify/unsubscribe")
-@limiter.limit("20/hour")
+@limiter.limit("100/hour")
 async def web_notify_unsubscribe(data: WebTokenRequest, request: Request):
     guest_id = read_purpose_token(data.token, "unsubscribe")
     if not guest_id:
@@ -7410,12 +7599,13 @@ async def send_guest_digests():
 # ---------- 2. From the web to the app: keep what you posted as a guest ----------
 
 @api_router.post("/web/claim-link")
-@limiter.limit("20/hour")
+@limiter.limit("100/hour")
 async def web_claim_link(request: Request, credentials: HTTPAuthorizationCredentials = Depends(security)):
     """A link that moves this browser's frikts into the visitor's app account."""
     guest = await get_guest_from_credentials(credentials)
     if not guest:
         raise HTTPException(status_code=400, detail="Nothing to keep yet")
+    check_person_limit(guest["id"], "web_claim_link", (20, 3600))
     token = create_purpose_token(guest["id"], "claim", days=30)
     return {"token": token, "url": f"{WEB_BASE_URL}/claim/{token}", "app_url": f"frikt://claim/{token}"}
 
@@ -7425,10 +7615,11 @@ class ClaimGuestRequest(BaseModel):
 
 
 @api_router.post("/auth/claim-guest")
-@limiter.limit("10/hour")
+@limiter.limit("60/hour")
 async def claim_guest(request: Request, data: ClaimGuestRequest, user: dict = Depends(require_auth)):
     """Move what a web visitor posted (frikts, relates, communities) into this account.
     Frikts keep the anonymous name they were posted with."""
+    check_person_limit(user["id"], "claim_guest", (10, 3600))
     guest_id = read_purpose_token(data.token, "claim")
     if not guest_id:
         raise HTTPException(status_code=400, detail="This link has expired")

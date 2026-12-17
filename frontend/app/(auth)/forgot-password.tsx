@@ -19,6 +19,7 @@ import WordMark from '@/src/components/ui/WordMark';
 import { GlassButton } from '@/src/components/ui/Glass';
 import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
+import { friendlyError, isValidEmail } from '@/src/services/errors';
 
 type Step = 'email' | 'code' | 'newPassword';
 
@@ -38,6 +39,10 @@ export default function ForgotPassword() {
       setError('Enter the email you signed up with.');
       return;
     }
+    if (!isValidEmail(email)) {
+      setError('Check your email address.');
+      return;
+    }
     setError('');
 
     setIsLoading(true);
@@ -46,8 +51,7 @@ export default function ForgotPassword() {
       if (step === 'code') showToast('We sent a new code');
       setStep('code');
     } catch (error: any) {
-      const detail = error.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : "Couldn't send the code. Check your connection and try again.");
+      setError(friendlyError(error, "Couldn't send the code. Try again."));
     } finally {
       setIsLoading(false);
     }
@@ -69,8 +73,7 @@ export default function ForgotPassword() {
         setError(result.message || "That code didn't work. Check it and try again.");
       }
     } catch (error: any) {
-      const detail = error.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : "Couldn't check the code. Check your connection and try again.");
+      setError(friendlyError(error, "Couldn't check the code. Try again."));
     } finally {
       setIsLoading(false);
     }
@@ -99,8 +102,7 @@ export default function ForgotPassword() {
       showToast('Password reset. Sign in with your new password.');
       router.replace('/(auth)/login');
     } catch (error: any) {
-      const detail = error.response?.data?.detail;
-      setError(typeof detail === 'string' ? detail : "Couldn't reset your password. Check your connection and try again.");
+      setError(friendlyError(error, "Couldn't reset your password. Try again."));
     } finally {
       setIsLoading(false);
     }
