@@ -27,7 +27,7 @@ import WordMark from '@/src/components/ui/WordMark';
 
 export default function Login() {
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, isGuest, user } = useAuth();
   const goHome = useGoHome();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -75,7 +75,11 @@ export default function Login() {
 
           <View style={styles.form}>
             <Text style={styles.title}>Welcome back</Text>
-            <Text style={styles.subtitle}>Sign in to keep sharing what bugs you.</Text>
+            <Text style={styles.subtitle}>
+              {isGuest
+                ? `Sign in and what you did as ${user?.displayName || 'a guest'} comes with you.`
+                : 'Sign in to keep sharing what bugs you.'}
+            </Text>
 
             <SocialSignInButtons
               mode="login"

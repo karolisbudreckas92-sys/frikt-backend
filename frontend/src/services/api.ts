@@ -3,6 +3,21 @@ import axios, { AxiosInstance } from 'axios';
 // Production backend URL - HARDCODED for reliability
 const BASE_URL = 'https://frikt-backend-production.up.railway.app';
 
+// Things a person does (not things the app does for them) that start a guest session when
+// there is no session yet: the first relate, comment, post, save... The server gives them
+// a nickname and they can save their account later. Looking around never starts one.
+const GUEST_ACTIONS: RegExp[] = [
+  /^\/problems$/,
+  /^\/problems\/[^/]+\/(relate|save|follow|report)$/,
+  /^\/categories\/[^/]+\/follow$/,
+  /^\/comments$/,
+  /^\/comments\/[^/]+\/helpful$/,
+  /^\/report\/(problem|comment|user)\/[^/]+$/,
+  /^\/communities\/(join|[^/]+\/access)$/,
+  /^\/auth\/claim-guest$/,
+  /^\/users\/[^/]+\/(follow|block)$/,
+];
+
 // Feed reads give up after 15 s (and are retried once), so a stuck server never leaves a blank screen
 const FEED_TIMEOUT_MS = 15000;
 
@@ -12,6 +27,9 @@ console.log('[API] Using backend URL:', BASE_URL);
 class ApiService {
   private client: AxiosInstance;
   private token: string | null = null;
+  // Set by AuthContext: creates the guest session and stores it (and sets our token)
+  private guestStarter: (() => Promise<void>) | null = null;
+  private startingGuest: Promise<void> | null = null;
 
   constructor() {
     console.log('[API] Initializing with baseURL:', `${BASE_URL}/api`);
@@ -24,8 +42,19 @@ class ApiService {
       },
     });
 
-    this.client.interceptors.request.use((config) => {
+    this.client.interceptors.request.use(async (config) => {
       console.log('[API] Request:', config.method?.toUpperCase(), config.url);
+      const method = (config.method || 'get').toLowerCase();
+      if (!this.token && method !== 'get' && this.guestStarter && GUEST_ACTIONS.some((re) => re.test(config.url || ''))) {
+        // First action without a session: become a guest, then send the request as them.
+        // Simultaneous actions (a double tap) share one guest.
+        if (!this.startingGuest) {
+          this.startingGuest = this.guestStarter().finally(() => {
+            this.startingGuest = null;
+          });
+        }
+        await this.startingGuest;
+      }
       if (this.token) {
         config.headers.Authorization = `Bearer ${this.token}`;
       }
@@ -59,6 +88,16 @@ class ApiService {
 
   setToken(token: string | null) {
     this.token = token;
+  }
+
+  setGuestStarter(starter: (() => Promise<void>) | null) {
+    this.guestStarter = starter;
+  }
+
+  // Someone using the app without an account: a nickname and a session, nothing else
+  async createGuest() {
+    const response = await this.client.post('/auth/guest');
+    return response.data;
   }
 
   // Auth
@@ -229,8 +268,8 @@ class ApiService {
   }
 
   // Home feed: the server decides between a single "top" list (quiet feed) and "new".
-  async getHomeFeed(limit: number = 50) {
-    const response = await this.client.get('/feed/home', { params: { limit }, timeout: FEED_TIMEOUT_MS });
+  async getHomeFeed(limit: number = 50, skip: number = 0) {
+    const response = await this.client.get('/feed/home', { params: { limit, skip }, timeout: FEED_TIMEOUT_MS });
     return response.data as { mode: 'top' | 'new'; problems: any[] };
   }
 
@@ -580,18 +619,34 @@ class ApiService {
   }
 
   // Admin: Users
-  async getAdminUsers(status?: string, role?: string) {
-    const params: any = {};
+  async getAdminUsers(status?: string, role?: string, kind: 'accounts' | 'guests' | 'all' = 'accounts') {
+    const params: any = { kind, limit: 100 };
     if (status) params.status = status;
     if (role) params.role = role;
     const response = await this.client.get('/admin/users', { params });
-    return response.data;
+    return response.data as { users: any[]; total: number };
   }
 
   async getAdminUsersCount() {
-    // Get count of users with active push tokens for broadcast
+    // People (not devices) a broadcast reaches: those with at least one active push token
     const response = await this.client.get('/admin/broadcast-stats');
-    return { total_users: response.data.total_push_tokens || 0 };
+    return { total_users: response.data.people_with_push ?? response.data.total_push_tokens ?? 0 };
+  }
+
+  // Admin: growth funnel and email health
+  async getAdminFunnel(days: number = 14) {
+    const response = await this.client.get('/admin/funnel', { params: { days } });
+    return response.data;
+  }
+
+  async getAdminEmailStatus() {
+    const response = await this.client.get('/admin/email/status');
+    return response.data;
+  }
+
+  async sendAdminTestEmail() {
+    const response = await this.client.post('/admin/email/test');
+    return response.data as { sent: boolean; to: string; sender: string; error: string | null };
   }
 
   async getAdminUserDetail(userId: string) {

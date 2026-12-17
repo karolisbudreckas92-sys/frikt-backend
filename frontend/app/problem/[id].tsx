@@ -22,7 +22,6 @@ import { colors, radius, fonts} from '@/src/theme/colors';
 import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
-import { requireAccount } from '@/src/services/browse';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassIconGroup, GlassSurface } from '@/src/components/ui/Glass';
 import Button from '@/src/components/ui/Button';
@@ -54,7 +53,7 @@ const MIN_COMMENT_LENGTH = 2; // short replies like "Same!" are welcome
 export default function ProblemDetail() {
   const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
   const router = useRouter();
-  const { user, isAdmin } = useAuth();
+  const { user, isAdmin, isGuest } = useAuth();
   const { showCelebration } = useBadges();
   
   const [problem, setProblem] = useState<any>(null);
@@ -129,7 +128,7 @@ export default function ProblemDetail() {
   const isCommunityOwner = !!problem?.viewer_is_community_owner;
 
   const handleRelate = async () => {
-    if (!problem || !requireAccount(user, router, 'relate')) return;
+    if (!problem) return;
     
     // Optimistic update
     const wasRelated = problem.user_has_related;
@@ -162,7 +161,7 @@ export default function ProblemDetail() {
   };
 
   const handleSave = async () => {
-    if (!problem || !requireAccount(user, router, 'save frikts')) return;
+    if (!problem) return;
     
     // Optimistic update
     const wasSaved = problem.user_has_saved;
@@ -183,7 +182,7 @@ export default function ProblemDetail() {
   };
 
   const handleFollow = async () => {
-    if (!problem || !requireAccount(user, router, 'follow frikts')) return;
+    if (!problem) return;
     
     // Optimistic update
     const wasFollowing = problem.user_is_following;
@@ -222,7 +221,6 @@ export default function ProblemDetail() {
   };
 
   const handleReportFrikt = () => {
-    if (!requireAccount(user, router, 'report')) return;
     if (!problem) return;
     setReportTarget({ type: 'frikt', id: problem.id });
     setSelectedReason('');
@@ -230,7 +228,6 @@ export default function ProblemDetail() {
   };
 
   const handleReportComment = (commentId: string) => {
-    if (!requireAccount(user, router, 'report')) return;
     setReportTarget({ type: 'comment', id: commentId });
     setSelectedReason('');
     setShowReportModal(true);
@@ -311,7 +308,6 @@ export default function ProblemDetail() {
   };
 
   const handleAddComment = async () => {
-    if (!requireAccount(user, router, 'comment')) return;
     if (!commentText.trim() || commentText.trim().length < MIN_COMMENT_LENGTH) {
       showToast(`Comment must be at least ${MIN_COMMENT_LENGTH} characters`, true);
       return;
@@ -392,7 +388,6 @@ export default function ProblemDetail() {
   };
 
   const handleHelpful = async (commentId: string, isHelpful: boolean) => {
-    if (!requireAccount(user, router, 'mark comments as helpful')) return;
     try {
       if (isHelpful) {
         await api.unmarkHelpful(commentId);
@@ -591,6 +586,14 @@ export default function ProblemDetail() {
               </View>
               <Text style={styles.postedText}>Ask your friends if it bugs them too. The more people relate, the higher it goes.</Text>
               <Button title="Share" icon="share-outline" onPress={handleShare} size="medium" style={{ marginTop: 12 }} testID="just-posted-share" />
+              {isGuest ? (
+                <View style={styles.postedSave} testID="just-posted-save-card">
+                  <Text style={styles.postedText}>
+                    You posted as {user?.displayName}. Save your account so you never lose your frikts.
+                  </Text>
+                  <Button title="Save Account" variant="secondary" size="medium" onPress={() => router.push('/(auth)/register')} style={{ marginTop: 10, alignSelf: 'flex-start' }} testID="just-posted-save" />
+                </View>
+              ) : null}
             </View>
           ) : null}
 
@@ -1016,8 +1019,8 @@ export default function ProblemDetail() {
             </GlassSurface>
             <TouchableOpacity
               style={[styles.sendButton, (!commentText.trim() || isSubmitting) && styles.sendButtonDisabled]}
-              onPress={() => (user ? handleAddComment() : requireAccount(user, router, 'comment'))}
-              disabled={!!user && (!commentText.trim() || isSubmitting)}
+              onPress={handleAddComment}
+              disabled={!commentText.trim() || isSubmitting}
               accessibilityRole="button"
               accessibilityLabel="Send comment"
               testID="comment-send"
@@ -1281,6 +1284,7 @@ const styles = StyleSheet.create({
   postedCard: { backgroundColor: colors.card, borderRadius: 28, padding: 18, marginTop: 4, marginBottom: 18 },
   postedTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', color: colors.label },
   postedText: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 6 },
+  postedSave: { marginTop: 16, paddingTop: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.separator },
   metaRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 6 },
   metaText: { flex: 1, fontSize: 15, lineHeight: 20, color: colors.secondary },
   metaLink: { color: colors.secondary, fontWeight: '600' },

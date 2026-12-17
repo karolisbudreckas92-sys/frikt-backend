@@ -32,6 +32,8 @@ export default function CategoryProblems() {
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFollowing, setIsFollowing] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   const loadData = async (refresh = false) => {
     if (!id) return;
@@ -49,6 +51,7 @@ export default function CategoryProblems() {
       const cat = categoriesData.find((c: any) => c.id === id);
       setCategory(cat);
       setProblems(problemsData);
+      setHasMore(Array.isArray(problemsData) && problemsData.length >= 50);
       setIsFollowing(user?.followed_categories?.includes(id) || false);
     } catch (error) {
       console.error('Error loading category:', error);
@@ -63,6 +66,24 @@ export default function CategoryProblems() {
   useEffect(() => {
     loadData();
   }, [id]);
+
+  // More frikts at the end of the list (the server sends 50 at a time)
+  const loadMore = async () => {
+    if (!id || isLoadingMore || isLoading || isRefreshing || !hasMore || problems.length === 0) return;
+    setIsLoadingMore(true);
+    try {
+      const page = await api.getProblems('new', id, undefined, problems.length);
+      setProblems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...(Array.isArray(page) ? page.filter((p: any) => !seen.has(p.id)) : [])];
+      });
+      setHasMore(Array.isArray(page) && page.length >= 50);
+    } catch (error) {
+      console.error('Error loading more:', error);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   const handleFollow = async () => {
     if (!id) return;
@@ -156,6 +177,9 @@ export default function CategoryProblems() {
           />
         )}
         contentContainerStyle={styles.listContent}
+        onEndReached={loadMore}
+        onEndReachedThreshold={0.6}
+        ListFooterComponent={isLoadingMore ? <ActivityIndicator style={{ paddingVertical: 24 }} color={colors.coral} /> : null}
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}

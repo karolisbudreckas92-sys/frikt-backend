@@ -26,8 +26,21 @@ import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import Toast from 'react-native-root-toast';
 import * as ImagePicker from 'expo-image-picker';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { ErrorState } from '@/src/components/ui/States';
+import GrowthSection from '@/src/components/admin/GrowthSection';
+import EmailHealthCard from '@/src/components/admin/EmailHealthCard';
 
 type Tab = 'overview' | 'feedback' | 'reports' | 'broadcast' | 'users' | 'audit' | 'communities' | 'activity';
+
+// What a community is, for the admin list. Public and link-only communities get an internal
+// code that nobody ever types, so only private ones show a code.
+const communityKind = (c: any) =>
+  c.read_mode === 'owner' ? 'Suggestion box' : ({ public: 'Public', unlisted: 'Link only', private: 'Private' } as any)[c.visibility] || 'Private';
+const communityCodes = (c: any) => {
+  if (c.visibility === 'public' || c.visibility === 'unlisted') return '';
+  const codes: string[] = c.access_codes && c.access_codes.length > 0 ? c.access_codes : c.active_code ? [c.active_code] : [];
+  return codes.filter((x) => !String(x).startsWith('INT_')).join(', ');
+};
 
 export default function AdminPanel() {
   const router = useRouter();
@@ -36,8 +49,16 @@ export default function AdminPanel() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   
+  // A tab that couldn't load says so (with a retry) instead of showing an empty screen
+  const [loadError, setLoadError] = useState(false);
+
   // Analytics data
   const [analytics, setAnalytics] = useState<any>(null);
+  const [funnel, setFunnel] = useState<any>(null);
+  const [funnelDays, setFunnelDays] = useState(7);
+  const [funnelFailed, setFunnelFailed] = useState(false);
+  const [funnelLoading, setFunnelLoading] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<any>(null);
   
   // Feedback data
   const [feedbacks, setFeedbacks] = useState<any[]>([]);
@@ -50,7 +71,9 @@ export default function AdminPanel() {
   
   // Users data
   const [users, setUsers] = useState<any[]>([]);
+  const [usersTotal, setUsersTotal] = useState(0);
   const [userFilter, setUserFilter] = useState('all');
+  const [userKind, setUserKind] = useState<'accounts' | 'guests'>('accounts');
   
   // Audit data
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -92,26 +115,43 @@ export default function AdminPanel() {
     loadData();
   }, [isAdmin, activeTab]);
 
+  const loadFunnel = async (days: number) => {
+    setFunnelLoading(true);
+    setFunnelFailed(false);
+    try {
+      setFunnel(await api.getAdminFunnel(days));
+    } catch (e) {
+      setFunnelFailed(true);
+    } finally {
+      setFunnelLoading(false);
+    }
+  };
+
   const loadData = async (refresh = false) => {
     if (refresh) setIsRefreshing(true);
     else setIsLoading(true);
+    setLoadError(false);
     
     try {
       switch (activeTab) {
-        case 'overview':
-          const analyticsData = await api.getAdminAnalytics();
-          setAnalytics(analyticsData);
+        case 'overview': {
+          // The headline numbers are required; growth and email can fail on their own
+          const [analyticsRes, funnelRes, emailRes] = await Promise.allSettled([
+            api.getAdminAnalytics(),
+            api.getAdminFunnel(funnelDays),
+            api.getAdminEmailStatus(),
+          ]);
+          if (analyticsRes.status === 'rejected') throw analyticsRes.reason;
+          setAnalytics(analyticsRes.value);
+          if (funnelRes.status === 'fulfilled') { setFunnel(funnelRes.value); setFunnelFailed(false); } else setFunnelFailed(true);
+          if (emailRes.status === 'fulfilled') setEmailStatus(emailRes.value);
           // Also load unread feedback count for the badge
           try {
             const feedbackData = await api.getAdminFeedback('false');
             setUnreadFeedbackCount(feedbackData.unread_count || 0);
           } catch (e) {}
-          // Load total users for broadcast
-          try {
-            const usersCount = await api.getAdminUsersCount();
-            setTotalUsers(usersCount.total_users || 0);
-          } catch (e) {}
           break;
+        }
         case 'feedback':
           const isReadParam = feedbackFilter === 'all' ? undefined : feedbackFilter === 'unread' ? 'false' : 'true';
           const feedbackResult = await api.getAdminFeedback(isReadParam);
@@ -134,8 +174,9 @@ export default function AdminPanel() {
           break;
         case 'users':
           const status = userFilter === 'all' ? undefined : userFilter;
-          const usersData = await api.getAdminUsers(status);
+          const usersData = await api.getAdminUsers(status, undefined, userKind);
           setUsers(usersData.users || []);
+          setUsersTotal(usersData.total ?? (usersData.users || []).length);
           break;
         case 'audit':
           const auditData = await api.getAuditLog();
@@ -156,7 +197,8 @@ export default function AdminPanel() {
           break;
       }
     } catch (error) {
-      // Silent fail
+      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      else setLoadError(true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -173,7 +215,12 @@ export default function AdminPanel() {
 
   useEffect(() => {
     if (activeTab === 'users') loadData();
-  }, [userFilter]);
+  }, [userFilter, userKind]);
+
+  useEffect(() => {
+    if (activeTab === 'overview' && analytics) loadFunnel(funnelDays);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [funnelDays]);
 
   const handleDismissReport = async (reportId: string) => {
     try {
@@ -307,8 +354,21 @@ export default function AdminPanel() {
           />
         }
       >
+        {/* Growth: is the launch working? */}
+        <GrowthSection
+          funnel={funnel}
+          days={funnelDays}
+          onChangeDays={setFunnelDays}
+          loading={funnelLoading}
+          failed={funnelFailed}
+          onRetry={() => loadFunnel(funnelDays)}
+        />
+
+        {/* Email: does it work? */}
+        <EmailHealthCard status={emailStatus} onRefresh={() => api.getAdminEmailStatus().then(setEmailStatus).catch(() => {})} />
+
         {/* Key Metrics */}
-        <Text style={styles.sectionTitle}>Key Metrics</Text>
+        <Text style={styles.sectionTitle}>Today</Text>
         <View style={styles.metricsGrid}>
           <View style={styles.metricCard}>
             <Text style={styles.metricValue}>{analytics.users?.dau || 0}</Text>
@@ -332,7 +392,7 @@ export default function AdminPanel() {
         <View style={styles.definitionCard}>
           <Ionicons name="information-circle-outline" size={16} color={colors.textMuted} />
           <Text style={styles.definitionText}>
-            Active = posted, related, or commented (not just opened app)
+            DAU / WAU = people who posted, related or commented, with or without an account (not just opened the app)
           </Text>
         </View>
 
@@ -342,7 +402,12 @@ export default function AdminPanel() {
           <View style={styles.statItem}>
             <Ionicons name="people" size={20} color={colors.coral} />
             <Text style={styles.statValue}>{analytics.users?.total || 0}</Text>
-            <Text style={styles.statLabel}>Users</Text>
+            <Text style={styles.statLabel}>Accounts</Text>
+          </View>
+          <View style={styles.statItem}>
+            <Ionicons name="person-outline" size={20} color={colors.textMuted} />
+            <Text style={styles.statValue}>{analytics.users?.guests || 0}</Text>
+            <Text style={styles.statLabel}>Guests</Text>
           </View>
           <View style={styles.statItem}>
             <Ionicons name="document-text" size={20} color={colors.accent} />
@@ -381,18 +446,10 @@ export default function AdminPanel() {
 
         {/* Top Frikts */}
         <Text style={styles.sectionTitle}>Top Frikts by Signal</Text>
-        
-        {/* Signal Formula Info */}
-        <View style={styles.formulaCard}>
-          <Text style={styles.formulaTitle}>Signal Formula</Text>
-          <Text style={styles.formulaText}>
-            (relates × 3) + (comments × 2) + (unique × 1) + pain + recency
-          </Text>
-          <Text style={styles.formulaNotes}>
-            Recency boost decays to 0 over 72h. Engagement always wins.
-          </Text>
-        </View>
-        
+        <Text style={styles.formulaLine}>
+          Signal = relates × 3 + comments × 2 + unique commenters + pain + a recency boost that fades over 72 hours.
+        </Text>
+
         {analytics.top_problems && analytics.top_problems.length > 0 ? (
           analytics.top_problems.map((problem: any, index: number) => (
             <TouchableOpacity 
@@ -436,37 +493,16 @@ export default function AdminPanel() {
           </View>
         )}
 
-        {/* LOCAL Stats */}
+        {/* Communities: the details live in the Communities tab */}
         {analytics?.local && (
-          <>
-            <Text style={[styles.sectionTitle, { marginTop: 16 }]}>LOCAL Communities</Text>
-            <View style={styles.statsGrid}>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.total_communities}</Text>
-                <Text style={styles.statLabel}>Communities</Text>
-              </View>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.total_members}</Text>
-                <Text style={styles.statLabel}>Members</Text>
-              </View>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.local_frikts_total}</Text>
-                <Text style={styles.statLabel}>Local Frikts</Text>
-              </View>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.local_frikts_today}</Text>
-                <Text style={styles.statLabel}>Local Today</Text>
-              </View>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.local_frikts_week}</Text>
-                <Text style={styles.statLabel}>Local This Week</Text>
-              </View>
-              <View style={[styles.statCard, { borderLeftColor: colors.coral }]}>
-                <Text style={styles.statValue}>{analytics.local.pending_join_requests}</Text>
-                <Text style={styles.statLabel}>Pending Joins</Text>
-              </View>
-            </View>
-          </>
+          <TouchableOpacity style={styles.localLine} onPress={() => setActiveTab('communities')} accessibilityRole="button" testID="overview-communities">
+            <Ionicons name="location" size={18} color={colors.coral} />
+            <Text style={styles.localLineText}>
+              {analytics.local.total_communities} communities · {analytics.local.total_members} members · {analytics.local.local_frikts_week} frikts this week
+              {analytics.local.pending_join_requests ? ` · ${analytics.local.pending_join_requests} join requests` : ''}
+            </Text>
+            <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
+          </TouchableOpacity>
         )}
       </ScrollView>
     );
@@ -719,7 +755,25 @@ export default function AdminPanel() {
     <View style={styles.tabContent}>
       <View style={styles.totalCountBanner}>
         <Ionicons name="people" size={20} color={colors.coral} />
-        <Text style={styles.totalCountText}>Total Users: {users.length}</Text>
+        <Text style={styles.totalCountText}>
+          {userKind === 'guests' ? 'Guests' : 'Accounts'}: {usersTotal}
+          {users.length < usersTotal ? ` (showing ${users.length})` : ''}
+        </Text>
+      </View>
+
+      <View style={styles.filterRow}>
+        {([['accounts', 'Accounts'], ['guests', 'Guests']] as const).map(([k, label]) => (
+          <TouchableOpacity
+            key={k}
+            style={[styles.filterChip, userKind === k && styles.filterChipActive]}
+            onPress={() => setUserKind(k)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: userKind === k }}
+            testID={`users-kind-${k}`}
+          >
+            <Text style={[styles.filterChipText, userKind === k && styles.filterChipTextActive]}>{label}</Text>
+          </TouchableOpacity>
+        ))}
       </View>
       
       <View style={styles.filterRow}>
@@ -745,7 +799,7 @@ export default function AdminPanel() {
               </View>
               <View style={styles.userInfo}>
                 <Text style={styles.userName}>{user.name}</Text>
-                <Text style={styles.userEmail}>{user.email}</Text>
+                <Text style={styles.userEmail}>{user.is_guest ? 'Guest · no email' : user.email}</Text>
               </View>
               <View style={[
                 styles.statusBadge,
@@ -808,14 +862,14 @@ export default function AdminPanel() {
     }
     
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(`Send this notification to all ${totalUsers} users?`);
+      const confirmed = window.confirm(`Send this notification to ${totalUsers} people?`);
       if (confirmed) {
         performSendBroadcast();
       }
     } else {
       Alert.alert(
         'Send Notification',
-        `Send this notification to all ${totalUsers} users?`,
+        `Send this notification to ${totalUsers} people?`,
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Send', onPress: performSendBroadcast },
@@ -828,7 +882,7 @@ export default function AdminPanel() {
     setIsSendingBroadcast(true);
     try {
       const result = await api.broadcastNotification(broadcastTitle.trim(), broadcastBody.trim());
-      Toast.show(`Notification sent to ${result.recipient_count} users`, {
+      Toast.show(`Notification sent to ${result.recipient_count} ${result.recipient_count === 1 ? 'person' : 'people'}`, {
         duration: Toast.durations.LONG,
         position: Toast.positions.TOP,
       });
@@ -857,8 +911,8 @@ export default function AdminPanel() {
             <Text style={styles.broadcastStatLabel}>Remaining today</Text>
           </View>
           <View style={styles.broadcastStatItem}>
-            <Text style={styles.broadcastStatValue}>{broadcastStats.total_push_tokens}</Text>
-            <Text style={styles.broadcastStatLabel}>Active tokens</Text>
+            <Text style={styles.broadcastStatValue}>{broadcastStats.people_with_push ?? broadcastStats.total_push_tokens}</Text>
+            <Text style={styles.broadcastStatLabel}>People with push ({broadcastStats.total_push_tokens} devices)</Text>
           </View>
         </View>
       )}
@@ -945,7 +999,7 @@ export default function AdminPanel() {
           ) : (
             <>
               <Ionicons name="send" size={18} color={colors.onButton} />
-              <Text style={styles.sendButtonText}>Send to all {totalUsers} users</Text>
+              <Text style={styles.sendButtonText}>Send to {totalUsers} people</Text>
             </>
           )}
         </TouchableOpacity>
@@ -965,7 +1019,7 @@ export default function AdminPanel() {
             <View key={broadcast.id} style={styles.historyItem}>
               <View style={styles.historyHeader}>
                 <Text style={styles.historyTitle} numberOfLines={1}>{broadcast.title}</Text>
-                <Text style={styles.historyRecipients}>{broadcast.recipient_count} users</Text>
+                <Text style={styles.historyRecipients}>{broadcast.recipient_count} {broadcast.recipient_count === 1 ? 'person' : 'people'}</Text>
               </View>
               <Text style={styles.historyBody} numberOfLines={2}>{broadcast.body}</Text>
               <Text style={styles.historyTime}>
@@ -1064,7 +1118,7 @@ export default function AdminPanel() {
 
   const handleSendCode = (email: string, code: string, commName: string) => {
     const subject = encodeURIComponent(`Your invite code for ${commName}`);
-    const body = encodeURIComponent(`Hi!\n\nHere's your invite code to join ${commName} on Frikt:\n\n${code}\n\nOpen the app, tap the Local tab, and enter this code.\n\nSee you there!`);
+    const body = encodeURIComponent(`Hi!\n\nHere's your invite code to join ${commName} on Frikt:\n\n${code}\n\nOpen the app, go to Home, tap Communities and enter this code under Join with a Link or Code.\n\nSee you there!`);
     Linking.openURL(`mailto:${email}?subject=${subject}&body=${body}`);
   };
 
@@ -1243,7 +1297,7 @@ export default function AdminPanel() {
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 15, color: colors.text }}>{comm.name}</Text>
                 <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 2 }}>
-                  Code{(comm.access_codes && comm.access_codes.length > 1) ? 's' : ''}: {(comm.access_codes && comm.access_codes.length > 0) ? comm.access_codes.join(', ') : comm.active_code} | {comm.member_count} members | {comm.frikt_count} frikts
+                  {communityKind(comm)}{communityCodes(comm) ? ` | Code${communityCodes(comm).includes(',') ? 's' : ''}: ${communityCodes(comm)}` : ''} | {comm.member_count} members | {comm.frikt_count} frikts
                   {comm.pending_join_requests > 0 && ` | ${comm.pending_join_requests} pending`}
                 </Text>
               </View>
@@ -1514,7 +1568,7 @@ export default function AdminPanel() {
           { key: 'broadcast', label: 'Broadcast', icon: 'megaphone' },
           { key: 'users', label: 'Users', icon: 'people' },
           { key: 'audit', label: 'Audit', icon: 'list' },
-          { key: 'communities', label: 'Local', icon: 'location' },
+          { key: 'communities', label: 'Communities', icon: 'location' },
           { key: 'activity', label: 'Activity', icon: 'pulse' },
         ].map((tab) => (
           <TouchableOpacity
@@ -1549,6 +1603,10 @@ export default function AdminPanel() {
       {isLoading ? (
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.coral} />
+        </View>
+      ) : loadError ? (
+        <View style={styles.content}>
+          <ErrorState title="Couldn't load this tab" onRetry={() => loadData()} />
         </View>
       ) : (
         <View style={styles.content}>
@@ -1759,7 +1817,7 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     color: colors.accentText,
-    width: 30,
+    minWidth: 40,
   },
   topProblemContent: {
     flex: 1,
@@ -2072,6 +2130,29 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.textSecondary,
     flex: 1,
+  },
+  formulaLine: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.secondary,
+    marginBottom: 12,
+  },
+  localLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    padding: 14,
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  localLineText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 19,
+    color: colors.text,
   },
   formulaCard: {
     backgroundColor: colors.surface,

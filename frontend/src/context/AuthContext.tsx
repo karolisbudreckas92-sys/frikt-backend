@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { api } from '../services/api';
 import { unregisterDevicePushToken } from '../services/notifications';
+import { showToast } from '../services/toast';
 import * as Sentry from '@sentry/react-native';
 
 // Helper functions for secure token storage
@@ -62,6 +63,8 @@ interface User {
   rocket10_completed: boolean;
   streak_days: number;
   followed_categories: string[];
+  // Using the app without an account (nickname only): `email` is a placeholder then
+  is_guest?: boolean;
 }
 
 interface AuthContextType {
@@ -69,9 +72,10 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   isAdmin: boolean;
+  isGuest: boolean;
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
-  applyAuthResponse: (response: { access_token: string; user: any }) => Promise<void>;
+  applyAuthResponse: (response: { access_token: string; user: any; merged_from_guest?: any }) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
 }
@@ -84,9 +88,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
 
   const isAdmin = user?.role === 'admin';
+  const isGuest = !!user?.is_guest;
 
   useEffect(() => {
     loadStoredAuth();
+    // The first relate / comment / post / save without a session starts a guest session
+    api.setGuestStarter(async () => {
+      const response = await api.createGuest();
+      await applyAuthResponse(response);
+    });
+    return () => api.setGuestStarter(null);
   }, []);
 
   const loadStoredAuth = async () => {
@@ -136,7 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const applyAuthResponse = async (response: { access_token: string; user: any }) => {
+  const applyAuthResponse = async (response: { access_token: string; user: any; merged_from_guest?: any }) => {
     const { access_token, user: userData } = response;
     await setSecureToken(access_token);
     await AsyncStorage.setItem('auth_user', JSON.stringify(userData));
@@ -144,6 +155,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(access_token);
     setUser(userData);
     Sentry.setUser({ id: userData.id, username: userData.displayName || userData.name });
+    // Someone who used the app as a guest and then signed in: what they did came along
+    const m = response.merged_from_guest;
+    const n = (m?.frikts || 0) + (m?.comments || 0) + (m?.relates || 0);
+    if (n > 0) showToast('Your activity came with you');
   };
 
   const login = async (email: string, password: string) => {
@@ -183,7 +198,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, token, isLoading, isAdmin, login, register, applyAuthResponse, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, token, isLoading, isAdmin, isGuest, login, register, applyAuthResponse, logout, refreshUser }}>
       {children}
     </AuthContext.Provider>
   );

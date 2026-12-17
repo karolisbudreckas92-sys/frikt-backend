@@ -465,6 +465,9 @@ class UserResponse(BaseModel):
     status: str = "active"
     onboarding_completed: bool = False
     followed_categories: List[str]
+    # True for someone using the app without an account (nickname only). The app shows
+    # "Save your account" instead of the email, which is a placeholder.
+    is_guest: bool = False
 
 class ProfileUpdate(BaseModel):
     displayName: Optional[str] = None
@@ -478,6 +481,8 @@ class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserResponse
+    # Set when a guest signed in to an existing account and what they had done came along
+    merged_from_guest: Optional[dict] = None
 
 # Problem Models
 class ProblemCreate(BaseModel):
@@ -629,6 +634,8 @@ class NotificationSettings(BaseModel):
     trending: bool = True
     local_new_frikts: bool = True  # New frikts in communities I run (owner)
     community_new_frikts: bool = False  # New frikts in communities I joined (opt-in)
+    reminders: bool = True  # "Today's theme" nudge the day after signing up (push)
+    email_updates: bool = True  # Weekly email for people who didn't turn notifications on
 
 class NotificationSettingsUpdate(BaseModel):
     push_notifications: Optional[bool] = None  # Global toggle
@@ -639,6 +646,8 @@ class NotificationSettingsUpdate(BaseModel):
     trending: Optional[bool] = None
     local_new_frikts: Optional[bool] = None
     community_new_frikts: Optional[bool] = None
+    reminders: Optional[bool] = None
+    email_updates: Optional[bool] = None
 
 # Report Model (for posts and comments)
 REPORT_REASONS = ["spam", "harassment", "hate", "sexual", "other", "abuse", "off-topic", "duplicate"]
@@ -800,11 +809,20 @@ def hash_password(password: str) -> str:
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     return pwd_context.verify(plain_password, hashed_password)
 
-def create_access_token(data: dict) -> str:
+def create_access_token(data: dict, days: Optional[int] = None) -> str:
     to_encode = data.copy()
-    expire = datetime.utcnow() + timedelta(days=ACCESS_TOKEN_EXPIRE_DAYS)
+    expire = datetime.utcnow() + timedelta(days=days or ACCESS_TOKEN_EXPIRE_DAYS)
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
+
+
+def access_token_for(user: dict) -> str:
+    """The session token for a user. Guests of the app (nickname only, no account yet) get
+    a long-lived one marked app_guest, which the app endpoints accept; web guests' tokens
+    (marked guest) only work on /api/web/*."""
+    if user.get("is_guest"):
+        return create_access_token({"sub": user["id"], "app_guest": True}, days=GUEST_TOKEN_EXPIRE_DAYS)
+    return create_access_token({"sub": user["id"]})
 
 async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)) -> Optional[dict]:
     if not credentials:
@@ -816,8 +834,10 @@ async def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(s
             return None
         user = await db.users.find_one({"id": user_id})
         if user and user.get("is_guest"):
-            # Web guest tokens only work on /api/web/* endpoints
-            return None
+            # Web guest tokens only work on /api/web/* endpoints. App guests carry app_guest;
+            # once merged into an account their old token stops working.
+            if not payload.get("app_guest") or user.get("status") == "merged":
+                return None
         return user
     except jwt.PyJWTError:
         return None
@@ -1566,6 +1586,42 @@ def calculate_signal_score(problem: dict, include_breakdown: bool = False) -> fl
 
 # ===================== AUTH ROUTES =====================
 
+async def app_guest_from_credentials(credentials: Optional[HTTPAuthorizationCredentials]) -> Optional[dict]:
+    """The guest behind an app-guest token (someone using the app without an account), or
+    None. Sign-up and sign-in endpoints look at this to turn the guest into an account (or
+    fold it into an existing one) instead of leaving what they did behind."""
+    if not credentials:
+        return None
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return None
+    if not payload.get("app_guest") or not payload.get("sub"):
+        return None
+    guest = await db.users.find_one({"id": payload["sub"], "is_guest": True})
+    if not guest or guest.get("status") in ("merged", "banned"):
+        return None
+    return guest
+
+
+def _token_response(user: dict, merged: Optional[dict] = None) -> TokenResponse:
+    user = {k: v for k, v in user.items() if k != "_id"}
+    return TokenResponse(access_token=access_token_for(user), user=UserResponse(**user), merged_from_guest=merged)
+
+
+@api_router.post("/auth/guest", response_model=TokenResponse)
+@limiter.limit("30/minute;300/hour")
+async def create_app_guest(request: Request):
+    """Start using the app without an account: a guest with a generated nickname ("Willow482")
+    and a long-lived session. The app asks for this the first time someone relates, posts or
+    comments, so people who only look around never get one. Signing up or in later keeps what
+    they did (see /auth/register and /auth/login)."""
+    if not allow_new_guest(get_real_ip(request)):
+        raise HTTPException(status_code=429, detail="Too many new visitors from this network. Try again later.")
+    guest = await create_guest_user(source="app")
+    return _token_response(guest)
+
+
 # Email validation regex pattern
 EMAIL_REGEX = re.compile(r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$')
 
@@ -1575,9 +1631,12 @@ def is_valid_email_format(email: str) -> bool:
 
 @api_router.post("/auth/register", response_model=TokenResponse)
 @limiter.limit("30/minute;300/hour")
-async def register(request: Request, user_data: UserCreate):
+async def register(request: Request, user_data: UserCreate,
+                   credentials: HTTPAuthorizationCredentials = Depends(security)):
     # Normalize email to lowercase for consistent storage and lookup
     email_lower = user_data.email.lower().strip()
+    if len(user_data.password or "") < 6:
+        raise HTTPException(status_code=400, detail="Use at least 6 characters for your password")
     
     # Validate email format
     if not is_valid_email_format(email_lower):
@@ -1590,7 +1649,25 @@ async def register(request: Request, user_data: UserCreate):
     
     # Determine role based on admin email list
     role = "admin" if email_lower in ADMIN_EMAILS else "user"
-    
+
+    # Someone using the app as a guest saves their account: the guest simply becomes the
+    # account (same nickname, nothing to move)
+    guest = await app_guest_from_credentials(credentials)
+    if guest:
+        updates = {
+            "email": email_lower,
+            "name": (user_data.name or "").strip() or guest.get("displayName") or guest["name"],
+            "password_hash": hash_password(user_data.password),
+            "role": role,
+            "is_guest": False,
+            "generated_name": guest.get("generated_name") or guest.get("displayName"),
+            "registered_at": datetime.utcnow(),
+            "upgraded_from_guest": True,
+        }
+        await db.users.update_one({"id": guest["id"]}, {"$set": updates})
+        logger.info(f"Guest {guest['id']} saved as an account")
+        return _token_response({**guest, **updates})
+
     # Create user with normalized email
     # Public name starts as a generated nickname (e.g. "Willow482"); a name typed at
     # sign-up (optional now) stays private. Users can change the nickname in their profile.
@@ -1605,6 +1682,7 @@ async def register(request: Request, user_data: UserCreate):
     user_dict["displayName"] = nickname
     user_dict["normalizedDisplayName"] = nickname.lower()
     user_dict["generated_name"] = nickname
+    user_dict["registered_at"] = user_dict["created_at"]
     
     await db.users.insert_one(dict(user_dict))
     
@@ -1612,17 +1690,12 @@ async def register(request: Request, user_data: UserCreate):
     if role == "admin":
         logger.info(f"Admin user registered: {user_data.email}")
     
-    # Create token
-    token = create_access_token({"sub": user.id})
-    
-    return TokenResponse(
-        access_token=token,
-        user=UserResponse(**user_dict)
-    )
+    return _token_response(user_dict)
 
 @api_router.post("/auth/login", response_model=TokenResponse)
 @limiter.limit("60/minute;600/hour")
-async def login(request: Request, credentials: UserLogin):
+async def login(request: Request, credentials: UserLogin,
+                bearer: HTTPAuthorizationCredentials = Depends(security)):
     ip = get_real_ip(request)
     # Normalize email to lowercase for case-insensitive lookup
     email_lower = credentials.email.lower().strip()
@@ -1646,12 +1719,16 @@ async def login(request: Request, credentials: UserLogin):
         user["role"] = "admin"
         logger.info(f"User promoted to admin on login: {credentials.email}")
     
-    token = create_access_token({"sub": user["id"]})
-    
-    return TokenResponse(
-        access_token=token,
-        user=UserResponse(**user)
-    )
+    # Signing in from a guest session (someone who used the app first): what they did as a
+    # guest comes along to this account
+    merged = None
+    guest = await app_guest_from_credentials(bearer)
+    if guest and guest["id"] != user["id"]:
+        try:
+            merged = await merge_guest_into_user(guest, user, rename=True)
+        except Exception as e:
+            logger.error(f"Could not merge guest {guest['id']} into {user['id']}: {e}")
+    return _token_response(user, merged)
 
 @api_router.get("/auth/me", response_model=UserResponse)
 async def get_me(user: dict = Depends(require_auth)):
@@ -1664,7 +1741,7 @@ async def refresh_token(request: Request, user: dict = Depends(require_auth)):
     """A fresh 30-day session token, so people who keep using the app stay signed in.
     Only works with a still-valid token (an expired one has to sign in again)."""
     check_person_limit(user["id"], "refresh", (20, 3600))
-    return {"access_token": create_access_token({"sub": user["id"]})}
+    return {"access_token": access_token_for(user)}
 
 # ===================== SIGN IN WITH APPLE / GOOGLE =====================
 #
@@ -1742,11 +1819,16 @@ def _claim_true(value) -> bool:
     return value is True or str(value).lower() == "true"
 
 
-async def sign_in_with_provider(provider: str, subject: str, email: Optional[str], email_verified: bool) -> dict:
-    """Find or create the user for a verified provider identity. Returns the user document."""
+async def sign_in_with_provider(provider: str, subject: str, email: Optional[str], email_verified: bool,
+                                guest: Optional[dict] = None) -> tuple:
+    """Find or create the user for a verified provider identity. Returns (user document,
+    what a guest brought along or None). A guest of the app who signs in with an identity that
+    is new becomes that account; if the identity already has an account, the guest's frikts
+    and relates move into it."""
     field = f"{provider}_sub"
     user = await db.users.find_one({field: subject})
     email_lower = (email or "").lower().strip() or None
+    merged = None
 
     if not user and email_lower and email_verified:
         # Same verified email as an existing account: link it (no duplicate accounts)
@@ -1762,8 +1844,24 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
     if not user:
         if not email_lower or not email_verified:
             raise HTTPException(status_code=400, detail="We couldn't get a verified email from your account. Please use email sign-up.")
-        nickname = await generate_guest_name()
         role = "admin" if email_lower in ADMIN_EMAILS else "user"
+        if guest:
+            # The guest becomes this account: same nickname, nothing to move
+            updates = {
+                "email": email_lower,
+                "role": role,
+                "is_guest": False,
+                "generated_name": guest.get("generated_name") or guest.get("displayName"),
+                field: subject,
+                "auth_provider": provider,
+                "registered_at": datetime.utcnow(),
+                "upgraded_from_guest": True,
+            }
+            await db.users.update_one({"id": guest["id"]}, {"$set": updates})
+            user = {**guest, **updates}
+            logger.info(f"Guest {guest['id']} saved as an account with {provider}")
+            return user, None
+        nickname = await generate_guest_name()
         new_user = User(email=email_lower, name=nickname, role=role)
         doc = new_user.dict()
         doc.update({
@@ -1772,6 +1870,7 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
             "generated_name": nickname,
             field: subject,
             "auth_provider": provider,
+            "registered_at": doc["created_at"],
         })
         await db.users.insert_one(dict(doc))
         user = doc
@@ -1782,7 +1881,12 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
     if email_lower in ADMIN_EMAILS and user.get("role") != "admin" and email_verified:
         await db.users.update_one({"id": user["id"]}, {"$set": {"role": "admin"}})
         user["role"] = "admin"
-    return user
+    if guest and guest["id"] != user["id"]:
+        try:
+            merged = await merge_guest_into_user(guest, user, rename=True)
+        except Exception as e:
+            logger.error(f"Could not merge guest {guest['id']} into {user['id']}: {e}")
+    return user, merged
 
 
 class AppleSignInRequest(BaseModel):
@@ -1793,27 +1897,26 @@ class GoogleSignInRequest(BaseModel):
     id_token: str = Field(..., min_length=20, max_length=5000)
 
 
-def _token_response(user: dict) -> TokenResponse:
-    user = {k: v for k, v in user.items() if k != "_id"}
-    return TokenResponse(access_token=create_access_token({"sub": user["id"]}), user=UserResponse(**user))
-
-
 @api_router.post("/auth/apple", response_model=TokenResponse)
 @limiter.limit("30/minute;300/hour")
-async def sign_in_with_apple(request: Request, data: AppleSignInRequest):
+async def sign_in_with_apple(request: Request, data: AppleSignInRequest,
+                             credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Sign in or sign up with Apple (identityToken from expo-apple-authentication)."""
     claims = await verify_provider_token(data.identity_token, APPLE_JWKS_URL, (APPLE_ISSUER,), APPLE_AUDIENCES)
-    user = await sign_in_with_provider("apple", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")))
-    return _token_response(user)
+    guest = await app_guest_from_credentials(credentials)
+    user, merged = await sign_in_with_provider("apple", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest)
+    return _token_response(user, merged)
 
 
 @api_router.post("/auth/google", response_model=TokenResponse)
 @limiter.limit("30/minute;300/hour")
-async def sign_in_with_google(request: Request, data: GoogleSignInRequest):
+async def sign_in_with_google(request: Request, data: GoogleSignInRequest,
+                              credentials: HTTPAuthorizationCredentials = Depends(security)):
     """Sign in or sign up with Google (idToken from Google Sign-In)."""
     claims = await verify_provider_token(data.id_token, GOOGLE_JWKS_URL, GOOGLE_ISSUERS, GOOGLE_AUDIENCES)
-    user = await sign_in_with_provider("google", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")))
-    return _token_response(user)
+    guest = await app_guest_from_credentials(credentials)
+    user, merged = await sign_in_with_provider("google", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest)
+    return _token_response(user, merged)
 
 
 # ===================== PASSWORD RESET ROUTES =====================
@@ -1858,26 +1961,26 @@ async def send_password_reset_email(email: str, token: str, user_name: str):
     </html>
     """
     
-    params = {
-        "from": SENDER_EMAIL,
-        "to": [email],
-        "subject": f"Reset your {APP_NAME} password",
-        "html": html_content
-    }
-    
-    try:
-        email_result = await asyncio.to_thread(resend.Emails.send, params)
-        logger.info(f"Password reset email sent to {email}, id: {email_result.get('id')}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send password reset email: {str(e)}")
-        return False
+    text_content = (f"Hi {user_name},\n\nYour {APP_NAME} password reset code is {token}. "
+                    f"It expires in 1 hour. If you didn't ask for this, ignore this email.")
+    sent, error = await send_email_detailed(email, f"Reset your {APP_NAME} password", html_content, text_content)
+    if sent:
+        logger.info("Password reset email sent")
+    else:
+        logger.error(f"Failed to send password reset email: {error}")
+    return sent
 
 @api_router.post("/auth/forgot-password")
 @limiter.limit("15/hour")
 async def forgot_password(request: Request, reset_request: PasswordResetRequest, background_tasks: BackgroundTasks):
     """Request a password reset email"""
     email_lower = reset_request.email.lower().strip()
+
+    def forgot_password_reply():
+        # Same answer whether or not the account exists. email_available only says whether this
+        # server can send email at all, so the app can say so instead of promising a code.
+        return {"success": True, "message": "If an account exists with this email, you will receive a reset code.",
+                "email_available": email_enabled()}
     
     # Rate limit: max 3 reset requests per email per hour
     one_hour_ago = datetime.utcnow() - timedelta(hours=1)
@@ -1886,7 +1989,7 @@ async def forgot_password(request: Request, reset_request: PasswordResetRequest,
         "created_at": {"$gte": one_hour_ago}
     })
     if recent_requests >= 3:
-        return {"success": True, "message": "If an account exists with this email, you will receive a reset code."}
+        return forgot_password_reply()
     
     # Find user by email
     user = await db.users.find_one({"email": email_lower})
@@ -1894,11 +1997,11 @@ async def forgot_password(request: Request, reset_request: PasswordResetRequest,
     # Always return success even if user doesn't exist (security best practice)
     if not user:
         logger.info(f"Password reset requested for non-existent email: {email_lower}")
-        return {"success": True, "message": "If an account exists with this email, you will receive a reset code."}
+        return forgot_password_reply()
     
     # Check if user is banned
     if user.get("status") == "banned":
-        return {"success": True, "message": "If an account exists with this email, you will receive a reset code."}
+        return forgot_password_reply()
     
     # Generate a simple 6-digit code (easier for users to type on mobile)
     reset_code = ''.join([str(secrets.randbelow(10)) for _ in range(6)])
@@ -1927,7 +2030,7 @@ async def forgot_password(request: Request, reset_request: PasswordResetRequest,
     background_tasks.add_task(send_password_reset_email, email_lower, reset_code, user_name)
     
     logger.info(f"Password reset token created for user: {user['id']}")
-    return {"success": True, "message": "If an account exists with this email, you will receive a reset code."}
+    return forgot_password_reply()
 
 MAX_RESET_ATTEMPTS = 5
 RESET_INVALID_MSG = "Invalid or expired code"
@@ -2049,6 +2152,8 @@ async def get_categories(counts: bool = False):
 
 @api_router.post("/problems")
 async def create_problem(problem_data: ProblemCreate, user: dict = Depends(require_auth)):
+    if user.get("is_guest"):
+        check_person_limit(user["id"], "guest_post", (5, 60), (30, 3600))
     # Validate title - must not be empty or whitespace only
     title_stripped = problem_data.title.strip() if problem_data.title else ""
     if len(title_stripped) < 10:
@@ -2277,11 +2382,10 @@ async def get_problems(
     sort_by: Optional[str] = None,  # For local feed: "trending", "new", "top"
     user: Optional[dict] = Depends(get_current_user)
 ):
-    # Without an account ("Look around first" in the app) only the global feeds and
-    # category feeds are readable: they're public on frikt.com anyway. Communities and
-    # search still need an account.
-    if not user and (feed == "local" or community_id or (search is not None)):
-        raise HTTPException(status_code=401, detail="Not authenticated")
+    # Without an account (looking around, or opening a community link) the global feeds,
+    # category feeds, search and the feeds of communities anyone can open (public or
+    # unlisted) are readable: they're public on frikt.com anyway. Private communities check
+    # access below.
     # Handle empty search - return empty results instead of 404
     if search is not None:
         search = search.strip()
@@ -2418,11 +2522,12 @@ async def get_problems(
         feed_community = await db.communities.find_one({"id": community_id}, {"_id": 0})
         if not await user_has_community_access(user, feed_community):
             raise HTTPException(status_code=403, detail="Enter this community's access code first")
-        if is_owner_only(feed_community) and not (
-            is_community_owner(user, feed_community) or user.get("role") == "admin"
-        ):
-            # Suggestion box: members only see what they posted themselves
-            query["user_id"] = user["id"]
+        if is_owner_only(feed_community):
+            if not user:
+                return []  # a visitor has nothing of their own in a suggestion box
+            if not (is_community_owner(user, feed_community) or user.get("role") == "admin"):
+                # Suggestion box: members only see what they posted themselves
+                query["user_id"] = user["id"]
         query["is_local"] = True
         query["community_id"] = community_id
         # Remove the global exclusion filter for local feed
@@ -2535,15 +2640,16 @@ async def recent_global_frikts_count() -> int:
 
 
 @api_router.get("/feed/home")
-async def get_home_feed(limit: int = 50, user: Optional[dict] = Depends(get_current_user)):
+async def get_home_feed(limit: int = 50, skip: int = 0, user: Optional[dict] = Depends(get_current_user)):
     """First load of the Home feed. {"mode": "top" | "new", "problems": [...]}: "top" while the
     feed is quiet (a single list of the most related frikts), "new" otherwise (the app then
     shows the For You / Trending / New tabs)."""
     limit = max(1, min(limit, 50))
+    skip = max(0, min(skip, 5000))
     quiet = await recent_global_frikts_count() < FEED_QUIET_BELOW
     problems = await get_problems(
         feed="trending" if quiet else "new", category_id=None, community_id=None, search=None,
-        limit=limit, skip=0, sort_by=None, user=user,
+        limit=limit, skip=skip, sort_by=None, user=user,
     )
     return {"mode": "top" if quiet else "new", "problems": problems}
 
@@ -2703,6 +2809,8 @@ async def get_related_problems(problem_id: str, limit: int = 5, user: dict = Dep
 
 @api_router.post("/problems/{problem_id}/relate")
 async def relate_to_problem(problem_id: str, user: dict = Depends(require_auth)):
+    if user.get("is_guest"):
+        check_person_limit(user["id"], "guest_relate", (30, 60), (300, 3600))
     problem = await db.problems.find_one({"id": problem_id})
     if not problem:
         raise HTTPException(status_code=404, detail="Problem not found")
@@ -2922,6 +3030,8 @@ async def unfollow_category(category_id: str, user: dict = Depends(require_auth)
 
 @api_router.post("/comments")
 async def create_comment(comment_data: CommentCreate, user: dict = Depends(require_auth)):
+    if user.get("is_guest"):
+        check_person_limit(user["id"], "guest_comment", (10, 60), (60, 3600))
     comment_data.content = comment_data.content.strip()
     if len(comment_data.content) < 2:
         raise HTTPException(status_code=400, detail="Write at least 2 characters")
@@ -4419,22 +4529,25 @@ async def get_admin_activity(admin: dict = Depends(require_admin)):
     activities: List[dict] = []
 
     # 1) Recent signups
-    users_cursor = db.users.find(
-        {"status": {"$ne": "deleted"}},
-        {"_id": 0, "id": 1, "name": 1, "created_at": 1}
-    ).sort("created_at", -1).limit(LIMIT)
-    async for u in users_cursor:
-        ts = u.get("created_at")
-        if not ts:
-            continue
-        activities.append({
-            "type": "user_joined",
-            "user_id": u.get("id"),
-            "username": u.get("name", "Unknown"),
-            "target_id": None,
-            "target_title": None,
-            "created_at": ts,
-        })
+    seen_signups = set()
+    for sort_field in ("created_at", "registered_at"):  # accounts that were guests first sign up later than they were created
+        users_cursor = db.users.find(
+            {"status": {"$nin": ["deleted", "merged"]}, "is_guest": {"$ne": True}, sort_field: {"$exists": True}},
+            {"_id": 0, "id": 1, "name": 1, "displayName": 1, "created_at": 1, "registered_at": 1}
+        ).sort(sort_field, -1).limit(LIMIT)
+        async for u in users_cursor:
+            ts = u.get("registered_at") or u.get("created_at")
+            if not ts or u.get("id") in seen_signups:
+                continue
+            seen_signups.add(u.get("id"))
+            activities.append({
+                "type": "user_joined",
+                "user_id": u.get("id"),
+                "username": u.get("displayName") or u.get("name", "Unknown"),
+                "target_id": None,
+                "target_title": None,
+                "created_at": ts,
+            })
 
     # 2) Recent problems
     problems_cursor = db.problems.find(
@@ -4479,10 +4592,11 @@ async def get_admin_activity(admin: dict = Depends(require_admin)):
     if all_user_ids:
         users_lookup = db.users.find(
             {"id": {"$in": list(all_user_ids)}},
-            {"_id": 0, "id": 1, "name": 1}
+            {"_id": 0, "id": 1, "name": 1, "displayName": 1, "is_guest": 1}
         )
         async for u in users_lookup:
-            user_name_map[u["id"]] = u.get("name", "Unknown")
+            label = u.get("displayName") or u.get("name", "Unknown")
+            user_name_map[u["id"]] = f"{label} (guest)" if u.get("is_guest") else label
 
     # Bulk fetch problem titles for comments/relates
     all_problem_ids = comment_problem_ids | relate_problem_ids
@@ -4929,11 +5043,14 @@ async def get_broadcast_stats(admin: dict = Depends(require_admin)):
     
     # Get users who disabled push notifications
     disabled_count = await db.notification_settings.count_documents({"push_notifications": False})
+    # One person can have several devices: the broadcast goes to every active device
+    people_with_push = len(await db.push_tokens.distinct("user_id", {"is_active": True}))
     
     return {
         "broadcasts_today": broadcasts_today,
         "max_broadcasts_per_day": 3,
         "remaining_broadcasts": max(0, 3 - broadcasts_today),
+        "people_with_push": people_with_push,
         "total_push_tokens": total_tokens,
         "inactive_push_tokens": inactive_tokens,
         "tokens_by_platform": {
@@ -5134,14 +5251,22 @@ async def get_users(
     role: Optional[str] = None,
     limit: int = 50,
     skip: int = 0,
+    kind: str = "accounts",  # "accounts" (default) | "guests" | "all"
     admin: dict = Depends(require_admin)
 ):
-    """Get list of users"""
-    query = {}
+    """Get list of users. Guests (people using the app or the website without an account) are
+    kept apart from accounts so they don't bury the real sign-ups; guests that were folded
+    into an account are never listed."""
+    query = {"status": {"$ne": "merged"}}
     if status:
         query["status"] = status
     if role:
         query["role"] = role
+    if kind == "guests":
+        query["is_guest"] = True
+    elif kind != "all":
+        query["is_guest"] = {"$ne": True}
+    limit = max(1, min(limit, 200))
     
     users = await db.users.find(query, {"password_hash": 0, "_id": 0}).sort("created_at", -1).skip(skip).limit(limit).to_list(limit)
     total = await db.users.count_documents(query)
@@ -5227,10 +5352,13 @@ async def get_analytics(admin: dict = Depends(require_admin)):
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = today_start - timedelta(days=7)
     
-    # User counts
-    total_users = await db.users.count_documents({})
-    active_users = await db.users.count_documents({"status": "active"})
-    banned_users = await db.users.count_documents({"status": {"$in": ["banned", "shadowbanned"]}})
+    # User counts: accounts and guests are counted apart (guests that were folded into an
+    # account aren't people any more)
+    accounts_only = {"is_guest": {"$ne": True}}
+    total_users = await db.users.count_documents(accounts_only)
+    guest_users = await db.users.count_documents({"is_guest": True, "status": {"$ne": "merged"}})
+    active_users = await db.users.count_documents({**accounts_only, "status": "active"})
+    banned_users = await db.users.count_documents({**accounts_only, "status": {"$in": ["banned", "shadowbanned"]}})
     
     # DAU - unique users who performed an ACTION today (post / relate / comment / follow)
     # "Active" = at least one action, not just app open
@@ -5282,12 +5410,13 @@ async def get_analytics(admin: dict = Depends(require_admin)):
     return {
         "users": {
             "total": total_users,
+            "guests": guest_users,
             "active": active_users,
             "banned": banned_users,
             "dau": dau,
             "wau": wau,
-            "dau_definition": "Users who posted, related, or commented today",
-            "wau_definition": "Users who posted, related, or commented in last 7 days"
+            "dau_definition": "People (with or without an account) who posted, related, or commented today",
+            "wau_definition": "People (with or without an account) who posted, related, or commented in last 7 days"
         },
         "problems": {
             "total": total_problems,
@@ -5316,6 +5445,178 @@ async def get_analytics(admin: dict = Depends(require_admin)):
             "pending_join_requests": await db.community_join_requests.count_documents({"status": "pending"}),
         }
     }
+
+# --- Admin: growth funnel (who arrives, who signs up, who posts, who comes back) ---
+
+_funnel_cache: dict = {}
+
+
+def _utc_day(dt: datetime) -> str:
+    return dt.date().isoformat()
+
+
+@api_router.get("/admin/funnel")
+async def get_funnel(days: int = 14, admin: dict = Depends(require_admin)):
+    """Per-day growth numbers for the last `days` days (UTC), to see whether a launch works:
+      guests        new people using the app or website without an account
+      signups       accounts created (including guests who saved their account)
+      first_posts   people whose first frikt was posted that day
+      active        people who posted, related or commented that day
+      returning     of those, the ones whose first activity was on an earlier day
+    plus three headline conversions over the whole period."""
+    days = max(1, min(days, 90))
+    cached = _funnel_cache.get(days)
+    if cached and time.time() - cached[0] < 120:
+        return cached[1]
+    now = datetime.utcnow()
+    start_day = now.date() - timedelta(days=days - 1)
+    start = datetime(start_day.year, start_day.month, start_day.day)
+    rows = {}
+    for i in range(days):
+        d = (start_day + timedelta(days=i)).isoformat()
+        rows[d] = {"date": d, "guests": 0, "signups": 0, "first_posts": 0, "active": 0, "returning": 0}
+
+    # Guests and signups
+    guests_in_window, signups_in_window = [], []
+    async for u in db.users.find(
+        {"$or": [{"created_at": {"$gte": start}}, {"registered_at": {"$gte": start}}], "status": {"$ne": "deleted"}},
+        {"_id": 0, "id": 1, "created_at": 1, "registered_at": 1, "is_guest": 1, "upgraded_from_guest": 1, "status": 1},
+    ):
+        created = u.get("created_at")
+        was_guest = bool(u.get("is_guest")) or bool(u.get("upgraded_from_guest"))
+        if was_guest and created and created >= start and _utc_day(created) in rows:
+            rows[_utc_day(created)]["guests"] += 1
+            guests_in_window.append(u)
+        if not u.get("is_guest"):
+            registered = u.get("registered_at") or created
+            if registered and registered >= start and _utc_day(registered) in rows:
+                rows[_utc_day(registered)]["signups"] += 1
+                signups_in_window.append(u["id"])
+
+    # First frikt of each person (all time), and every action in the window
+    first_post = {}
+    async for g in db.problems.aggregate([
+        {"$match": {"user_id": {"$ne": "deleted_user"}}},
+        {"$group": {"_id": "$user_id", "first": {"$min": "$created_at"}}},
+    ]):
+        if g["_id"] and g.get("first"):
+            first_post[g["_id"]] = g["first"]
+    for uid, first in first_post.items():
+        if first >= start and _utc_day(first) in rows:
+            rows[_utc_day(first)]["first_posts"] += 1
+
+    first_activity = dict(first_post)
+    for coll in (db.relates, db.comments):
+        async for g in coll.aggregate([
+            {"$match": {"user_id": {"$ne": "deleted_user"}}},
+            {"$group": {"_id": "$user_id", "first": {"$min": "$created_at"}}},
+        ]):
+            if g["_id"] and g.get("first") and (g["_id"] not in first_activity or g["first"] < first_activity[g["_id"]]):
+                first_activity[g["_id"]] = g["first"]
+
+    active_by_day = {d: set() for d in rows}
+    for coll in (db.problems, db.relates, db.comments):
+        async for e in coll.find({"created_at": {"$gte": start}}, {"_id": 0, "user_id": 1, "created_at": 1}):
+            uid, at = e.get("user_id"), e.get("created_at")
+            if uid and uid != "deleted_user" and at and _utc_day(at) in active_by_day:
+                active_by_day[_utc_day(at)].add(uid)
+    days_active = {}
+    for d, people in active_by_day.items():
+        rows[d]["active"] = len(people)
+        rows[d]["returning"] = sum(1 for uid in people if first_activity.get(uid) and _utc_day(first_activity[uid]) < d)
+        for uid in people:
+            days_active.setdefault(uid, set()).add(d)
+
+    # Headline conversions
+    def pct(a: int, b: int) -> Optional[int]:
+        return round(100 * a / b) if b else None
+    posted = sum(1 for uid in signups_in_window if uid in first_post)
+    saved = sum(1 for g in guests_in_window if g.get("upgraded_from_guest") or g.get("status") == "merged")
+    newcomers = [uid for uid, first in first_activity.items() if first >= start and _utc_day(first) in rows and _utc_day(first) < _utc_day(now)]
+    came_back = sum(1 for uid in newcomers if len(days_active.get(uid, ())) >= 2)
+    result = {
+        "days": days,
+        "rows": [rows[d] for d in sorted(rows)],
+        "totals": {
+            "guests": sum(r["guests"] for r in rows.values()),
+            "signups": sum(r["signups"] for r in rows.values()),
+            "first_posts": sum(r["first_posts"] for r in rows.values()),
+            "active_people": len(days_active),
+        },
+        "conversions": {
+            "signup_to_first_post_pct": pct(posted, len(signups_in_window)),
+            "guest_to_account_pct": pct(saved, len(guests_in_window)),
+            "new_people_who_came_back_pct": pct(came_back, len(newcomers)),
+        },
+        "definitions": {
+            "guests": "People who started using the app or website without an account.",
+            "signups": "Accounts created in the period, including guests who saved their account.",
+            "first_posts": "People whose very first frikt was posted that day.",
+            "active": "People who posted, related or commented that day.",
+            "returning": "Active that day, and first seen on an earlier day.",
+            "signup_to_first_post_pct": "Of the accounts created in the period, how many have posted a frikt.",
+            "guest_to_account_pct": "Of the guests who arrived in the period, how many later saved their account.",
+            "new_people_who_came_back_pct": "Of the people first seen in the period (before today), how many were active on more than one day.",
+        },
+    }
+    _funnel_cache[days] = (time.time(), result)
+    return result
+
+
+# --- Admin: is email working? ---
+
+@api_router.get("/admin/email/status")
+async def get_email_status(admin: dict = Depends(require_admin)):
+    """What the server knows about email: configuration, the last results, and plain-language
+    problems to fix (the usual ones: no API key, or Resend's test sender)."""
+    now = datetime.utcnow()
+    day_ago = now - timedelta(days=1)
+    sandbox = "resend.dev" in (SENDER_EMAIL or "").lower()
+    problems = []
+    if not RESEND_AVAILABLE:
+        problems.append("The email package (resend) is not installed on the server.")
+    if not RESEND_API_KEY:
+        problems.append("RESEND_API_KEY is not set in Railway, so no email is sent at all (password resets, confirmations and the weekly email).")
+    if RESEND_API_KEY and sandbox:
+        problems.append("SENDER_EMAIL is Resend's test address (onboarding@resend.dev). It only delivers to the email of your own Resend account. "
+                        "Verify frikt.com in Resend and set SENDER_EMAIL in Railway, for example: Frikt <hello@frikt.com>")
+    last_ok = await db.email_log.find_one({"ok": True}, {"_id": 0, "at": 1}, sort=[("at", -1)])
+    last_error = await db.email_log.find_one({"ok": False}, {"_id": 0, "at": 1, "error": 1, "subject": 1}, sort=[("at", -1)])
+    sent_24h = await db.email_log.count_documents({"ok": True, "at": {"$gte": day_ago}})
+    failed_24h = await db.email_log.count_documents({"ok": False, "at": {"$gte": day_ago}})
+    if failed_24h and not problems:
+        problems.append(f"{failed_24h} email(s) failed in the last 24 hours. See the last error below.")
+    return {
+        "configured": email_enabled(),
+        "api_key_set": bool(RESEND_API_KEY),
+        "sender": SENDER_EMAIL,
+        "sender_is_test_address": sandbox,
+        "sent_24h": sent_24h,
+        "failed_24h": failed_24h,
+        "last_ok_at": last_ok["at"].isoformat() if last_ok else None,
+        "last_error": ({"at": last_error["at"].isoformat(), "error": last_error.get("error"), "subject": last_error.get("subject")} if last_error else None),
+        "problems": problems,
+        "weekly_email_batch": WEEKLY_EMAIL_BATCH,
+    }
+
+
+@api_router.post("/admin/email/test")
+@limiter.limit("10/hour")
+async def send_test_email(request: Request, admin: dict = Depends(require_admin)):
+    """Send a test email to the admin's own address and report exactly what the email
+    provider answered (for example "domain not verified")."""
+    to = admin.get("email") or ""
+    if not to or to.endswith(".invalid"):
+        raise HTTPException(status_code=400, detail="Your account has no email address")
+    unsub = f"{WEB_BASE_URL}/notify"
+    html = email_layout("Frikt email test", f"""
+<h1 style="font-size:22px;margin:0 0 10px">Email is working</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0">This is a test from the Frikt admin panel. If you can read it, password resets, confirmations and the weekly email can reach people too.</p>""",
+        "Sent from the Frikt admin panel.")
+    sent, error = await send_email_detailed(to, "Frikt email test", html, "This is a test from the Frikt admin panel. Email is working.")
+    await log_admin_action(admin, "email_test", "email", admin["id"], {"sent": sent})
+    return {"sent": sent, "to": mask_email(to), "sender": SENDER_EMAIL, "error": error}
+
 
 # --- Admin: Audit Log ---
 
@@ -5647,23 +5948,19 @@ async def notify_admins_of_report(target_type: str, target_id: str, reporter_nam
 
         # Always send email (lightweight, async, no throttle)
         if RESEND_API_KEY and RESEND_AVAILABLE and ADMIN_ALERT_EMAIL:
-            params = {
-                "from": SENDER_EMAIL,
-                "to": [ADMIN_ALERT_EMAIL],
-                "subject": f"[FRIKT] New {target_type} report",
-                "html": f"""
+            await send_email(
+                ADMIN_ALERT_EMAIL,
+                f"[FRIKT] New {target_type} report",
+                f"""
                 <h3>New report received</h3>
-                <p><strong>Reporter:</strong> {reporter_name}</p>
-                <p><strong>Target type:</strong> {target_type}</p>
-                <p><strong>Target ID:</strong> {target_id}</p>
-                <p><strong>Reason:</strong> {reason}</p>
+                <p><strong>Reporter:</strong> {html_escape(reporter_name)}</p>
+                <p><strong>Target type:</strong> {html_escape(target_type)}</p>
+                <p><strong>Target ID:</strong> {html_escape(target_id)}</p>
+                <p><strong>Reason:</strong> {html_escape(reason)}</p>
                 <p>Review it in the FRIKT admin panel.</p>
-                """
-            }
-            try:
-                await asyncio.to_thread(resend.Emails.send, params)
-            except Exception as e:
-                logger.error(f"Failed to send admin alert email: {e}")
+                """,
+                f"New {target_type} report from {reporter_name}: {reason}. Review it in the FRIKT admin panel.",
+            )
     except Exception as e:
         logger.error(f"notify_admins_of_report failed: {e}")
 
@@ -5739,6 +6036,8 @@ async def get_push_settings(user: dict = Depends(require_auth)):
         "trending": settings.get("trending", True),
         "local_new_frikts": settings.get("local_new_frikts", True),
         "community_new_frikts": settings.get("community_new_frikts", False),
+        "reminders": settings.get("reminders", True),
+        "email_updates": settings.get("email_updates", True),
     }
 
 @api_router.put("/push/settings")
@@ -6163,15 +6462,16 @@ async def popular_communities(limit: int = 20):
 
 
 @api_router.get("/communities")
-async def list_communities(search: Optional[str] = None, user: dict = Depends(require_auth)):
-    """List public communities plus the ones the user has accessed or owns, with stats."""
+async def list_communities(search: Optional[str] = None, user: Optional[dict] = Depends(get_current_user)):
+    """List public communities plus, for someone with a session, the ones they accessed or own,
+    with stats. Without a session (just looking around) only the public ones."""
     accessed_ids = [
         m["community_id"] async for m in db.community_members.find({"user_id": user["id"]}, {"_id": 0, "community_id": 1})
-    ]
+    ] if user else []
     query = {"$or": [
         {"visibility": "public"},
         {"id": {"$in": accessed_ids}},
-        {"owner_user_id": user["id"]},
+        *([{"owner_user_id": user["id"]}] if user else []),
     ]}
     if search:
         query["name"] = {"$regex": safe_regex(search), "$options": "i"}
@@ -6353,6 +6653,9 @@ async def get_community_by_slug(slug: str, user: dict = Depends(get_current_user
 @limiter.limit("30/hour;150/day")
 async def create_community(request: Request, data: CommunityCreate, user: dict = Depends(require_auth)):
     """Create a community. The creator becomes its owner and gets frikt.com/<slug>."""
+    if user.get("is_guest"):
+        # The owner needs a way back in and a place to get the weekly summary
+        raise HTTPException(status_code=403, detail="Save your account to create a community")
     check_person_limit(user["id"], "create_community", (15, 3600), (30, 86400))
     is_admin_user = user.get("role") == "admin"
     if not is_admin_user:
@@ -6849,7 +7152,7 @@ async def generate_guest_name() -> str:
     return f"{secrets.choice(GUEST_NAME_WORDS)}{secrets.randbelow(900000) + 100000}"
 
 
-async def create_guest_user() -> dict:
+async def create_guest_user(source: str = "web") -> dict:
     name = await generate_guest_name()
     guest_id = str(uuid.uuid4())
     guest = {
@@ -6859,6 +7162,8 @@ async def create_guest_user() -> dict:
         "name": name,
         "displayName": name,
         "normalizedDisplayName": name.lower(),
+        "generated_name": name,
+        "created_via": source,  # "web" | "app"
         "is_guest": True,
         "role": "user",
         "status": "active",
@@ -7423,16 +7728,38 @@ def email_button(url: str, label: str) -> str:
             f'text-decoration:none;font-weight:700;padding:12px 22px;border-radius:999px">{html_escape(label)}</a>')
 
 
-async def send_email(to: str, subject: str, html: str, text: str) -> bool:
+async def send_email_detailed(to: str, subject: str, html: str, text: str,
+                              unsubscribe_url: Optional[str] = None) -> tuple:
+    """(sent, error). Every attempt is logged (domain only, never the full address) so the
+    admin panel can show whether email works at all."""
+    error = None
     if not email_enabled():
-        logger.warning("Email not configured (RESEND_API_KEY): not sending")
-        return False
+        error = "Email is not configured (RESEND_API_KEY is missing)"
+    elif (to or "").lower().endswith(".invalid"):
+        # Guests have a placeholder address: there is nobody to write to
+        return False, "placeholder address"
+    else:
+        payload = {"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": html, "text": text}
+        if unsubscribe_url:
+            payload["headers"] = {"List-Unsubscribe": f"<{unsubscribe_url}>"}
+        try:
+            await asyncio.to_thread(resend.Emails.send, payload)
+        except Exception as e:
+            error = str(e)[:300] or e.__class__.__name__
+    if error:
+        logger.error(f"Email send failed: {error}")
     try:
-        await asyncio.to_thread(resend.Emails.send, {"from": SENDER_EMAIL, "to": [to], "subject": subject, "html": html, "text": text})
-        return True
-    except Exception as e:
-        logger.error(f"Email send failed: {e}")
-        return False
+        await db.email_log.insert_one({
+            "id": str(uuid.uuid4()), "to_domain": (to or "").partition("@")[2].lower(), "subject": subject[:120],
+            "ok": error is None, "error": error, "at": datetime.utcnow()})
+    except Exception:
+        pass
+    return error is None, error
+
+
+async def send_email(to: str, subject: str, html: str, text: str, unsubscribe_url: Optional[str] = None) -> bool:
+    sent, _ = await send_email_detailed(to, subject, html, text, unsubscribe_url)
+    return sent
 
 
 def html_escape(value) -> str:
@@ -7544,6 +7871,10 @@ async def web_notify_unsubscribe(data: WebTokenRequest, request: Request):
     if not guest_id:
         raise HTTPException(status_code=400, detail="Invalid link")
     await db.users.update_one({"id": guest_id}, {"$unset": {"notify_email": "", "notify_email_pending": ""}})
+    person = await db.users.find_one({"id": guest_id}, {"_id": 0, "id": 1, "is_guest": 1})
+    if person is not None and not person.get("is_guest"):
+        # An account: the weekly email stops too (they can turn it back on in Settings)
+        await db.notification_settings.update_one({"user_id": guest_id}, {"$set": {"email_updates": False}}, upsert=True)
     return {"unsubscribed": True}
 
 
@@ -7614,6 +7945,104 @@ class ClaimGuestRequest(BaseModel):
     token: str = Field(..., min_length=10, max_length=2000)
 
 
+async def merge_guest_into_user(guest: dict, user: dict, rename: bool = False) -> dict:
+    """Move everything a guest did (frikts, comments, relates, communities, saved frikts,
+    notifications, devices...) into an account. The guest stays as a row marked "merged", so
+    its token stops working and a retry is harmless. With rename=True the frikts and comments
+    take the account's public name (an app guest signing in); web claims keep the anonymous
+    name they were posted with. Returns counts."""
+    gid, uid = guest["id"], user["id"]
+    name = public_name(user)
+    avatar = user.get("avatarUrl")
+    claimed = {"claimed_from_guest": gid}
+
+    problem_set = {"user_id": uid, **claimed}
+    comment_set = {"user_id": uid}
+    if rename:
+        problem_set.update({"user_name": name, "user_avatar_url": avatar})
+        comment_set.update({"user_name": name, "user_avatar_url": avatar})
+    moved = await db.problems.update_many({"user_id": gid}, {"$set": problem_set})
+    commented = await db.comments.update_many({"user_id": gid}, {"$set": comment_set})
+    reply_set = {"reply_to_user_id": uid}
+    if rename:
+        reply_set["reply_to_user_name"] = name
+    await db.comments.update_many({"reply_to_user_id": gid}, {"$set": reply_set})
+
+    # Relates: keep them unless that would be a duplicate or a relate to the account's own frikt
+    related = 0
+    async for r in db.relates.find({"user_id": gid}, {"_id": 0}):
+        problem = await db.problems.find_one({"id": r["problem_id"]}, {"_id": 0, "user_id": 1})
+        duplicate = await db.relates.find_one({"problem_id": r["problem_id"], "user_id": uid}, {"_id": 1})
+        if duplicate or (problem and problem.get("user_id") == uid):
+            await db.relates.delete_one({"problem_id": r["problem_id"], "user_id": gid})
+            await db.problems.update_one({"id": r["problem_id"], "relates_count": {"$gt": 0}}, {"$inc": {"relates_count": -1}})
+        else:
+            await db.relates.update_one({"problem_id": r["problem_id"], "user_id": gid}, {"$set": {"user_id": uid}})
+            related += 1
+    # "Helpful" marks: one per comment
+    async for h in db.helpfuls.find({"user_id": gid}, {"_id": 0}):
+        if await db.helpfuls.find_one({"comment_id": h["comment_id"], "user_id": uid}, {"_id": 1}):
+            await db.helpfuls.delete_one({"comment_id": h["comment_id"], "user_id": gid})
+            await db.comments.update_one({"id": h["comment_id"], "helpful_count": {"$gt": 0}}, {"$inc": {"helpful_count": -1}})
+        else:
+            await db.helpfuls.update_one({"comment_id": h["comment_id"], "user_id": gid}, {"$set": {"user_id": uid}})
+
+    # Communities they joined or posted in join the account's list; removals follow them
+    community_ids = set(await db.problems.distinct("community_id", {"user_id": uid, "claimed_from_guest": gid, "community_id": {"$ne": None}}))
+    community_ids |= {m["community_id"] async for m in db.community_members.find({"user_id": gid}, {"_id": 0, "community_id": 1})}
+    joined = []
+    for cid in community_ids:
+        community = await db.communities.find_one({"id": cid}, {"_id": 0})
+        if community and not is_blocked_from_community(guest, community):
+            await add_community_access(uid, cid)
+            joined.append(cid)
+    await db.community_members.delete_many({"user_id": gid})
+    await db.communities.update_many({"blocked_user_ids": gid}, {"$addToSet": {"blocked_user_ids": uid}})
+
+    # Saved and followed things, merged into the account's lists
+    adds = {k: guest.get(k) or [] for k in ("saved_problems", "followed_problems", "followed_categories")}
+    adds = {k: v for k, v in adds.items() if v}
+    if adds:
+        await db.users.update_one({"id": uid}, {"$addToSet": {k: {"$each": v} for k, v in adds.items()}})
+
+    # Notifications, devices, reports and feedback follow the account
+    await db.notifications.update_many({"user_id": gid}, {"$set": {"user_id": uid}})
+    async for t in db.push_tokens.find({"user_id": gid}, {"_id": 0}):
+        if await db.push_tokens.find_one({"user_id": uid, "token": t["token"]}, {"_id": 1}):
+            await db.push_tokens.delete_one({"id": t["id"]})
+        else:
+            await db.push_tokens.update_one({"id": t["id"]}, {"$set": {"user_id": uid}})
+    await db.reports.update_many({"reporter_id": gid}, {"$set": {"reporter_id": uid, "reporter_name": name}})
+    await db.feedback.update_many({"user_id": gid}, {"$set": {"user_id": uid}})
+    # Follows and blocks (both directions), without duplicates
+    async for f in db.user_follows.find({"$or": [{"follower_id": gid}, {"following_id": gid}]}, {"_id": 0}):
+        a, b = (uid if f["follower_id"] == gid else f["follower_id"]), (uid if f["following_id"] == gid else f["following_id"])
+        if a == b or await db.user_follows.find_one({"follower_id": a, "following_id": b}, {"_id": 1}):
+            await db.user_follows.delete_one({"id": f["id"]})
+        else:
+            await db.user_follows.update_one({"id": f["id"]}, {"$set": {"follower_id": a, "following_id": b}})
+    async for b_ in db.blocked_users.find({"$or": [{"blocker_user_id": gid}, {"blocked_user_id": gid}]}, {"_id": 0}):
+        a, b = (uid if b_["blocker_user_id"] == gid else b_["blocker_user_id"]), (uid if b_["blocked_user_id"] == gid else b_["blocked_user_id"])
+        if a == b or await db.blocked_users.find_one({"blocker_user_id": a, "blocked_user_id": b}, {"_id": 1}):
+            await db.blocked_users.delete_one({"id": b_["id"]})
+        else:
+            await db.blocked_users.update_one({"id": b_["id"]}, {"$set": {"blocker_user_id": a, "blocked_user_id": b}})
+    # Leftovers that only mean something for the guest
+    await db.notification_settings.delete_many({"user_id": gid})
+    await db.user_stats.delete_many({"user_id": gid})
+    await db.user_achievements.delete_many({"user_id": gid})
+    await db.pending_badge_notifications.delete_many({"user_id": gid})
+    await db.pending_notification_batches.delete_many({"recipient_user_id": gid})
+
+    await db.users.update_one(
+        {"id": gid},
+        {"$set": {"status": "merged", "merged_into": uid, "merged_at": datetime.utcnow(),
+                  "saved_problems": [], "followed_problems": [], "followed_categories": []},
+         "$unset": {"notify_email": "", "notify_email_pending": ""}})
+    logger.info(f"Guest {gid} merged into {uid} ({moved.modified_count} frikts, {commented.modified_count} comments)")
+    return {"frikts": moved.modified_count, "comments": commented.modified_count, "relates": related, "communities": joined}
+
+
 @api_router.post("/auth/claim-guest")
 @limiter.limit("60/hour")
 async def claim_guest(request: Request, data: ClaimGuestRequest, user: dict = Depends(require_auth)):
@@ -7626,36 +8055,16 @@ async def claim_guest(request: Request, data: ClaimGuestRequest, user: dict = De
     guest = await db.users.find_one({"id": guest_id, "is_guest": True}, {"_id": 0})
     if not guest:
         raise HTTPException(status_code=404, detail="Nothing to keep")
+    if guest["id"] == user["id"]:
+        return {"claimed_frikts": 0, "communities": [], "already": True}
     if guest.get("status") == "merged":
         if guest.get("merged_into") == user["id"]:
             return {"claimed_frikts": 0, "communities": [], "already": True}
         raise HTTPException(status_code=409, detail="These frikts were already moved to another account")
     if guest.get("status") == "banned":
         raise HTTPException(status_code=403, detail="These frikts can't be moved")
-
-    moved = await db.problems.update_many({"user_id": guest_id}, {"$set": {"user_id": user["id"], "claimed_from_guest": guest_id}})
-    # Relates: keep them unless that would be a duplicate or a relate to the user's own frikt
-    async for r in db.relates.find({"user_id": guest_id}, {"_id": 0}):
-        problem = await db.problems.find_one({"id": r["problem_id"]}, {"_id": 0, "user_id": 1})
-        duplicate = await db.relates.find_one({"problem_id": r["problem_id"], "user_id": user["id"]}, {"_id": 1})
-        if duplicate or (problem and problem.get("user_id") == user["id"]):
-            await db.relates.delete_one({"problem_id": r["problem_id"], "user_id": guest_id})
-            await db.problems.update_one({"id": r["problem_id"], "relates_count": {"$gt": 0}}, {"$inc": {"relates_count": -1}})
-        else:
-            await db.relates.update_one({"problem_id": r["problem_id"], "user_id": guest_id}, {"$set": {"user_id": user["id"]}})
-    # Communities they posted in join their list; removals follow them
-    community_ids = await db.problems.distinct("community_id", {"user_id": user["id"], "claimed_from_guest": guest_id, "community_id": {"$ne": None}})
-    joined = []
-    for cid in community_ids:
-        community = await db.communities.find_one({"id": cid}, {"_id": 0})
-        if community and not is_blocked_from_community(guest, community):
-            await add_community_access(user["id"], cid)
-            joined.append(cid)
-    await db.communities.update_many({"blocked_user_ids": guest_id}, {"$addToSet": {"blocked_user_ids": user["id"]}})
-    await db.users.update_one({"id": guest_id}, {"$set": {"status": "merged", "merged_into": user["id"], "merged_at": datetime.utcnow()},
-                                                "$unset": {"notify_email": "", "notify_email_pending": ""}})
-    logger.info(f"Guest {guest_id} merged into {user['id']} ({moved.modified_count} frikts)")
-    return {"claimed_frikts": moved.modified_count, "communities": joined}
+    moved = await merge_guest_into_user(guest, user)
+    return {"claimed_frikts": moved["frikts"], "communities": moved["communities"]}
 
 
 # ---------- 3. Private communities: a link/QR with the code included ----------
@@ -7722,15 +8131,143 @@ async def send_weekly_owner_summaries():
             logger.error(f"Weekly summary failed for {c.get('id')}: {e}")
 
 
+# ---------- 5. Reminders and the weekly email for accounts ----------
+#
+# Pushes only go out when someone relates or comments, so on a quiet day an account hears
+# nothing and has no reason to come back. Two gentle nudges:
+#  - 24 hours after signing up: a push with today's theme (people can turn "reminders" off);
+#  - once a week, an email to accounts that did NOT turn notifications on, with what
+#    happened on their frikts and the top frikts of the week (people can turn "email
+#    updates" off in Settings or with the link at the bottom of the email).
+# Both skip guests (no real email) and anyone who is already active.
+
+REMINDER_AFTER_HOURS = 24
+REMINDER_GIVE_UP_HOURS = 72
+WEEKLY_EMAIL_BATCH = 40
+
+
+def _registered_between(start: datetime, end: datetime) -> dict:
+    return {"$or": [
+        {"registered_at": {"$gte": start, "$lte": end}},
+        {"registered_at": {"$exists": False}, "created_at": {"$gte": start, "$lte": end}},
+    ]}
+
+
+async def send_day_one_reminders():
+    now = datetime.utcnow()
+    query = {"is_guest": {"$ne": True}, "status": "active", "day1_reminder_at": {"$exists": False},
+             **_registered_between(now - timedelta(hours=REMINDER_GIVE_UP_HOURS), now - timedelta(hours=REMINDER_AFTER_HOURS))}
+    people = await db.users.find(query, {"_id": 0, "id": 1}).to_list(200)
+    mission = mission_for(now.date())
+    today = now.date().isoformat()
+    for person in people:
+        uid = person["id"]
+        try:
+            await db.users.update_one({"id": uid}, {"$set": {"day1_reminder_at": now}})
+            settings = await db.notification_settings.find_one({"user_id": uid}) or {}
+            if settings.get("push_notifications") is False or settings.get("reminders") is False:
+                continue
+            stats = await db.user_stats.find_one({"user_id": uid}, {"_id": 0, "last_visit_date": 1}) or {}
+            if stats.get("last_visit_date") == today:
+                continue  # already here today
+            await send_notification_to_user(uid, f"Today's theme: {mission.theme}", mission.prompt, {"type": "daily_theme"})
+        except Exception as e:
+            logger.error(f"Day-one reminder failed for {uid}: {e}")
+
+
+async def send_weekly_user_digests(batch: int = WEEKLY_EMAIL_BATCH):
+    """The weekly email for accounts without notifications. At most `batch` per run; each
+    account is looked at once a day and emailed at most once a week."""
+    if not email_enabled():
+        return
+    now = datetime.utcnow()
+    week_ago, day_ago = now - timedelta(days=7), now - timedelta(days=1)
+    query = {
+        "is_guest": {"$ne": True}, "status": "active",
+        "$and": [
+            {"$or": [{"registered_at": {"$lte": week_ago}}, {"registered_at": {"$exists": False}, "created_at": {"$lte": week_ago}}]},
+            {"$or": [{"weekly_digest_at": {"$exists": False}}, {"weekly_digest_at": {"$lt": week_ago}}]},
+            {"$or": [{"weekly_digest_checked_at": {"$exists": False}}, {"weekly_digest_checked_at": {"$lt": day_ago}}]},
+        ],
+    }
+    people = await db.users.find(query, {"_id": 0}).limit(batch * 5).to_list(batch * 5)
+    if not people:
+        return
+    shadowbanned = await get_shadowbanned_user_ids()
+    top_all = await db.problems.find(
+        {"is_hidden": False, "status": "active", "is_local": {"$ne": True}, "created_at": {"$gte": week_ago},
+         "relates_count": {"$gt": 0}, **({"user_id": {"$nin": shadowbanned}} if shadowbanned else {})},
+        {"_id": 0, "id": 1, "title": 1, "relates_count": 1, "user_id": 1}).sort("relates_count", -1).limit(12).to_list(12)
+    mission = mission_for(now.date())
+    sent_count = 0
+    for person in people:
+        if sent_count >= batch:
+            break
+        uid = person["id"]
+        try:
+            await db.users.update_one({"id": uid}, {"$set": {"weekly_digest_checked_at": now}})
+            if (person.get("email") or "").lower().endswith(".invalid"):
+                continue
+            settings = await db.notification_settings.find_one({"user_id": uid}) or {}
+            if settings.get("email_updates") is False:
+                continue
+            has_push = settings.get("push_notifications") is not False and await db.push_tokens.count_documents(
+                {"user_id": uid, "is_active": True}) > 0
+            if has_push:
+                continue  # they already hear from us in the app
+            mine = await db.problems.find({"user_id": uid, "status": "active", "is_hidden": {"$ne": True}},
+                                          {"_id": 0, "id": 1, "title": 1, "relates_count": 1}).to_list(200)
+            ids = [m["id"] for m in mine]
+            relates = comments = 0
+            if ids:
+                relates = await db.relates.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": uid}, "created_at": {"$gt": week_ago}})
+                comments = await db.comments.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": uid}, "status": "active", "created_at": {"$gt": week_ago}})
+            others = [t for t in top_all if t["user_id"] != uid][:3]
+            if relates + comments == 0 and not others:
+                continue  # nothing worth an email this week
+            parts = []
+            if relates:
+                parts.append(f"{relates} {'person related' if relates == 1 else 'people related'}")
+            if comments:
+                parts.append(f"{comments} new {'comment' if comments == 1 else 'comments'}")
+            summary = " and ".join(parts)
+            unsub = f"{WEB_BASE_URL}/notify?unsubscribe={create_purpose_token(uid, 'unsubscribe')}"
+            intro = (f'<h1 style="font-size:22px;margin:0 0 10px">{html_escape(summary.capitalize())} on what you posted</h1>'
+                     if summary else '<h1 style="font-size:22px;margin:0 0 10px">What people related to this week</h1>')
+            top_items = "".join(
+                f'<p style="margin:0 0 10px"><b>{html_escape(t["title"])}</b> '
+                f'<span style="color:#D24E2B">{t.get("relates_count", 0)} relate</span></p>' for t in others)
+            html = email_layout("Your week on Frikt", f"""
+{intro}
+{('<p style="line-height:1.6;color:#5F5A55;margin:0 0 8px">Top frikts this week:</p>' + top_items) if top_items else ''}
+<p style="line-height:1.6;color:#5F5A55;margin:18px 0 6px">Today's theme: <b>{html_escape(mission.theme)}</b>. {html_escape(mission.prompt)}</p>
+<p style="margin:18px 0 0">{email_button(WEB_BASE_URL, "Open Frikt")}</p>
+<p style="line-height:1.6;color:#8F8A84;font-size:13px;margin:18px 0 0">Turn on notifications in the app (Settings) to hear about this right away.</p>""",
+                f'You get this about once a week because you have a Frikt account and notifications are off. <a href="{html_escape(unsub)}" style="color:#8F8A84">Unsubscribe</a>')
+            subject = f"{summary.capitalize()} on Frikt" if summary else "Top frikts this week on Frikt"
+            text = f"{summary or 'Top frikts this week'}. Open Frikt: {WEB_BASE_URL}\nUnsubscribe: {unsub}"
+            if await send_email(person["email"], subject, html, text, unsubscribe_url=unsub):
+                sent_count += 1
+                await db.users.update_one({"id": uid}, {"$set": {"weekly_digest_at": now}})
+                await asyncio.sleep(0.6)  # stay under the email provider's rate limit
+        except Exception as e:
+            logger.error(f"Weekly email failed for {uid}: {e}")
+
+
 async def engagement_loop():
-    """Background: guest email digests and weekly owner summaries, every 30 minutes."""
+    """Background, every 30 minutes: guest email digests, weekly owner summaries, day-one
+    reminders and the weekly email for accounts."""
     while True:
         await asyncio.sleep(1800)
-        for job in (send_guest_digests, send_weekly_owner_summaries):
+        for job in (send_guest_digests, send_weekly_owner_summaries, send_day_one_reminders, send_weekly_user_digests):
             try:
                 await job()
             except Exception as e:
                 logger.error(f"{job.__name__} failed: {e}")
+        try:
+            await db.email_log.delete_many({"at": {"$lt": datetime.utcnow() - timedelta(days=30)}})
+        except Exception:
+            pass
 
 
 # ===================== ADMIN COMMUNITY ROUTES =====================
