@@ -5,12 +5,13 @@ import PostWizard from '@/src/components/PostWizard';
 import { ErrorBoundary } from '@/src/components/ErrorBoundary';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import { maybeAskForPush } from '@/src/services/notifications';
+import { showToast } from '@/src/services/toast';
 
 /** The New Frikt sheet (opened by the Post tab, "Post in This Theme" and community composers). */
 export default function NewFrikt() {
   const router = useRouter();
   const navigation = useNavigation();
-  const params = useLocalSearchParams<{ community_id?: string; community_name?: string; theme?: string }>();
+  const params = useLocalSearchParams<{ community_id?: string; community_name?: string; theme?: string; text?: string; stay?: string }>();
   const { showCelebration } = useBadges();
   const [dirty, setDirty] = useState(false);
   const onDirtyChange = useCallback((d: boolean) => setDirty(d), []);
@@ -36,7 +37,10 @@ export default function NewFrikt() {
     // Let the "discard?" guard switch off before closing the sheet
     setTimeout(() => {
       router.back();
-      if (problemId) {
+      if (params.stay === '1') {
+        // Opened from "add your first Frikts": stay on that screen, it shows the progress
+        showToast('Added. People will see it when they open your link.');
+      } else if (problemId) {
         // The new frikt opens with a "Posted · Share" card
         setTimeout(() => router.push(`/problem/${problemId}?justPosted=1`), 350);
       }
@@ -57,6 +61,7 @@ export default function NewFrikt() {
       <PostWizard
         initialCommunityId={params.community_id}
         initialCommunityName={params.community_name}
+        initialText={params.text}
         fromTheme={params.theme === '1'}
         onComplete={handleComplete}
         onCancel={() => router.back()}

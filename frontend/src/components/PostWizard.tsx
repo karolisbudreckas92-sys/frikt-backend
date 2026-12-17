@@ -30,6 +30,8 @@ interface PostWizardProps {
   onCancel: () => void;
   initialCommunityId?: string;
   initialCommunityName?: string;
+  /** Starts the sentence with this text (e.g. an example picked on the "first Frikts" step) */
+  initialText?: string;
   /** Opened from "Post in This Theme" */
   fromTheme?: boolean;
   /** Lets the screen ask before discarding typed text */
@@ -65,6 +67,7 @@ export default function PostWizard({
   onCancel,
   initialCommunityId,
   initialCommunityName,
+  initialText,
   fromTheme,
   onDirtyChange,
 }: PostWizardProps) {
@@ -75,7 +78,7 @@ export default function PostWizard({
   const nameIsGenerated = !!user?.generated_name && user?.displayName === user?.generated_name;
 
   const [mission, setMission] = useState<Mission | null>(null);
-  const [text, setText] = useState('');
+  const [text, setText] = useState((initialText || '').slice(0, MAX_LEN));
   const [categoryId, setCategoryId] = useState<string>('other');
   const [frequency, setFrequency] = useState<string>('');
   const [pain, setPain] = useState<number | null>(null);

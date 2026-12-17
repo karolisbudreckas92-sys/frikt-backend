@@ -71,7 +71,7 @@ export function ActionSheetHost() {
 
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: colors.overlay, justifyContent: 'flex-end' },
-  wrap: { padding: 10, paddingBottom: 30, gap: 8 },
+  wrap: { padding: 10, paddingBottom: 30, gap: 8, width: '100%', maxWidth: 640, alignSelf: 'center' },
   group: { backgroundColor: colors.card, borderRadius: 28, overflow: 'hidden' },
   title: { fontSize: 13, lineHeight: 18, color: colors.secondary, textAlign: 'center', paddingVertical: 14, paddingHorizontal: 16 },
   option: { minHeight: 56, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
