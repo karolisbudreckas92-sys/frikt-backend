@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -36,6 +36,9 @@ export default function CommunityDetail() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  // Read when the community loads, without reloading the feed when a guest session starts
+  const userRef = useRef(user);
+  userRef.current = user;
   const [community, setCommunity] = useState<any>(null);
   const [problems, setProblems] = useState<any[]>([]);
   const { hintProblemId, dismissRelateHint } = useRelateHint(problems, user?.id);
@@ -48,6 +51,8 @@ export default function CommunityDetail() {
   // 'error' = the community itself couldn't be loaded; 'missing' = it was deleted
   const [loadIssue, setLoadIssue] = useState<null | 'error' | 'missing'>(null);
   const [feedError, setFeedError] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
 
   // For private communities without access
   const [codeInput, setCodeInput] = useState('');
@@ -78,6 +83,7 @@ export default function CommunityDetail() {
     try {
       const data = await api.getProblems('local', categoryFilter || undefined, undefined, 0, id, sortBy);
       setProblems(data);
+      setHasMore(Array.isArray(data) && data.length >= 50);
       if (!categoryFilter) {
         // Offer filters for the categories that actually appear in this community
         const seen = new Map<string, string>();
@@ -111,11 +117,36 @@ export default function CommunityDetail() {
     // Auto-access for public/unlisted communities so they show up in "My communities".
     // (The server reports has_access=true for every public/unlisted community, so check
     // membership instead.)
-    if (community.visibility && community.visibility !== 'private' && !community.is_member && !community.is_owner) {
-      api.accessCommunity(community.id).then(() => maybeAskForPush('join')).catch(() => {});
+    // (Only for people who already have a session: just looking at a community never
+    // starts a guest one.)
+    if (userRef.current && community.visibility && community.visibility !== 'private' && !community.is_member && !community.is_owner) {
+      api.accessCommunity(community.id)
+        .then(() => {
+          setCommunity((c: any) => (c ? { ...c, is_member: true } : c));
+          maybeAskForPush('join');
+        })
+        .catch(() => {});
     }
     loadFeed();
   }, [community, sortBy, loadFeed]);
+
+  // The server sends 50 frikts at a time: "Show More" brings the next ones
+  const loadMoreFeed = async () => {
+    if (isLoadingMore || !hasMore || problems.length === 0) return;
+    setIsLoadingMore(true);
+    try {
+      const page = await api.getProblems('local', categoryFilter || undefined, undefined, problems.length, id, sortBy);
+      setProblems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...(Array.isArray(page) ? page.filter((p: any) => !seen.has(p.id)) : [])];
+      });
+      setHasMore(Array.isArray(page) && page.length >= 50);
+    } catch (e) {
+      showToast("Couldn't load more. Check your connection and try again.", true);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
 
   const handleUnlock = async () => {
     if (!codeInput.trim()) return;
@@ -167,6 +198,19 @@ export default function CommunityDetail() {
         return p;
       }));
       showToast(error.response?.data?.detail || 'Failed to update', true);
+    }
+  };
+
+  // Looking at a community doesn't join it: "Join" does (and starts a guest session if needed)
+  const handleJoin = async () => {
+    if (!community) return;
+    try {
+      await api.accessCommunity(community.id);
+      setCommunity((c: any) => (c ? { ...c, is_member: true, member_count: (c.member_count || 0) + 1 } : c));
+      showToast(`Joined ${community.name}`);
+      maybeAskForPush('join');
+    } catch (err: any) {
+      showToast(err.response?.data?.detail || "Couldn't join. Check your connection and try again.", true);
     }
   };
 
@@ -272,7 +316,7 @@ export default function CommunityDetail() {
                 style={{ flex: 1 }}
                 testID="community-insights-btn"
               />
-            ) : (
+            ) : community?.is_member ? (
               <Button
                 title="Joined"
                 variant="secondary"
@@ -281,6 +325,15 @@ export default function CommunityDetail() {
                 style={{ flex: 1 }}
                 accessibilityLabel="Joined. Tap to leave"
                 testID="community-joined-btn"
+              />
+            ) : (
+              <Button
+                title="Join"
+                variant="secondary"
+                icon="add"
+                onPress={handleJoin}
+                style={{ flex: 1 }}
+                testID="community-join-btn"
               />
             )}
           </View>
@@ -416,6 +469,9 @@ export default function CommunityDetail() {
           ) : (
             <EmptyState title="No frikts yet" message="Be the first to share a friction." actionTitle="Drop a Frikt" onAction={handlePost} />
           )}
+          {hasMore && !isLoading ? (
+            <Button title="Show More" variant="secondary" onPress={loadMoreFeed} loading={isLoadingMore} style={{ marginHorizontal: 16, marginTop: 16 }} testID="community-show-more" />
+          ) : null}
         </ScrollView>
       )}
     </SafeAreaView>

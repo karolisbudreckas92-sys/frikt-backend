@@ -10,6 +10,7 @@ import {
   TextInput,
   ScrollView,
   Image,
+  AppState,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -21,7 +22,7 @@ import { takePendingLink } from '@/src/services/pendingLink';
 import { setHomeReady } from '@/src/services/notificationRoute';
 import { useAuth } from '@/src/context/AuthContext';
 import { useRelateHint } from '@/src/hooks/useRelateHint';
-import { requireAccount } from '@/src/services/browse';
+import { requireRealAccount } from '@/src/services/browse';
 import ProblemCard from '@/src/components/ProblemCard';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
 import MissionBanner from '@/src/components/MissionBanner';
@@ -38,6 +39,10 @@ import { useBadges } from '@/src/contexts/BadgeContext';
 import { useNotifications } from '@/src/contexts/NotificationContext';
 
 type FeedType = 'foryou' | 'trending' | 'new';
+
+const PAGE_SIZE = 50; // what the server sends per page
+// Coming back to the feed after this long refreshes it, so it never shows yesterday's list
+const REFRESH_AFTER_MS = 5 * 60 * 1000;
 type ViewMode = 'global' | 'comm';
 
 const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
@@ -89,6 +94,9 @@ export default function Home() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const lastLoadedAt = useRef(0);
   const hasTrackedVisit = useRef(false);
   const { hintProblemId, dismissRelateHint } = useRelateHint(problems, user?.id);
 
@@ -136,14 +144,18 @@ export default function Home() {
     setHasError(false);
 
     try {
+      let list: any[];
       if (feed === 'new') {
         const data = await api.getHomeFeed();
         setHomeMode(data.mode === 'top' ? 'top' : 'new');
-        setProblems(Array.isArray(data.problems) ? data.problems : []);
+        list = Array.isArray(data.problems) ? data.problems : [];
       } else {
         const data = await api.getProblems(feed);
-        setProblems(data);
+        list = Array.isArray(data) ? data : [];
       }
+      setProblems(list);
+      setHasMore(list.length >= PAGE_SIZE);
+      lastLoadedAt.current = Date.now();
     } catch (error) {
       console.error('Error loading Frikts:', error);
       setHasError(true);
@@ -159,6 +171,51 @@ export default function Home() {
     useCallback(() => {
       loadCommData();
     }, [loadCommData])
+  );
+
+  // More frikts when the person reaches the end of the list (the server sends 50 at a time)
+  const loadMore = useCallback(async () => {
+    if (isLoadingMore || isLoading || isRefreshing || !hasMore || problems.length === 0) return;
+    setIsLoadingMore(true);
+    try {
+      let page: any[];
+      if (feed === 'new') {
+        const data = await api.getHomeFeed(PAGE_SIZE, problems.length);
+        page = Array.isArray(data.problems) ? data.problems : [];
+      } else {
+        const data = await api.getProblems(feed, undefined, undefined, problems.length);
+        page = Array.isArray(data) ? data : [];
+      }
+      setProblems((prev) => {
+        const seen = new Set(prev.map((p) => p.id));
+        return [...prev, ...page.filter((p) => !seen.has(p.id))];
+      });
+      setHasMore(page.length >= PAGE_SIZE);
+    } catch (error) {
+      // Keep what is on screen: reaching the end again tries once more
+      console.error('Error loading more Frikts:', error);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [feed, problems.length, hasMore, isLoading, isLoadingMore, isRefreshing]);
+
+  // Back in the app (or back on this screen) after a while: refresh the list
+  const refreshIfStale = useCallback(() => {
+    if (viewMode !== 'global' || isLoading || isRefreshing) return;
+    if (lastLoadedAt.current > 0 && Date.now() - lastLoadedAt.current > REFRESH_AFTER_MS) loadProblems(true);
+  }, [viewMode, isLoading, isRefreshing, loadProblems]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') refreshIfStale();
+    });
+    return () => sub.remove();
+  }, [refreshIfStale]);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshIfStale();
+    }, [refreshIfStale])
   );
 
   // Load problems for Global feed when tab is active
@@ -249,7 +306,6 @@ export default function Home() {
   };
 
   const handleRelate = async (problemId: string, isRelated: boolean) => {
-    if (!requireAccount(user, router, 'relate')) return;
     setProblems(prev => prev.map(p => {
       if (p.id === problemId) {
         return {
@@ -287,7 +343,6 @@ export default function Home() {
       options={[{ value: 'global', label: 'Global' }, { value: 'comm', label: 'Communities' }]}
       value={viewMode}
       onChange={(v) => {
-        if (v === 'comm' && !requireAccount(user, router, 'see and join communities')) return;
         if (v) setViewMode(v as ViewMode);
       }}
       style={styles.toggle}
@@ -352,7 +407,7 @@ export default function Home() {
       <Button
         title="Create a Community"
         icon="add"
-        onPress={() => router.push('/community-create')}
+        onPress={() => { if (requireRealAccount(user, router, 'create a community')) router.push('/community-create'); }}
         style={styles.createBtn}
         testID="comm-create-btn"
       />
@@ -508,7 +563,7 @@ export default function Home() {
         title="No Frikts yet"
         message="Be the first to share a friction."
         actionTitle="Drop a Frikt"
-        onAction={() => (requireAccount(user, router, 'post a frikt') ? router.push('/new-frikt') : undefined)}
+        onAction={() => router.push('/new-frikt')}
       />
     );
   };
@@ -551,6 +606,9 @@ export default function Home() {
             />
           )}
           extraData={hintProblemId}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.6}
+          ListFooterComponent={isLoadingMore ? <ActivityIndicator style={styles.moreSpinner} color={colors.coral} /> : null}
           ListHeaderComponent={renderGlobalHeader}
           ListEmptyComponent={renderEmpty}
           refreshControl={
@@ -578,6 +636,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   toggle: { marginHorizontal: 16 },
+  moreSpinner: { paddingVertical: 24 },
   topTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, marginHorizontal: 20, marginTop: 20, marginBottom: 4 },
   feedTabs: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, marginTop: 18, marginBottom: 2 },
   feedTab: { minHeight: 36, paddingHorizontal: 14, borderRadius: 18, justifyContent: 'center' },

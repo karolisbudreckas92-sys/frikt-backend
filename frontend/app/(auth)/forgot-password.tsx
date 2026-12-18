@@ -47,7 +47,12 @@ export default function ForgotPassword() {
 
     setIsLoading(true);
     try {
-      await api.forgotPassword(email.trim().toLowerCase());
+      const reply = await api.forgotPassword(email.trim().toLowerCase());
+      if (reply?.email_available === false) {
+        // The server can't send email at all right now: don't promise a code that won't come
+        setError("We can't send emails right now. Please try again later.");
+        return;
+      }
       if (step === 'code') showToast('We sent a new code');
       setStep('code');
     } catch (error: any) {

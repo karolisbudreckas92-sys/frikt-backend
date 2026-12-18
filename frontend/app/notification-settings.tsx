@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
+import { useAuth } from '@/src/context/AuthContext';
 import { hasPushPermission, enablePushNotifications } from '@/src/services/notifications';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
@@ -24,6 +25,7 @@ import { showToast } from '@/src/services/toast';
 
 export default function NotificationSettings() {
   const router = useRouter();
+  const { isGuest } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [settings, setSettings] = useState({
@@ -35,6 +37,8 @@ export default function NotificationSettings() {
     trending: true,
     localNewFrikts: true,
     communityNewFrikts: false,
+    reminders: true,
+    emailUpdates: true,
   });
   const [pushEnabled, setPushEnabled] = useState(false);
 
@@ -55,6 +59,8 @@ export default function NotificationSettings() {
         trending: data.trending,
         localNewFrikts: data.local_new_frikts ?? true,
         communityNewFrikts: data.community_new_frikts ?? false,
+        reminders: data.reminders ?? true,
+        emailUpdates: data.email_updates ?? true,
       });
     } catch (error) {
       console.error('Error loading settings:', error);
@@ -82,6 +88,8 @@ export default function NotificationSettings() {
         trending: newSettings.trending,
         local_new_frikts: newSettings.localNewFrikts,
         community_new_frikts: newSettings.communityNewFrikts,
+        reminders: newSettings.reminders,
+        email_updates: newSettings.emailUpdates,
       });
     } catch (error) {
       console.error('Error saving settings:', error);
@@ -148,6 +156,16 @@ export default function NotificationSettings() {
             subtitle="Turn all FRIKT notifications on or off."
             switchValue={settings.pushNotifications}
             onSwitch={(value) => handleToggle('pushNotifications', value)}
+          />
+          <Row
+            title="Daily Theme Reminder"
+            subtitle="A nudge with today's theme the day after you join"
+            icon="sunny"
+            iconBg={iconColors.amber}
+            switchValue={settings.reminders}
+            onSwitch={(value) => handleToggle('reminders', value)}
+            switchDisabled={!settings.pushNotifications}
+            testID="toggle-reminders"
           />
         </Group>
 
@@ -223,6 +241,26 @@ export default function NotificationSettings() {
             testID="toggle-community-new-frikts"
           />
         </Group>
+
+        {!isGuest ? (
+          <>
+            <SectionHeader title="Email" />
+            <Group>
+              <Row
+                title="Weekly Email"
+                subtitle="What happened on your Frikts this week. Only sent if notifications are off on all your devices."
+                icon="mail"
+                iconBg={iconColors.blue}
+                switchValue={settings.emailUpdates}
+                onSwitch={(value) => handleToggle('emailUpdates', value)}
+                testID="toggle-email-updates"
+              />
+            </Group>
+            <Text style={styles.footerText}>
+              Every email also has an unsubscribe link at the bottom. Emails about your password are always sent.
+            </Text>
+          </>
+        ) : null}
 
         <Text style={styles.footerText}>
           {settings.pushNotifications

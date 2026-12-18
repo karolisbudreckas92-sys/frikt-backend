@@ -23,13 +23,13 @@ import Button from '@/src/components/ui/Button';
 import { GlassButton } from '@/src/components/ui/Glass';
 import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
 import { LargeTitle } from '@/src/components/ui/ScreenHeader';
-import { SkeletonCards } from '@/src/components/ui/States';
+import SaveAccountCard from '@/src/components/SaveAccountCard';
 import { showActionSheet } from '@/src/components/ui/ActionSheet';
 import { space } from '@/src/theme/tokens';
 
 export default function Profile() {
   const router = useRouter();
-  const { user, logout, isAdmin, refreshUser } = useAuth();
+  const { user, logout, isAdmin, isGuest, refreshUser } = useAuth();
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [pendingReports, setPendingReports] = useState<number>(0);
@@ -85,11 +85,22 @@ export default function Profile() {
     return getDisplayName().charAt(0).toUpperCase();
   };
 
+  // Looking around without having done anything yet: there is no profile to show
   if (!user) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <LargeTitle title="Profile" />
-        <SkeletonCards count={1} />
+        <View style={styles.joinCard} testID="profile-join">
+          <Ionicons name="person-circle-outline" size={64} color={colors.secondary} />
+          <Text style={styles.joinTitle}>Your profile lives here</Text>
+          <Text style={styles.joinText}>
+            Relate to a Frikt or post one and you get a nickname right away. Create an account to keep your frikts, collect badges and hear when people relate.
+          </Text>
+          <Button title="Create Account" onPress={() => router.push('/(auth)/register')} style={{ marginTop: 18, alignSelf: 'stretch' }} testID="profile-create-account" />
+          <TouchableOpacity onPress={() => router.push('/(auth)/login')} style={styles.joinLink} accessibilityRole="button" testID="profile-sign-in">
+            <Text style={styles.joinLinkText}>I already have an account · <Text style={styles.joinLinkBold}>Sign In</Text></Text>
+          </TouchableOpacity>
+        </View>
       </SafeAreaView>
     );
   }
@@ -132,6 +143,14 @@ export default function Profile() {
             ))}
           </View>
         </View>
+
+        {isGuest ? (
+          <SaveAccountCard
+            name={user.displayName || user.name}
+            onSave={() => router.push('/(auth)/register')}
+            onSignIn={() => router.push('/(auth)/login')}
+          />
+        ) : null}
 
         <SectionHeader title="Your Activity" />
         <Group>
@@ -178,6 +197,12 @@ export default function Profile() {
 }
 
 const styles = StyleSheet.create({
+  joinCard: { backgroundColor: colors.card, borderRadius: 28, padding: 24, marginHorizontal: 16, marginTop: 16, alignItems: 'center' },
+  joinTitle: { fontSize: 22, lineHeight: 28, fontWeight: '700', color: colors.label, marginTop: 10, textAlign: 'center' },
+  joinText: { fontSize: 15, lineHeight: 20, color: colors.secondary, marginTop: 8, textAlign: 'center' },
+  joinLink: { minHeight: 44, justifyContent: 'center', marginTop: 8 },
+  joinLinkText: { fontSize: 15, color: colors.secondary },
+  joinLinkBold: { fontWeight: '600', color: colors.accentText },
   container: { flex: 1, backgroundColor: colors.bg },
   scrollContent: { paddingBottom: space.tabBarClearance },
   profileCard: {

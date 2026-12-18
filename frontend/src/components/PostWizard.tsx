@@ -198,7 +198,11 @@ export default function PostWizard({
           </View>
           <Text style={styles.helper}>
             Describe one thing that bugs you. Others tap “I Relate” if it happens to them too.{' '}
-            {nameIsGenerated ? `You post anonymously as ${publicName}.` : `You'll appear as ${publicName}.`}
+            {!user
+              ? 'You post anonymously with an automatic nickname.'
+              : nameIsGenerated
+                ? `You post anonymously as ${publicName}.`
+                : `You'll appear as ${publicName}.`}
           </Text>
 
           {!trimmed ? (

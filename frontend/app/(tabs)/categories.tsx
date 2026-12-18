@@ -7,7 +7,6 @@ import { colors } from '@/src/theme/colors';
 import { chipColors } from '@/src/theme/tokens';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
-import { requireAccount } from '@/src/services/browse';
 import { LargeTitle } from '@/src/components/ui/ScreenHeader';
 import { tapHaptic } from '@/src/services/haptics';
 import { showToast } from '@/src/services/toast';
@@ -53,7 +52,6 @@ export default function Categories() {
   }, []);
 
   const handleFollowCategory = async (categoryId: string, isFollowing: boolean) => {
-    if (!requireAccount(user, router, 'follow categories')) return;
     tapHaptic();
     // Optimistic update - update UI immediately
     if (isFollowing) {

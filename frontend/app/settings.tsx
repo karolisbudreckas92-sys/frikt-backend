@@ -12,16 +12,32 @@ import { confirmDeleteAccount, confirmSignOut } from '@/src/services/account';
 /** Settings (gear on Profile): account, legal, then Sign Out and Delete Account on their own. */
 export default function Settings() {
   const router = useRouter();
-  const { logout } = useAuth();
+  const { logout, isGuest } = useAuth();
   const version = Constants.expoConfig?.version;
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScreenHeader title="Settings" />
       <ScrollView contentContainerStyle={styles.scroll}>
+        {isGuest ? (
+          <>
+            <SectionHeader title="Your Account" />
+            <Group>
+              <Row
+                title="Save Your Account"
+                subtitle="Keep your frikts with Apple, Google or email"
+                icon="person-add"
+                iconBg="#D70015"
+                onPress={() => router.push('/(auth)/register')}
+                testID="settings-save-account"
+              />
+            </Group>
+          </>
+        ) : null}
+
         <SectionHeader title="Account" />
         <Group>
           <Row title="Edit Profile" icon="person" iconBg="#0A66D1" onPress={() => router.push('/edit-profile')} />
-          <Row title="Change Password" icon="key" iconBg="#6C6C70" onPress={() => router.push('/change-password')} />
+          {!isGuest ? <Row title="Change Password" icon="key" iconBg="#6C6C70" onPress={() => router.push('/change-password')} /> : null}
           <Row title="Notification Settings" icon="notifications" iconBg="#D70015" onPress={() => router.push('/notification-settings')} />
           <Row title="Blocked Users" icon="ban" iconBg="#6C6C70" onPress={() => router.push('/blocked-users')} />
         </Group>
@@ -33,9 +49,11 @@ export default function Settings() {
           <Row title="Terms of Service" icon="document-text" iconBg="#6C6C70" onPress={() => router.push('/terms')} />
         </Group>
 
-        <Group style={styles.destructiveGroup}>
-          <Row title="Sign Out" destructive chevron={false} onPress={() => confirmSignOut(logout, router)} testID="sign-out" />
-        </Group>
+        {!isGuest ? (
+          <Group style={styles.destructiveGroup}>
+            <Row title="Sign Out" destructive chevron={false} onPress={() => confirmSignOut(logout, router)} testID="sign-out" />
+          </Group>
+        ) : null}
         <Group style={styles.destructiveGroup}>
           <Row title="Delete Account" destructive chevron={false} onPress={() => confirmDeleteAccount(logout, router)} testID="delete-account" />
         </Group>

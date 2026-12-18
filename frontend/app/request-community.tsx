@@ -25,7 +25,7 @@ const CORAL = colors.coral;
 export default function RequestCommunity() {
   const router = useRouter();
   const { user } = useAuth();
-  const [email, setEmail] = useState(user?.email || '');
+  const [email, setEmail] = useState(user && !user.is_guest ? user.email : '');
   const [communityName, setCommunityName] = useState('');
   const [description, setDescription] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);

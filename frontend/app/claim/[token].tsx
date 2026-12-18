@@ -5,7 +5,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
-import { savePendingLink } from '@/src/services/pendingLink';
 
 /**
  * frikt.com/claim/<token>: someone who posted on the web as a guest keeps those frikts
@@ -13,17 +12,13 @@ import { savePendingLink } from '@/src/services/pendingLink';
  */
 export default function ClaimGuest() {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { isLoading } = useAuth();
   const { token } = useLocalSearchParams<{ token: string }>();
   const [state, setState] = useState<{ status: 'working' | 'done' | 'error'; text?: string }>({ status: 'working' });
 
   useEffect(() => {
     if (isLoading || !token) return;
-    if (!user) {
-      // After they sign up or log in, Home brings them back here
-      savePendingLink(`/claim/${token}`).then(() => router.replace('/(auth)/login'));
-      return;
-    }
+    // Without a session the claim itself starts a guest one (they can save the account later)
     api.claimGuest(String(token))
       .then((r) => {
         const n = r.claimed_frikts;
@@ -37,7 +32,7 @@ export default function ClaimGuest() {
         });
       })
       .catch((e) => setState({ status: 'error', text: e?.response?.data?.detail || 'This link has expired' }));
-  }, [token, user, isLoading]);
+  }, [token, isLoading]);
 
   return (
     <View style={styles.center}>

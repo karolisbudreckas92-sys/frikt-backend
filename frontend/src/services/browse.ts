@@ -2,9 +2,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
 
 /**
- * "Look around first": people can read the global feed and frikts before making an
- * account. Anything that writes (post, relate, comment, save, communities) asks them
- * to sign up first.
+ * "Look around first": people can read the feed, frikts and communities before doing
+ * anything. The first thing they do (relate, comment, post...) gives them a guest session.
  */
 const KEY = 'browse_without_account';
 
@@ -24,20 +23,30 @@ export async function isBrowsing(): Promise<boolean> {
 }
 
 /**
- * Returns true if there is an account. Otherwise explains why one is needed and offers
- * to create it (free, anonymous by default) and returns false.
+ * Everything a person can do (relate, comment, post, save, follow...) works as a guest, with
+ * a nickname: the first action starts the guest session (see api.ts), so there is nothing to
+ * ask for. A few things still need a real account because someone must be able to come back
+ * to them, like running a community. Returns true if there is one; otherwise explains and
+ * offers to save the account (or create / sign in, for someone with no session at all).
  */
-export function requireAccount(user: any, router: { push: (p: any) => void }, action: string): boolean {
-  if (user) return true;
-  Alert.alert(
-    'Create a free account',
-    `To ${action}, you need an account. It takes a minute and you stay anonymous by default.`,
-    [
+export function requireRealAccount(user: any, router: { push: (p: any) => void }, action: string): boolean {
+  if (user && !user.is_guest) return true;
+  if (user) {
+    Alert.alert(
+      'Save your account',
+      `To ${action}, save your account with an email, Apple or Google. You keep your nickname and everything you've posted.`,
+      [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Save Account', onPress: () => router.push('/(auth)/register') },
+      ]
+    );
+  } else {
+    Alert.alert('Create a free account', `To ${action}, you need an account. It takes a minute and you stay anonymous by default.`, [
       { text: 'Not now', style: 'cancel' },
       { text: 'Log in', onPress: () => router.push('/(auth)/login') },
       { text: 'Sign up', onPress: () => router.push('/(auth)/register') },
-    ]
-  );
+    ]);
+  }
   return false;
 }
 

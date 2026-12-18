@@ -24,7 +24,7 @@ import { useGoHome } from '@/src/hooks/useGoHome';
 
 export default function Register() {
   const router = useRouter();
-  const { register } = useAuth();
+  const { register, isGuest, user } = useAuth();
   const goHome = useGoHome();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -83,8 +83,10 @@ export default function Register() {
           </View>
 
           <View style={styles.form}>
-            <Text style={styles.title}>Create account</Text>
-            <Text style={styles.subtitle}>Anonymous by default. No name needed.</Text>
+            <Text style={styles.title}>{isGuest ? 'Save your account' : 'Create account'}</Text>
+            <Text style={styles.subtitle}>
+              {isGuest ? "Keep your nickname and everything you've posted." : 'Anonymous by default. No name needed.'}
+            </Text>
 
             <SocialSignInButtons
               mode="register"
@@ -188,7 +190,9 @@ export default function Register() {
             </TouchableOpacity>
 
             <Text style={styles.nicknameHint}>
-              You'll get a nickname like "Willow482". You can change it anytime in your profile.
+              {isGuest
+                ? `You stay ${user?.displayName || 'the same nickname'}. You can change it anytime in your profile.`
+                : 'You\'ll get a nickname like "Willow482". You can change it anytime in your profile.'}
             </Text>
 
             <View style={styles.footer}>

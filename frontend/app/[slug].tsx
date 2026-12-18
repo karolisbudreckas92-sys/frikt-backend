@@ -1,28 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ActivityIndicator, StyleSheet, TouchableOpacity } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { colors, fonts } from '@/src/theme/colors';
+import { colors } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
-import { savePendingLink } from '@/src/services/pendingLink';
 
 /**
  * frikt.com/<slug> opened in the app (universal link or frikt://<slug>): open that
- * community. ?k=<key> is a "QR with the code included" for private communities.
+ * community, with or without an account. ?k=<key> is a "QR with the code included" for
+ * private communities: using it starts a guest session if there is none yet.
  */
 export default function CommunityLink() {
   const router = useRouter();
-  const { user, isLoading } = useAuth();
+  const { isLoading } = useAuth();
   const { slug, k } = useLocalSearchParams<{ slug: string; k?: string }>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (isLoading || !slug) return;
-    const path = `/${slug}${k ? `?k=${encodeURIComponent(k)}` : ''}`;
-    if (!user) {
-      savePendingLink(path).then(() => router.replace('/(auth)/login'));
-      return;
-    }
     (async () => {
       try {
         const c = await api.getCommunityBySlug(String(slug).toLowerCase());
@@ -34,7 +29,7 @@ export default function CommunityLink() {
         setError(e?.response?.status === 404 ? "This community doesn't exist" : e?.response?.data?.detail || "Couldn't open this link. Check it and try again.");
       }
     })();
-  }, [slug, k, user, isLoading]);
+  }, [slug, k, isLoading]);
 
   return (
     <View style={styles.center}>
