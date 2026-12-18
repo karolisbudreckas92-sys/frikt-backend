@@ -26,8 +26,12 @@ import { LargeTitle } from '@/src/components/ui/ScreenHeader';
 import SaveAccountCard from '@/src/components/SaveAccountCard';
 import { showActionSheet } from '@/src/components/ui/ActionSheet';
 import { space } from '@/src/theme/tokens';
+import { Trans, useTranslation } from 'react-i18next';
+import { LANGUAGE_NAMES, useLanguage } from '@/src/i18n';
 
 export default function Profile() {
+  const { t } = useTranslation();
+  const { language } = useLanguage();
   const router = useRouter();
   const { user, logout, isAdmin, isGuest, refreshUser } = useAuth();
   const [stats, setStats] = useState<any>(null);
@@ -78,7 +82,7 @@ export default function Profile() {
   );
 
   const getDisplayName = () => {
-    return user?.displayName || user?.name || 'User';
+    return user?.displayName || user?.name || t('profile.userFallback');
   };
 
   const getInitial = () => {
@@ -89,18 +93,23 @@ export default function Profile() {
   if (!user) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <LargeTitle title="Profile" />
+        <LargeTitle title={t('profile.profile')} />
         <View style={styles.joinCard} testID="profile-join">
           <Ionicons name="person-circle-outline" size={64} color={colors.secondary} />
-          <Text style={styles.joinTitle}>Your profile lives here</Text>
+          <Text style={styles.joinTitle}>{t('profile.yourProfileLivesHere')}</Text>
           <Text style={styles.joinText}>
-            Relate to a Frikt or post one and you get a nickname right away. Create an account to keep your frikts, collect badges and hear when people relate.
+            {t('profile.relateToAFriktOr')}
           </Text>
-          <Button title="Create Account" onPress={() => router.push('/(auth)/register')} style={{ marginTop: 18, alignSelf: 'stretch' }} testID="profile-create-account" />
+          <Button title={t('common.createAccount')} onPress={() => router.push('/(auth)/register')} style={{ marginTop: 18, alignSelf: 'stretch' }} testID="profile-create-account" />
           <TouchableOpacity onPress={() => router.push('/(auth)/login')} style={styles.joinLink} accessibilityRole="button" testID="profile-sign-in">
-            <Text style={styles.joinLinkText}>I already have an account · <Text style={styles.joinLinkBold}>Sign In</Text></Text>
+            <Text style={styles.joinLinkText}>
+              <Trans i18nKey="auth.haveAccountSignIn" components={{ b: <Text style={styles.joinLinkBold} /> }} />
+            </Text>
           </TouchableOpacity>
         </View>
+        <Group style={{ marginTop: 18 }}>
+          <Row title={t('language.title')} value={LANGUAGE_NAMES[language]} icon="language" iconBg="#0A66D1" onPress={() => router.push('/language')} testID="profile-language" />
+        </Group>
       </SafeAreaView>
     );
   }
@@ -108,8 +117,8 @@ export default function Profile() {
   const streak = stats?.streak_days || 0;
   const showPrivacyTerms = () =>
     showActionSheet([
-      { label: 'Privacy Policy', onPress: () => router.push('/privacy-policy') },
-      { label: 'Terms of Service', onPress: () => router.push('/terms') },
+      { label: t('profile.privacyPolicy'), onPress: () => router.push('/privacy-policy') },
+      { label: t('profile.termsOfService'), onPress: () => router.push('/terms') },
     ]);
 
   return (
@@ -117,24 +126,24 @@ export default function Profile() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <LargeTitle
-          title="Profile"
-          right={<GlassButton icon="settings-outline" label="Settings" onPress={() => router.push('/settings')} testID="settings-btn" />}
+          title={t('profile.profile')}
+          right={<GlassButton icon="settings-outline" label={t('profile.settings')} onPress={() => router.push('/settings')} testID="settings-btn" />}
         />
 
         {/* Who you are */}
         <View style={styles.profileCard}>
-          <TouchableOpacity onPress={() => router.push('/edit-profile')} accessibilityRole="button" accessibilityLabel="Change your photo">
+          <TouchableOpacity onPress={() => router.push('/edit-profile')} accessibilityRole="button" accessibilityLabel={t('profile.changeYourPhoto')}>
             <Avatar name={getDisplayName()} uri={user.avatarUrl} size={76} />
           </TouchableOpacity>
           <Text style={styles.name} numberOfLines={1}>{getDisplayName()}</Text>
           {user.showCity && user.city ? <Text style={styles.subline}>{user.city}</Text> : null}
           {user.bio ? <Text style={styles.bio} numberOfLines={3}>{user.bio}</Text> : null}
-          <Button title="Edit Profile" variant="secondary" size="medium" onPress={() => router.push('/edit-profile')} style={styles.editBtn} testID="edit-profile-btn" />
+          <Button title={t('profile.editProfile')} variant="secondary" size="medium" onPress={() => router.push('/edit-profile')} style={styles.editBtn} testID="edit-profile-btn" />
           <View style={styles.stats}>
             {[
-              { label: 'Frikts', value: String(stats?.posts_count || 0) },
-              { label: 'Relates', value: String(stats?.relates_count || 0) },
-              { label: 'Streak', value: `${streak} ${streak === 1 ? 'day' : 'days'}`, accent: streak > 0 },
+              { label: t('profile.frikts'), value: String(stats?.posts_count || 0) },
+              { label: t('profile.relates'), value: String(stats?.relates_count || 0) },
+              { label: t('profile.streak'), value: `${streak} ${streak === 1 ? 'day' : 'days'}`, accent: streak > 0 },
             ].map((t) => (
               <View key={t.label} style={styles.stat} accessible accessibilityLabel={`${t.label}: ${t.value}`}>
                 <Text style={[styles.statValue, t.accent && { color: colors.accentText }]}>{t.value}</Text>
@@ -152,12 +161,12 @@ export default function Profile() {
           />
         ) : null}
 
-        <SectionHeader title="Your Activity" />
+        <SectionHeader title={t('profile.yourActivity')} />
         <Group>
-          <Row title="My Frikts" icon="document-text" iconBg={colors.button} value={stats?.posts_count || 0} onPress={() => router.push('/my-posts')} />
-          <Row title="Saved Frikts" icon="bookmark" iconBg="#0A66D1" onPress={() => router.push('/saved')} />
+          <Row title={t('profile.myFrikts')} icon="document-text" iconBg={colors.button} value={stats?.posts_count || 0} onPress={() => router.push('/my-posts')} />
+          <Row title={t('profile.savedFrikts')} icon="bookmark" iconBg="#0A66D1" onPress={() => router.push('/saved')} />
           <Row
-            title="My Communities"
+            title={t('profile.myCommunities')}
             icon="people"
             iconBg="#248A3D"
             value={myCommunities.length || ''}
@@ -169,10 +178,10 @@ export default function Profile() {
 
         {isAdmin ? (
           <>
-            <SectionHeader title="Admin" />
+            <SectionHeader title={t('profile.admin')} />
             <Group>
               <Row
-                title="Admin Panel"
+                title={t('profile.adminPanel')}
                 icon="shield"
                 iconBg="#6C6C70"
                 value={pendingReports > 0 ? `${pendingReports > 99 ? '99+' : pendingReports} to review` : ''}
@@ -183,12 +192,12 @@ export default function Profile() {
           </>
         ) : null}
 
-        <SectionHeader title="Account" />
+        <SectionHeader title={t('profile.account')} />
         <Group>
-          <Row title="Notifications" icon="notifications" iconBg="#D70015" onPress={() => router.push('/notifications')} />
-          <Row title="Blocked Users" icon="ban" iconBg="#6C6C70" onPress={() => router.push('/blocked-users')} />
-          <Row title="Send Feedback" icon="chatbubble-ellipses" iconBg="#7D3BBE" onPress={() => router.push('/feedback')} />
-          <Row title="Privacy and Terms" icon="shield-checkmark" iconBg="#248A3D" onPress={showPrivacyTerms} />
+          <Row title={t('profile.notifications')} icon="notifications" iconBg="#D70015" onPress={() => router.push('/notifications')} />
+          <Row title={t('profile.blockedUsers')} icon="ban" iconBg="#6C6C70" onPress={() => router.push('/blocked-users')} />
+          <Row title={t('profile.sendFeedback')} icon="chatbubble-ellipses" iconBg="#7D3BBE" onPress={() => router.push('/feedback')} />
+          <Row title={t('profile.privacyAndTerms')} icon="shield-checkmark" iconBg="#248A3D" onPress={showPrivacyTerms} />
         </Group>
       </ScrollView>
     </SafeAreaView>

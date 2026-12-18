@@ -3,24 +3,17 @@ import { Modal, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { enablePushNotifications, setPushPromptListener, PushPromptReason } from '@/src/services/notifications';
+import { useTranslation } from 'react-i18next';
 
-const COPY: Record<PushPromptReason, { title: string; body: string }> = {
-  post: {
-    title: 'Want to know when people relate?',
-    body: "We'll tell you when someone relates to or comments on your frikt. Nothing else unless you turn it on.",
-  },
-  join: {
-    title: 'Hear back from your community?',
-    body: 'Get told when people relate to or reply to what you post here. You can choose more in Settings.',
-  },
-  create: {
-    title: 'Know when your people post?',
-    body: "We'll tell you when someone posts in your community, so you never miss what's bothering them.",
-  },
+const COPY: Record<PushPromptReason, { title: 'notifications.prompt.postTitle' | 'notifications.prompt.joinTitle' | 'notifications.prompt.createTitle'; body: 'notifications.prompt.postBody' | 'notifications.prompt.joinBody' | 'notifications.prompt.createBody' }> = {
+  post: { title: 'notifications.prompt.postTitle', body: 'notifications.prompt.postBody' },
+  join: { title: 'notifications.prompt.joinTitle', body: 'notifications.prompt.joinBody' },
+  create: { title: 'notifications.prompt.createTitle', body: 'notifications.prompt.createBody' },
 };
 
 /** Our own explanation before the one-time system permission prompt. Mounted once in the root layout. */
 export default function PushPrompt() {
+  const { t } = useTranslation();
   const [reason, setReason] = useState<PushPromptReason | null>(null);
 
   useEffect(() => {
@@ -37,8 +30,8 @@ export default function PushPrompt() {
           <View style={styles.icon}>
             <Ionicons name="notifications" size={28} color={colors.onButton} />
           </View>
-          <Text style={styles.title}>{copy.title}</Text>
-          <Text style={styles.body}>{copy.body}</Text>
+          <Text style={styles.title}>{t(copy.title)}</Text>
+          <Text style={styles.body}>{t(copy.body)}</Text>
           <TouchableOpacity
             style={styles.primary}
             onPress={async () => {
@@ -47,10 +40,10 @@ export default function PushPrompt() {
             }}
             data-testid="push-prompt-yes"
           >
-            <Text style={styles.primaryText}>Turn on notifications</Text>
+            <Text style={styles.primaryText}>{t('notifications.prompt.turnOnNotifications')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={styles.secondary} onPress={() => setReason(null)} data-testid="push-prompt-no">
-            <Text style={styles.secondaryText}>Not now</Text>
+            <Text style={styles.secondaryText}>{t('notifications.prompt.notNow')}</Text>
           </TouchableOpacity>
         </View>
       </View>

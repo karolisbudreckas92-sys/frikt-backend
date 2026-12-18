@@ -20,10 +20,12 @@ import { GlassButton } from '@/src/components/ui/Glass';
 import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import { friendlyError, isValidEmail } from '@/src/services/errors';
+import { useTranslation } from 'react-i18next';
 
 type Step = 'email' | 'code' | 'newPassword';
 
 export default function ForgotPassword() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [step, setStep] = useState<Step>('email');
   const [email, setEmail] = useState('');
@@ -36,11 +38,11 @@ export default function ForgotPassword() {
 
   const handleRequestReset = async () => {
     if (!email.trim()) {
-      setError('Enter the email you signed up with.');
+      setError(t('auth.forgot.enterTheEmailYouSigned'));
       return;
     }
     if (!isValidEmail(email)) {
-      setError('Check your email address.');
+      setError(t('auth.forgot.checkYourEmailAddress'));
       return;
     }
     setError('');
@@ -50,13 +52,13 @@ export default function ForgotPassword() {
       const reply = await api.forgotPassword(email.trim().toLowerCase());
       if (reply?.email_available === false) {
         // The server can't send email at all right now: don't promise a code that won't come
-        setError("We can't send emails right now. Please try again later.");
+        setError(t('auth.forgot.weCantSendEmailsRight'));
         return;
       }
-      if (step === 'code') showToast('We sent a new code');
+      if (step === 'code') showToast(t('auth.forgot.weSentANewCode'));
       setStep('code');
     } catch (error: any) {
-      setError(friendlyError(error, "Couldn't send the code. Try again."));
+      setError(friendlyError(error, t('auth.forgot.couldntSendCode')));
     } finally {
       setIsLoading(false);
     }
@@ -64,7 +66,7 @@ export default function ForgotPassword() {
 
   const handleVerifyCode = async () => {
     if (code.length !== 6) {
-      setError('Enter the 6-digit code from the email.');
+      setError(t('auth.forgot.enterThe6DigitCode'));
       return;
     }
     setError('');
@@ -75,10 +77,10 @@ export default function ForgotPassword() {
       if (result.valid) {
         setStep('newPassword');
       } else {
-        setError(result.message || "That code didn't work. Check it and try again.");
+        setError(result.message || t('auth.forgot.thatCodeDidntWorkCheck'));
       }
     } catch (error: any) {
-      setError(friendlyError(error, "Couldn't check the code. Try again."));
+      setError(friendlyError(error, t('auth.forgot.couldntCheckCode')));
     } finally {
       setIsLoading(false);
     }
@@ -86,17 +88,17 @@ export default function ForgotPassword() {
 
   const handleResetPassword = async () => {
     if (!newPassword.trim()) {
-      setError('Enter a new password.');
+      setError(t('auth.forgot.enterANewPassword'));
       return;
     }
 
     if (newPassword.length < 6) {
-      setError('Use at least 6 characters for your password.');
+      setError(t('auth.forgot.useAtLeast6Characters'));
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError("The passwords don't match. Type the same password twice.");
+      setError(t('auth.forgot.thePasswordsDontMatchType'));
       return;
     }
     setError('');
@@ -104,10 +106,10 @@ export default function ForgotPassword() {
     setIsLoading(true);
     try {
       await api.resetPassword(code, newPassword, email.trim().toLowerCase());
-      showToast('Password reset. Sign in with your new password.');
+      showToast(t('auth.forgot.passwordResetSignInWith'));
       router.replace('/(auth)/login');
     } catch (error: any) {
-      setError(friendlyError(error, "Couldn't reset your password. Try again."));
+      setError(friendlyError(error, t('auth.forgot.couldntResetPassword')));
     } finally {
       setIsLoading(false);
     }
@@ -116,9 +118,9 @@ export default function ForgotPassword() {
   const renderEmailStep = () => (
     <>
       <View style={styles.header}>
-        <Text style={styles.title}>Forgot Password?</Text>
+        <Text style={styles.title}>{t('auth.forgot.forgotPassword')}</Text>
         <Text style={styles.subtitle}>
-          Enter your email and we'll send you a code to reset your password.
+          {t('auth.forgot.enterYourEmailAndWell')}
         </Text>
       </View>
 
@@ -126,7 +128,7 @@ export default function ForgotPassword() {
         <View style={styles.group}>
           <TextInput
             style={styles.input}
-            placeholder="Email"
+            placeholder={t('auth.forgot.email')}
             placeholderTextColor={colors.secondary}
             value={email}
             onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
@@ -135,7 +137,7 @@ export default function ForgotPassword() {
             autoCorrect={false}
             autoComplete="email"
             textContentType="emailAddress"
-            accessibilityLabel="Email"
+            accessibilityLabel={t('auth.forgot.email')}
             onSubmitEditing={handleRequestReset}
             returnKeyType="send"
             autoFocus
@@ -156,7 +158,7 @@ export default function ForgotPassword() {
           {isLoading ? (
             <ActivityIndicator color={colors.onButton} />
           ) : (
-            <Text style={styles.buttonText}>Send Reset Code</Text>
+            <Text style={styles.buttonText}>{t('auth.forgot.sendResetCode')}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -166,9 +168,9 @@ export default function ForgotPassword() {
   const renderCodeStep = () => (
     <>
       <View style={styles.header}>
-        <Text style={styles.title}>Enter Code</Text>
+        <Text style={styles.title}>{t('auth.forgot.enterCode')}</Text>
         <Text style={styles.subtitle}>
-          If an account exists for {email.trim()}, we sent it a 6-digit code. Enter it below.
+          {t('auth.forgot.codeSentTo', { email: email.trim() })}
         </Text>
       </View>
 
@@ -183,7 +185,7 @@ export default function ForgotPassword() {
             keyboardType="number-pad"
             textContentType="oneTimeCode"
             autoComplete="one-time-code"
-            accessibilityLabel="6-digit code"
+            accessibilityLabel={t('auth.forgot.6DigitCode')}
             maxLength={6}
             autoFocus
           />
@@ -203,7 +205,7 @@ export default function ForgotPassword() {
           {isLoading ? (
             <ActivityIndicator color={colors.onButton} />
           ) : (
-            <Text style={styles.buttonText}>Verify Code</Text>
+            <Text style={styles.buttonText}>{t('auth.forgot.verifyCode')}</Text>
           )}
         </TouchableOpacity>
 
@@ -215,7 +217,7 @@ export default function ForgotPassword() {
             handleRequestReset();
           }}
         >
-          <Text style={styles.resendText}>Didn't receive the code? Resend</Text>
+          <Text style={styles.resendText}>{t('auth.forgot.didntReceiveTheCodeResend')}</Text>
         </TouchableOpacity>
       </View>
     </>
@@ -224,9 +226,9 @@ export default function ForgotPassword() {
   const renderNewPasswordStep = () => (
     <>
       <View style={styles.header}>
-        <Text style={styles.title}>New Password</Text>
+        <Text style={styles.title}>{t('auth.forgot.newPassword')}</Text>
         <Text style={styles.subtitle}>
-          Enter your new password. Make it at least 6 characters.
+          {t('auth.forgot.enterYourNewPasswordMake')}
         </Text>
       </View>
 
@@ -235,7 +237,7 @@ export default function ForgotPassword() {
           <View style={styles.passwordRow}>
             <TextInput
               style={[styles.input, { flex: 1 }]}
-              placeholder="New Password"
+              placeholder={t('auth.forgot.newPassword')}
               placeholderTextColor={colors.secondary}
               value={newPassword}
               onChangeText={(t) => { setNewPassword(t); if (error) setError(''); }}
@@ -244,14 +246,14 @@ export default function ForgotPassword() {
               autoCorrect={false}
               autoComplete="new-password"
               textContentType="newPassword"
-              accessibilityLabel="New password"
+              accessibilityLabel={t('auth.forgot.newPassword2')}
               autoFocus
             />
             <TouchableOpacity
               onPress={() => setShowPassword(!showPassword)}
               style={styles.eyeButton}
               accessibilityRole="button"
-              accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+              accessibilityLabel={showPassword ? t('auth.forgot.hidePassword') : t('auth.forgot.showPassword')}
             >
               <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
             </TouchableOpacity>
@@ -259,7 +261,7 @@ export default function ForgotPassword() {
           <View style={styles.separator} />
           <TextInput
             style={styles.input}
-            placeholder="Confirm Password"
+            placeholder={t('auth.forgot.confirmPassword')}
             placeholderTextColor={colors.secondary}
             value={confirmPassword}
             onChangeText={(t) => { setConfirmPassword(t); if (error) setError(''); }}
@@ -268,7 +270,7 @@ export default function ForgotPassword() {
             autoCorrect={false}
             autoComplete="new-password"
             textContentType="newPassword"
-            accessibilityLabel="Confirm password"
+            accessibilityLabel={t('auth.forgot.confirmPassword2')}
           />
         </View>
         {error ? (
@@ -285,7 +287,7 @@ export default function ForgotPassword() {
           {isLoading ? (
             <ActivityIndicator color={colors.onButton} />
           ) : (
-            <Text style={styles.buttonText}>Reset Password</Text>
+            <Text style={styles.buttonText}>{t('auth.forgot.resetPassword')}</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -304,7 +306,7 @@ export default function ForgotPassword() {
         >
           <GlassButton
             icon="chevron-back"
-            label="Back"
+            label={t('common.back')}
             style={styles.backButton}
             onPress={() => {
               setError('');
@@ -330,10 +332,10 @@ export default function ForgotPassword() {
           {step === 'newPassword' && renderNewPasswordStep()}
 
           <View style={styles.footer}>
-            <Text style={styles.footerText}>Remember your password? </Text>
+            <Text style={styles.footerText}>{t('auth.forgot.rememberYourPassword')} </Text>
             <Link href="/(auth)/login" asChild>
               <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
-                <Text style={styles.footerLink}>Sign In</Text>
+                <Text style={styles.footerLink}>{t('common.signIn')}</Text>
               </TouchableOpacity>
             </Link>
           </View>

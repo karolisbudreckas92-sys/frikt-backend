@@ -19,9 +19,12 @@ import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
 import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
+import { categoryName } from '@/src/components/ui/CategoryChip';
 
 
 export default function CategoryProblems() {
+  const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user } = useAuth();
@@ -55,7 +58,7 @@ export default function CategoryProblems() {
       setIsFollowing(user?.followed_categories?.includes(id) || false);
     } catch (error) {
       console.error('Error loading category:', error);
-      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      if (refresh) showToast(t('categories.detail.couldntRefreshCheckYourConnection'), true);
       else setHasError(true);
     } finally {
       setIsLoading(false);
@@ -95,14 +98,14 @@ export default function CategoryProblems() {
     try {
       if (wasFollowing) {
         await api.unfollowCategory(id);
-        showToast(`Unfollowed ${category?.name || 'category'}`);
+        showToast(t('categories.detail.unfollowedName', { name: categoryName(id, category?.name) }));
       } else {
         await api.followCategory(id);
-        showToast(`Following ${category?.name || 'category'}`);
+        showToast(t('categories.detail.followingName', { name: categoryName(id, category?.name) }));
       }
     } catch (error) {
       setIsFollowing(wasFollowing);
-      showToast("Couldn't update. Check your connection and try again.", true);
+      showToast(t('categories.detail.couldntUpdateCheckYourConnection'), true);
     }
   };
 
@@ -137,22 +140,22 @@ export default function CategoryProblems() {
         }
         return p;
       }));
-      showToast("Couldn't update. Check your connection and try again.", true);
+      showToast(t('categories.detail.couldntUpdateCheckYourConnection'), true);
     }
   };
 
   if (isLoading || !category) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title={category?.name || 'Category'} />
+        <ScreenHeader title={category?.name || t('categories.detail.category')} />
         {isLoading ? (
           <SkeletonCards count={3} />
         ) : hasError ? (
-          <ErrorState title="Couldn't load this category" onRetry={() => loadData()} />
+          <ErrorState title={t('categories.detail.couldntLoadThisCategory')} onRetry={() => loadData()} />
         ) : (
           <EmptyState
-            title="Category not found"
-            message="It may have been renamed. Go back and pick another one."
+            title={t('categories.detail.categoryNotFound')}
+            message={t('categories.detail.itMayHaveBeenRenamed')}
           />
         )}
       </SafeAreaView>
@@ -163,7 +166,7 @@ export default function CategoryProblems() {
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScreenHeader
         title={category.name}
-        right={<GlassTextButton title={isFollowing ? 'Following' : 'Follow'} onPress={handleFollow} testID="category-follow" />}
+        right={<GlassTextButton title={isFollowing ? t('categories.detail.following') : t('categories.detail.follow')} onPress={handleFollow} testID="category-follow" />}
       />
 
       <FlatList
@@ -189,9 +192,9 @@ export default function CategoryProblems() {
         }
         ListEmptyComponent={
           <EmptyState
-            title="No Frikts yet"
-            message={`Be the first to share a friction in ${category.name}.`}
-            actionTitle="Drop a Frikt"
+            title={t('categories.detail.noFriktsYet')}
+            message={t('categories.detail.beTheFirstIn', { name: categoryName(id, category?.name) })}
+            actionTitle={t('common.dropAFrikt')}
             onAction={() => router.push('/new-frikt')}
           />
         }

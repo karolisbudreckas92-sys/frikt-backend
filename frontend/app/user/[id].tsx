@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
+import { dateFnsLocale } from '@/src/i18n/dates';
 import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import { colors, radius, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
@@ -27,18 +28,14 @@ import { showActionSheet } from '@/src/components/ui/ActionSheet';
 import { showToast } from '@/src/services/toast';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
 import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
+import { useTranslation } from 'react-i18next';
+import { REPORT_REASONS } from '@/src/i18n/labels';
 
 type SortOption = 'newest' | 'top';
 
-const REPORT_REASONS = [
-  { id: 'spam', label: 'Spam' },
-  { id: 'harassment', label: 'Harassment' },
-  { id: 'hate', label: 'Hate speech' },
-  { id: 'sexual', label: 'Sexual content' },
-  { id: 'other', label: 'Other' },
-];
 
 export default function UserProfile() {
+  const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user: currentUser } = useAuth();
@@ -88,30 +85,30 @@ export default function UserProfile() {
 
   const handleBlockUser = async () => {
     setShowMenu(false);
-    const userName = profile?.displayName || 'this user';
+    const userName = profile?.displayName ? `@${profile.displayName}` : t('profile.user.thisUser');
     
     const confirmBlock = async () => {
       try {
         await api.blockUser(id!);
-        showToast("User blocked. You won't see their posts or comments anymore.");
+        showToast(t('profile.user.userBlockedYouWontSee'));
         router.back();
       } catch (error) {
         console.error('Error blocking user:', error);
-        showToast("Couldn't block this user. Check your connection and try again.", true);
+        showToast(t('profile.user.couldntBlockThisUserCheck'), true);
       }
     };
 
     if (Platform.OS === 'web') {
-      if (window.confirm(`Block @${userName}?\n\nYou won't see their posts or comments. They won't be able to interact with you.`)) {
+      if (window.confirm(`${t('profile.user.blockUser', { name: userName })}\n\n${t('profile.user.youWontSeeTheirPosts')}`)) {
         confirmBlock();
       }
     } else {
       Alert.alert(
-        `Block @${userName}?`,
-        "You won't see their posts or comments. They won't be able to interact with you.",
+        t('profile.user.blockUser', { name: userName }),
+        t('profile.user.youWontSeeTheirPosts'),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Block', style: 'destructive', onPress: confirmBlock },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('common.block'), style: 'destructive', onPress: confirmBlock },
         ]
       );
     }
@@ -131,9 +128,9 @@ export default function UserProfile() {
       setShowReportModal(false);
       setSelectedReason('');
       
-      showToast('Report sent. Thanks for helping keep FRIKT safe.');
+      showToast(t('profile.user.reportSentThanksForHelping'));
     } catch (error: any) {
-      const message = error.response?.data?.detail || "Couldn't send the report. Check your connection and try again.";
+      const message = error.response?.data?.detail || t('profile.user.couldntSendReport');
       showToast(message, true);
     } finally {
       setIsSubmitting(false);
@@ -143,7 +140,7 @@ export default function UserProfile() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="Profile" />
+        <ScreenHeader title={t('profile.user.profile')} />
         <SkeletonCards count={2} />
       </SafeAreaView>
     );
@@ -152,8 +149,8 @@ export default function UserProfile() {
   if (!profile) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="Profile" />
-        <EmptyState title="Profile not found" message="This account may have been deleted." />
+        <ScreenHeader title={t('profile.user.profile')} />
+        <EmptyState title={t('profile.user.profileNotFound')} message={t('profile.user.thisAccountMayHaveBeen')} />
       </SafeAreaView>
     );
   }
@@ -161,16 +158,16 @@ export default function UserProfile() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScreenHeader
-        title="Profile"
+        title={t('profile.user.profile')}
         right={
           !isOwnProfile ? (
             <GlassButton
               icon="ellipsis-horizontal"
-              label="More options"
+              label={t('profile.user.moreOptions')}
               onPress={() =>
                 showActionSheet([
-                  { label: 'Report User', onPress: handleReportUser },
-                  { label: 'Block User', onPress: handleBlockUser, destructive: true },
+                  { label: t('profile.user.reportUser'), onPress: handleReportUser },
+                  { label: t('profile.user.blockUser'), onPress: handleBlockUser, destructive: true },
                 ])
               }
             />
@@ -188,10 +185,10 @@ export default function UserProfile() {
         <View style={styles.reportOverlay}>
           <View style={styles.reportContainer}>
             <View style={styles.reportHeader}>
-              <Text style={styles.reportTitle}>Report User</Text>
-              <GlassButton icon="close" label="Close" onPress={() => setShowReportModal(false)} />
+              <Text style={styles.reportTitle}>{t('profile.user.reportUser')}</Text>
+              <GlassButton icon="close" label={t('common.close')} onPress={() => setShowReportModal(false)} />
             </View>
-            <Text style={styles.reportSubtitle}>Why are you reporting this user?</Text>
+            <Text style={styles.reportSubtitle}>{t('profile.user.whyAreYouReportingThis')}</Text>
             
             {REPORT_REASONS.map((reason) => (
               <TouchableOpacity
@@ -206,7 +203,7 @@ export default function UserProfile() {
                   styles.reportReasonText,
                   selectedReason === reason.id && styles.reportReasonTextSelected
                 ]}>
-                  {reason.label}
+                  {t(reason.labelKey)}
                 </Text>
                 {selectedReason === reason.id && (
                   <Ionicons name="checkmark" size={20} color={colors.coral} />
@@ -222,7 +219,7 @@ export default function UserProfile() {
               {isSubmitting ? (
                 <ActivityIndicator color={colors.onButton} />
               ) : (
-                <Text style={styles.reportSubmitText}>Send Report</Text>
+                <Text style={styles.reportSubmitText}>{t('profile.user.sendReport')}</Text>
               )}
             </TouchableOpacity>
           </View>
@@ -266,28 +263,28 @@ export default function UserProfile() {
         <View style={styles.statsRow}>
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{profile.posts_count}</Text>
-            <Text style={styles.statLabel}>Frikts</Text>
+            <Text style={styles.statLabel}>{t('profile.user.frikts')}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{profile.comments_count}</Text>
-            <Text style={styles.statLabel}>Comments</Text>
+            <Text style={styles.statLabel}>{t('profile.user.comments')}</Text>
           </View>
           <View style={styles.statDivider} />
           <View style={styles.statItem}>
             <Text style={styles.statValue}>{profile.relates_count}</Text>
-            <Text style={styles.statLabel}>Relates</Text>
+            <Text style={styles.statLabel}>{t('profile.user.relates')}</Text>
           </View>
         </View>
 
         {/* Posts Section */}
         <View style={styles.postsSection}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Frikts</Text>
+            <Text style={styles.sectionTitle}>{t('profile.user.frikts')}</Text>
             <SegmentedControl
               options={[
-                { value: 'newest', label: 'Newest' },
-                { value: 'top', label: 'Top' },
+                { value: 'newest', label: t('profile.user.newest') },
+                { value: 'top', label: t('profile.user.top') },
               ]}
               value={sortBy}
               onChange={(v) => v && setSortBy(v as SortOption)}
@@ -296,7 +293,7 @@ export default function UserProfile() {
           </View>
 
           {posts.length === 0 ? (
-            <EmptyState title="No Frikts yet" message="They haven't posted anything yet." />
+            <EmptyState title={t('profile.user.noFriktsYet')} message={t('profile.user.theyHaventPostedAnythingYet')} />
           ) : (
             posts.map((post) => {
               const categoryStyle = getCategoryStyle(post.category_id || '');
@@ -325,7 +322,7 @@ export default function UserProfile() {
                       </View>
                     </View>
                     <Text style={styles.postTime}>
-                      {formatDistanceToNow(parseUTCDate(post.created_at), { addSuffix: true })}
+                      {formatDistanceToNow(parseUTCDate(post.created_at), { addSuffix: true, locale: dateFnsLocale() })}
                     </Text>
                   </View>
                 </TouchableOpacity>

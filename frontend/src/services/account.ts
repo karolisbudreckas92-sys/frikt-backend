@@ -1,6 +1,7 @@
 import { Alert, Platform } from 'react-native';
 import { api } from './api';
 import { showToast } from './toast';
+import i18n from '@/src/i18n';
 
 type Router = { replace: (p: any) => void };
 
@@ -11,12 +12,12 @@ export function confirmSignOut(logout: () => Promise<void>, router: Router) {
     router.replace('/(auth)/login');
   };
   if (Platform.OS === 'web') {
-    if (window.confirm('Sign out of Frikt?')) go();
+    if (window.confirm(i18n.t('services.signOutOfFrikt'))) go();
     return;
   }
-  Alert.alert('Sign Out?', "You'll need to sign in again to post or relate.", [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Sign Out', style: 'destructive', onPress: go },
+  Alert.alert(i18n.t('services.signOut'), i18n.t('services.youllNeedToSignIn'), [
+    { text: i18n.t('common.cancel'), style: 'cancel' },
+    { text: i18n.t('services.signOut2'), style: 'destructive', onPress: go },
   ]);
 }
 
@@ -28,27 +29,27 @@ export function confirmDeleteAccount(logout: () => Promise<void>, router: Router
       await logout();
       router.replace('/(auth)/login');
     } catch {
-      showToast("Couldn't delete your account. Check your connection and try again.", true);
+      showToast(i18n.t('services.couldntDeleteYourAccountCheck'), true);
     }
   };
   if (Platform.OS === 'web') {
-    if (window.confirm('Delete your account? This is permanent: your frikts, comments and data are deleted.')) {
-      if (window.confirm('Last check: delete your account and all your data forever?')) go();
+    if (window.confirm(i18n.t('services.deleteYourAccountThisIsPermanent'))) {
+      if (window.confirm(i18n.t('services.lastCheckDeleteYourAccount'))) go();
     }
     return;
   }
   Alert.alert(
-    'Delete Account?',
-    'This is permanent. Your frikts, comments and data will be deleted.',
+    i18n.t('services.deleteAccount'),
+    i18n.t('services.thisIsPermanentYourFrikts'),
     [
-      { text: 'Cancel', style: 'cancel' },
+      { text: i18n.t('common.cancel'), style: 'cancel' },
       {
-        text: 'Delete Account',
+        text: i18n.t('services.deleteAccount2'),
         style: 'destructive',
         onPress: () =>
-          Alert.alert('Delete Forever?', 'Your account and all your data will be deleted. This can’t be undone.', [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Delete Forever', style: 'destructive', onPress: go },
+          Alert.alert(i18n.t('services.deleteForever'), i18n.t('services.yourAccountAndAllYour'), [
+            { text: i18n.t('common.cancel'), style: 'cancel' },
+            { text: i18n.t('services.deleteForever2'), style: 'destructive', onPress: go },
           ]),
       },
     ]

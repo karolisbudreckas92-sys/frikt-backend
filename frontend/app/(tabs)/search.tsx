@@ -24,6 +24,7 @@ import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
 import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
 import Avatar from '@/src/components/ui/Avatar';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 const RECENTS_KEY = 'recent_searches';
 const MAX_RECENTS = 6;
@@ -50,6 +51,7 @@ interface CommunityResult {
 
 
 export default function Search() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [query, setQuery] = useState('');
   const [searchType, setSearchType] = useState<SearchType>('frikts');
@@ -115,7 +117,7 @@ export default function Search() {
     } catch (error) {
       console.error('Error loading communities:', error);
       setCommunitiesResults([]);
-      showToast("Couldn't search. Check your connection and try again.", true);
+      showToast(t('search.couldntSearchCheckYourConnection'), true);
     } finally {
       setIsLoading(false);
     }
@@ -143,7 +145,7 @@ export default function Search() {
       rememberSearch(query);
     } catch (error) {
       console.error('Error searching:', error);
-      showToast("Couldn't search. Check your connection and try again.", true);
+      showToast(t('search.couldntSearchCheckYourConnection'), true);
     } finally {
       setIsLoading(false);
     }
@@ -180,7 +182,7 @@ export default function Search() {
       }
     } catch (error) {
       console.error('Error searching:', error);
-      showToast("Couldn't search. Check your connection and try again.", true);
+      showToast(t('search.couldntSearchCheckYourConnection'), true);
     } finally {
       setIsLoading(false);
     }
@@ -217,7 +219,7 @@ export default function Search() {
         }
         return p;
       }));
-      showToast("Couldn't update. Check your connection and try again.", true);
+      showToast(t('search.couldntUpdateCheckYourConnection'), true);
     }
   };
 
@@ -238,7 +240,7 @@ export default function Search() {
           <Text style={styles.userBio} numberOfLines={2}>{item.bio}</Text>
         ) : null}
         <Text style={styles.userStats}>
-          {item.posts_count} {item.posts_count === 1 ? 'Frikt' : 'Frikts'}
+          {t('counts.frikts', { count: item.posts_count })}
         </Text>
       </View>
       <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
@@ -249,14 +251,14 @@ export default function Search() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <LargeTitle title="Search" />
+      <LargeTitle title={t('common.search')} />
 
       <View style={styles.searchContainer}>
         <View style={styles.searchBox}>
           <Ionicons name="search" size={18} color={colors.secondary} />
           <TextInput
             style={styles.searchInput}
-            placeholder={searchType === 'communities' ? 'Search Communities' : searchType === 'frikts' ? 'Search Frikts' : 'Search People'}
+            placeholder={searchType === 'communities' ? t('search.searchCommunities') : searchType === 'frikts' ? t('search.searchFrikts') : t('search.searchPeople')}
             placeholderTextColor={colors.secondary}
             value={query}
             onChangeText={(text) => {
@@ -270,7 +272,7 @@ export default function Search() {
             autoComplete="off"
             autoCorrect={false}
             textContentType="none"
-            accessibilityLabel="Search"
+            accessibilityLabel={t('common.search')}
             data-testid="search-input"
           />
           {query.length > 0 && (
@@ -279,7 +281,7 @@ export default function Search() {
               activeOpacity={0.7}
               hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               accessibilityRole="button"
-              accessibilityLabel="Clear search"
+              accessibilityLabel={t('search.clearSearch')}
             >
               <Ionicons name="close-circle" size={18} color={colors.secondary} />
             </TouchableOpacity>
@@ -290,8 +292,8 @@ export default function Search() {
       {searchType !== 'communities' ? (
         <SegmentedControl
           options={[
-            { value: 'frikts', label: 'Frikts' },
-            { value: 'users', label: 'People' },
+            { value: 'frikts', label: t('search.frikts') },
+            { value: 'users', label: t('search.people') },
           ]}
           value={searchType}
           onChange={(v) => v && handleSearchTypeChange(v as SearchType)}
@@ -305,9 +307,9 @@ export default function Search() {
           {recents.length > 0 ? (
             <>
               <View style={styles.recentHeader}>
-                <SectionHeader title="Recent Searches" style={{ marginTop: 0, marginBottom: 0 }} />
+                <SectionHeader title={t('search.recentSearches')} style={{ marginTop: 0, marginBottom: 0 }} />
                 <TouchableOpacity onPress={clearRecents} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityRole="button">
-                  <Text style={styles.clearText}>Clear</Text>
+                  <Text style={styles.clearText}>{t('search.clear')}</Text>
                 </TouchableOpacity>
               </View>
               <Group>
@@ -317,9 +319,9 @@ export default function Search() {
               </Group>
             </>
           ) : searchType === 'frikts' ? (
-            <EmptyState title="Search Frikts" message="Find frictions others have shared." />
+            <EmptyState title={t('search.searchFrikts')} message={t('search.findFrictionsOthersHaveShared')} />
           ) : (
-            <EmptyState title="Find People" message="Search by name." />
+            <EmptyState title={t('search.findPeople')} message={t('search.searchByName')} />
           )}
         </ScrollView>
       ) : isLoading ? (
@@ -342,7 +344,7 @@ export default function Search() {
             />
           )}
           ListEmptyComponent={
-            hasSearched ? <EmptyState title="No Frikts found" message="Try different keywords." /> : null
+            hasSearched ? <EmptyState title={t('search.noFriktsFound')} message={t('search.tryDifferentKeywords')} /> : null
           }
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
@@ -352,7 +354,7 @@ export default function Search() {
           {usersResults.length > 0 ? (
             <Group style={{ marginTop: 4 }}>{usersResults.map(renderUserRow)}</Group>
           ) : hasSearched ? (
-            <EmptyState title="No people found" message="Try a different name." />
+            <EmptyState title={t('search.noPeopleFound')} message={t('search.tryADifferentName')} />
           ) : null}
         </ScrollView>
       ) : (
@@ -376,7 +378,7 @@ export default function Search() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.communityName}>{item.name}</Text>
                 <Text style={styles.communityStats}>
-                  {item.member_count} members · {item.frikt_count} frikts
+                  {t('counts.members', { count: item.member_count })} · {t('counts.friktsLower', { count: item.frikt_count })}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
@@ -384,9 +386,9 @@ export default function Search() {
           )}
           ListEmptyComponent={() => (
             <EmptyState
-              title="No communities found"
-              message="Try a different search or request a new one."
-              actionTitle="Request a Community"
+              title={t('search.noCommunitiesFound')}
+              message={t('search.tryADifferentSearchOr')}
+              actionTitle={t('search.requestACommunity')}
               onAction={() => router.push('/request-community')}
             />
           )}

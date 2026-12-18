@@ -19,10 +19,13 @@ import Button from '@/src/components/ui/Button';
 import { SectionHeader } from '@/src/components/ui/GroupedList';
 import { EmptyState } from '@/src/components/ui/States';
 import CommunityAvatar from '@/src/components/CommunityAvatar';
+import { useTranslation } from 'react-i18next';
+import { visibilityKey } from '@/src/i18n/labels';
 
 const CORAL = colors.coral;
 
 export default function MyCommunities() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [communities, setCommunities] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -42,15 +45,11 @@ export default function MyCommunities() {
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const visibilityLabel = (v: string) => {
-    if (v === 'public') return 'Public';
-    if (v === 'unlisted') return 'Unlisted';
-    return 'Private';
-  };
+  const visibilityLabel = (v: string) => t(visibilityKey(v));
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Communities I Manage" />
+      <ScreenHeader title={t('community.mine.communitiesIManage')} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -59,7 +58,7 @@ export default function MyCommunities() {
         }
       >
         <Button
-          title="Create a Community"
+          title={t('community.mine.createACommunity')}
           onPress={() => router.push('/community-create')}
           testID="create-community-btn"
           style={{ marginBottom: 6 }}
@@ -68,10 +67,10 @@ export default function MyCommunities() {
         {isLoading ? (
           <ActivityIndicator color={CORAL} style={{ marginTop: 24 }} />
         ) : communities.length === 0 ? (
-          <EmptyState title="No communities yet" message="Create one to invite your people. You can make up to 10." />
+          <EmptyState title={t('community.mine.noCommunitiesYet')} message={t('community.mine.createOneToInviteYour')} />
         ) : (
           <>
-            <SectionHeader title="Your Communities" style={{ marginLeft: 4 }} />
+            <SectionHeader title={t('community.mine.yourCommunities')} style={{ marginLeft: 4 }} />
             <View style={styles.group}>
               {communities.map((c: any, i: number) => (
                 <View key={c.id}>
@@ -81,7 +80,7 @@ export default function MyCommunities() {
                     onPress={() => router.push(`/community-edit/${c.id}`)}
                     activeOpacity={0.6}
                     accessibilityRole="button"
-                    accessibilityLabel={`Manage ${c.name}`}
+                    accessibilityLabel={t('community.mine.manageName', { name: c.name })}
                     data-testid={`owned-community-${c.id}`}
                   >
                     {c.avatar_url ? (
@@ -95,7 +94,7 @@ export default function MyCommunities() {
                         frikt.com/{c.slug} · {visibilityLabel(c.visibility)}
                       </Text>
                       <Text style={styles.meta}>
-                        {c.member_count} members · {c.frikt_count} frikts
+                        {t('counts.members', { count: c.member_count })} · {t('counts.friktsLower', { count: c.frikt_count })}
                       </Text>
                     </View>
                     <Ionicons name="chevron-forward" size={15} color={colors.secondary} />

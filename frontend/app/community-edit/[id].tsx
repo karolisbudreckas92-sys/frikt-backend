@@ -26,6 +26,9 @@ import * as Sharing from 'expo-sharing';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { Group, Row } from '@/src/components/ui/GroupedList';
 import { iconColors } from '@/src/theme/tokens';
+import { Trans, useTranslation } from 'react-i18next';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES, normalizeLanguage, type Language } from '@/src/i18n';
 
 const CORAL = colors.coral;
 
@@ -47,6 +50,7 @@ const normalizeSlug = (s: string) =>
     .slice(0, 40).replace(/-+$/g, '');
 
 export default function CommunityEdit() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [community, setCommunity] = useState<any>(null);
@@ -60,6 +64,7 @@ export default function CommunityEdit() {
   const [slugStatus, setSlugStatus] = useState<{ checking: boolean; available: boolean | null; reason?: string }>({ checking: false, available: null });
   const [visibility, setVisibility] = useState<Visibility>('public');
   const [readMode, setReadMode] = useState<ReadMode>('everyone');
+  const [communityLanguage, setCommunityLanguage] = useState<Language>('en');
   const [prompt, setPrompt] = useState('');
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
@@ -79,11 +84,12 @@ export default function CommunityEdit() {
       setOriginalSlug(data.slug || '');
       setVisibility((data.visibility as Visibility) || 'public');
       setReadMode((data.read_mode as ReadMode) || 'everyone');
+      setCommunityLanguage(normalizeLanguage(data.language) || 'en');
       setPrompt(data.prompt || '');
       setAccessCode(data.access_code || '');
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
-      showToast("Couldn't load community. Try again.", true);
+      showToast(t('community.edit.couldntLoadCommunityTryAgain'), true);
       router.back();
     } finally {
       setIsLoading(false);
@@ -114,7 +120,7 @@ export default function CommunityEdit() {
   const handleCopyLink = async () => {
     if (!publicUrl) return;
     await Clipboard.setStringAsync(publicUrl);
-    showToast('Link copied');
+    showToast(t('community.edit.linkCopied'));
   };
 
   const handleShareLink = async () => {
@@ -134,12 +140,12 @@ export default function CommunityEdit() {
         file.write(base64, { encoding: 'base64' });
         const ok = await Sharing.isAvailableAsync();
         if (ok) {
-          await Sharing.shareAsync(file.uri, { dialogTitle: 'Share QR', mimeType: 'image/png' });
+          await Sharing.shareAsync(file.uri, { dialogTitle: t('common.shareQr'), mimeType: 'image/png' });
         } else {
-          showToast('Sharing not available', true);
+          showToast(t('community.edit.sharingNotAvailable'), true);
         }
       } catch (e) {
-        showToast('Could not share QR', true);
+        showToast(t('community.edit.couldNotShareQr'), true);
       }
     });
   };
@@ -152,13 +158,14 @@ export default function CommunityEdit() {
     const slugNorm = normalizeSlug(slug);
     if (slugNorm !== community.slug) {
       if (slugStatus.available !== true) {
-        showToast(slugStatus.reason || 'Link not available', true);
+        showToast(slugStatus.reason || t('community.edit.linkNotAvailable'), true);
         return;
       }
       payload.slug = slugNorm;
     }
     if (visibility !== community.visibility) payload.visibility = visibility;
     if (readMode !== (community.read_mode || 'everyone')) payload.read_mode = readMode;
+    if (communityLanguage !== (normalizeLanguage(community.language) || 'en')) payload.language = communityLanguage;
     if (prompt.trim() !== (community.prompt || '')) payload.prompt = prompt.trim();
     if ((accessCode || '') !== (community.access_code || '') && visibility === 'private' && accessCode.trim()) {
       payload.access_code = accessCode.trim();
@@ -166,7 +173,7 @@ export default function CommunityEdit() {
     if ((ownerEmail || '') !== (community.owner_email || '')) payload.owner_email = ownerEmail.trim();
 
     if (Object.keys(payload).length === 0) {
-      showToast('Nothing to save');
+      showToast(t('community.edit.nothingToSave'));
       return;
     }
     setIsSaving(true);
@@ -174,9 +181,9 @@ export default function CommunityEdit() {
       const updated = await api.updateCommunity(community.id, payload);
       setCommunity(updated);
       setOriginalSlug(updated.slug);
-      showToast('Changes saved');
+      showToast(t('community.edit.changesSaved'));
     } catch (err: any) {
-      showToast(errorText(err, "Couldn't save. Try again."), true);
+      showToast(errorText(err, t('community.edit.couldntSave')), true);
     } finally {
       setIsSaving(false);
     }
@@ -185,21 +192,21 @@ export default function CommunityEdit() {
   const handleDelete = () => {
     if (!community || deleteConfirm.trim() !== community.name) return;
     Alert.alert(
-      'Delete community?',
-      `frikt.com/${community.slug} will stop working and its frikts will be hidden for everyone. This can't be undone from the app.`,
+      t('community.edit.deleteCommunity'),
+      t('community.edit.deleteWarning', { slug: community.slug }),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             setIsDeleting(true);
             try {
               await api.deleteCommunity(community.id);
-              showToast('Community deleted');
+              showToast(t('community.edit.communityDeleted'));
               router.replace('/my-communities');
             } catch (err: any) {
-              showToast(errorText(err, 'Could not delete the community'), true);
+              showToast(errorText(err, t('community.edit.couldNotDelete')), true);
             } finally {
               setIsDeleting(false);
             }
@@ -261,27 +268,27 @@ export default function CommunityEdit() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Manage Community" />
+      <ScreenHeader title={t('community.edit.manageCommunity')} />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
 
           {/* Invite people */}
           <View style={styles.inviteCard}>
-            <Text style={styles.inviteLabel}>Invite People</Text>
+            <Text style={styles.inviteLabel}>{t('community.edit.invitePeople')}</Text>
             <Text style={styles.inviteUrl} numberOfLines={1} selectable>{publicUrl.replace('https://', '')}</Text>
             {community?.requires_code && community?.access_code ? (
               <View style={styles.codeRow}>
                 <Ionicons name="lock-closed-outline" size={18} color={colors.secondary} />
-                <Text style={styles.codeLabel}>Access code</Text>
+                <Text style={styles.codeLabel}>{t('community.edit.accessCode')}</Text>
                 <Text style={styles.codeValue} selectable>{community.access_code}</Text>
               </View>
             ) : null}
             <View style={styles.tiles}>
               {[
-                { key: 'copy', icon: 'copy-outline', label: 'Copy', onPress: handleCopyLink },
-                { key: 'share', icon: 'share-outline', label: 'Share', onPress: handleShareLink },
-                { key: 'card', icon: 'qr-code-outline', label: 'Invite Card', onPress: () => router.push(`/community-invite/${community.id}`) },
+                { key: 'copy', icon: 'copy-outline', label: t('community.edit.copy'), onPress: handleCopyLink },
+                { key: 'share', icon: 'share-outline', label: t('common.share'), onPress: handleShareLink },
+                { key: 'card', icon: 'qr-code-outline', label: t('community.edit.inviteCard'), onPress: () => router.push(`/community-invite/${community.id}`) },
               ].map((t) => (
                 <TouchableOpacity key={t.key} style={styles.tile} onPress={t.onPress} data-testid={`manage-${t.key}`}>
                   <Ionicons name={t.icon as any} size={22} color={CORAL} />
@@ -293,7 +300,7 @@ export default function CommunityEdit() {
 
           <Group style={{ marginHorizontal: 0 }}>
             <Row
-              title="Insights"
+              title={t('community.edit.insights')}
               subtitle={`${community?.frikt_count || 0} frikts · ${community?.member_count || 0} members`}
               icon="stats-chart"
               iconBg={iconColors.blue}
@@ -301,8 +308,8 @@ export default function CommunityEdit() {
               testID="dashboard-btn"
             />
             <Row
-              title="Members"
-              subtitle="See who's in · remove people"
+              title={t('community.edit.members')}
+              subtitle={t('community.edit.seeWhosInRemovePeople')}
               icon="people"
               iconBg={iconColors.green}
               onPress={() => router.push(`/community-members/${community.id}`)}
@@ -311,7 +318,7 @@ export default function CommunityEdit() {
           </Group>
 
           {/* Edit form */}
-          <Text style={styles.label}>Name</Text>
+          <Text style={styles.label}>{t('community.edit.name')}</Text>
           <TextInput
             style={styles.input}
             value={name}
@@ -321,7 +328,7 @@ export default function CommunityEdit() {
           />
           <Text style={styles.hint}>{name.length}/60</Text>
 
-          <Text style={styles.label}>Description</Text>
+          <Text style={styles.label}>{t('community.edit.description')}</Text>
           <TextInput
             style={[styles.input, styles.textarea]}
             value={description}
@@ -332,9 +339,9 @@ export default function CommunityEdit() {
           />
           <Text style={styles.hint}>{description.length}/280</Text>
 
-          <Text style={styles.label}>Link</Text>
+          <Text style={styles.label}>{t('community.edit.link')}</Text>
           <View style={styles.slugRow}>
-            <Text style={styles.slugPrefix}>frikt.com/</Text>
+            <Text style={styles.slugPrefix}>{t('community.edit.friktCom')}</Text>
             <TextInput
               style={styles.slugInput}
               value={slug}
@@ -347,39 +354,48 @@ export default function CommunityEdit() {
             {slugStatus.checking ? (
               <ActivityIndicator size="small" color={CORAL} />
             ) : slugStatus.available === true ? (
-              <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel="Available" />
+              <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel={t('community.edit.available')} />
             ) : slugStatus.available === false ? (
-              <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel="Not available" />
+              <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel={t('community.edit.notAvailable')} />
             ) : null}
           </View>
           {slugStatus.available === false && slugStatus.reason ? (
             <Text style={[styles.hint, { color: colors.destructive }]}>{slugStatus.reason}</Text>
           ) : null}
 
-          <Text style={styles.label}>Question (optional)</Text>
+          <Text style={styles.label}>{t('community.edit.questionOptional')}</Text>
           <TextInput
             style={styles.input}
             value={prompt}
             onChangeText={setPrompt}
-            placeholder={`What's bugging you about ${community?.name || 'it'}?`}
+            placeholder={t('community.edit.promptPlaceholder', { name: community?.name || t('community.edit.itFallback') })}
             placeholderTextColor={colors.secondary}
             maxLength={90}
             data-testid="prompt-input"
           />
-          <Text style={styles.hint}>Shown on your web page and invite card.</Text>
+          <Text style={styles.hint}>{t('community.edit.shownOnYourWebPage')}</Text>
 
-          <Text style={styles.label}>Who can read the frikts?</Text>
-          {renderReadModeOption('everyone', 'Everyone', 'People see each other\'s frikts and can Relate.')}
-          {renderReadModeOption('owner', 'Only me (suggestion box)', 'People post, but only you read them.')}
+          <Text style={styles.label}>{t('community.languageField.label')}</Text>
+            <SegmentedControl
+              options={SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))}
+              value={communityLanguage}
+              onChange={(v) => v && setCommunityLanguage(v)}
+              testIDPrefix="community-language"
+            />
+            <Text style={styles.hint}>{t('community.languageField.hint')}</Text>
 
-          <Text style={styles.label}>Who can open it?</Text>
-          {renderVisibilityOption('public', 'Public', 'Appears in Explore and search. Anyone can open it and post.')}
-          {renderVisibilityOption('unlisted', 'Unlisted', 'Does not appear anywhere. Anyone with the link can open it.')}
-          {renderVisibilityOption('private', 'Private', 'Hidden. Needs an access code to open it.')}
+            <Text style={styles.label}>{t('community.edit.whoCanReadTheFrikts')}</Text>
+          {renderReadModeOption('everyone', t('community.readMode.everyone'), t('community.readMode.everyoneDesc'))}
+          {renderReadModeOption('owner', t('community.readMode.owner'), t('community.readMode.ownerDesc'))}
+
+          <Text style={styles.label}>{t('community.edit.whoCanOpenIt')}</Text>
+          {renderVisibilityOption('public', t('community.edit.visPublic'), t('community.edit.visPublicDesc'))}
+          {renderVisibilityOption('unlisted', t('community.edit.visUnlisted'), t('community.edit.visUnlistedDesc'))}
+          {renderVisibilityOption('private', t('community.edit.visPrivate'), t('community.edit.visPrivateDesc'))}
 
           {visibility === 'private' && (
             <>
-              <Text style={styles.label}>Access Code</Text>
+              <Text style={styles.label}>{t('community.edit.accessCode2')}</Text>
               <TextInput
                 style={styles.input}
                 value={accessCode}
@@ -391,11 +407,11 @@ export default function CommunityEdit() {
                 placeholderTextColor={colors.secondary}
                 data-testid="access-code-input"
               />
-              <Text style={styles.hint}>At least 6 characters. Share it with people you want to let in.</Text>
+              <Text style={styles.hint}>{t('community.edit.atLeast6CharactersShare')}</Text>
             </>
           )}
 
-          <Text style={styles.label}>Contact Email</Text>
+          <Text style={styles.label}>{t('community.edit.contactEmail')}</Text>
           <TextInput
             style={styles.input}
             value={ownerEmail}
@@ -412,14 +428,14 @@ export default function CommunityEdit() {
             disabled={isSaving}
             data-testid="save-btn"
           >
-            {isSaving ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.submitBtnText}>Save Changes</Text>}
+            {isSaving ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.submitBtnText}>{t('community.edit.saveChanges')}</Text>}
           </TouchableOpacity>
 
           {/* Danger zone: typing the name avoids deleting by mistake */}
           <View style={styles.dangerZone}>
-            <Text style={styles.dangerTitle}>Delete Community</Text>
+            <Text style={styles.dangerTitle}>{t('community.edit.deleteCommunity2')}</Text>
             <Text style={styles.dangerText}>
-              The link stops working and its frikts are hidden for everyone. Type <Text style={{ fontWeight: '700' }}>{community?.name}</Text> to confirm.
+              <Trans i18nKey="community.edit.typeNameToConfirm" values={{ name: community?.name }} components={{ b: <Text style={{ fontWeight: '700' }} /> }} />
             </Text>
             <TextInput
               style={styles.input}
@@ -437,7 +453,7 @@ export default function CommunityEdit() {
               disabled={deleteConfirm.trim() !== community?.name || isDeleting}
               data-testid="delete-community-btn"
             >
-              {isDeleting ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.deleteBtnText}>Delete Community</Text>}
+              {isDeleting ? <ActivityIndicator color={colors.onButton} /> : <Text style={styles.deleteBtnText}>{t('community.edit.deleteCommunity2')}</Text>}
             </TouchableOpacity>
           </View>
         </ScrollView>

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert } from 'react-native';
+import i18n from '@/src/i18n';
 
 /**
  * "Look around first": people can read the feed, frikts and communities before doing
@@ -33,18 +34,18 @@ export function requireRealAccount(user: any, router: { push: (p: any) => void }
   if (user && !user.is_guest) return true;
   if (user) {
     Alert.alert(
-      'Save your account',
-      `To ${action}, save your account with an email, Apple or Google. You keep your nickname and everything you've posted.`,
+      i18n.t('services.saveYourAccount'),
+      i18n.t('services.toActionSaveAccount', { action }),
       [
-        { text: 'Not now', style: 'cancel' },
-        { text: 'Save Account', onPress: () => router.push('/(auth)/register') },
+        { text: i18n.t('services.notNow'), style: 'cancel' },
+        { text: i18n.t('services.saveAccount'), onPress: () => router.push('/(auth)/register') },
       ]
     );
   } else {
-    Alert.alert('Create a free account', `To ${action}, you need an account. It takes a minute and you stay anonymous by default.`, [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Log in', onPress: () => router.push('/(auth)/login') },
-      { text: 'Sign up', onPress: () => router.push('/(auth)/register') },
+    Alert.alert(i18n.t('services.createAFreeAccount'), i18n.t('services.toActionNeedAccount', { action }), [
+      { text: i18n.t('services.notNow'), style: 'cancel' },
+      { text: i18n.t('services.logIn'), onPress: () => router.push('/(auth)/login') },
+      { text: i18n.t('services.signUp'), onPress: () => router.push('/(auth)/register') },
     ]);
   }
   return false;

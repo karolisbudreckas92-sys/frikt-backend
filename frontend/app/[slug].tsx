@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { colors } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { useTranslation } from 'react-i18next';
 
 /**
  * frikt.com/<slug> opened in the app (universal link or frikt://<slug>): open that
@@ -11,6 +12,7 @@ import { useAuth } from '@/src/context/AuthContext';
  * private communities: using it starts a guest session if there is none yet.
  */
 export default function CommunityLink() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { isLoading } = useAuth();
   const { slug, k } = useLocalSearchParams<{ slug: string; k?: string }>();
@@ -26,7 +28,7 @@ export default function CommunityLink() {
         }
         router.replace(`/community/${c.id}`);
       } catch (e: any) {
-        setError(e?.response?.status === 404 ? "This community doesn't exist" : e?.response?.data?.detail || "Couldn't open this link. Check it and try again.");
+        setError(e?.response?.status === 404 ? t('community.link.thisCommunityDoesntExist') : e?.response?.data?.detail || t('community.link.couldntOpenThisLinkCheck'));
       }
     })();
   }, [slug, k, isLoading]);
@@ -37,7 +39,7 @@ export default function CommunityLink() {
         <>
           <Text style={styles.title}>{error}</Text>
           <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={styles.btn}>
-            <Text style={styles.btnText}>Go Home</Text>
+            <Text style={styles.btnText}>{t('community.link.goHome')}</Text>
           </TouchableOpacity>
         </>
       ) : (

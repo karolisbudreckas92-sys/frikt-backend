@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet } from 'react-native';
 import { colors } from '@/src/theme/colors';
+import i18n from '@/src/i18n';
 
 interface ErrorBoundaryProps {
   screenName: string;
@@ -30,17 +31,17 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return (
         <View style={s.container}>
           <ScrollView contentContainerStyle={s.scroll}>
-            <Text style={s.title}>Something went wrong</Text>
-            <Text style={s.body}>This screen hit a problem. Try again, and if it keeps happening, tell us from Profile → Send feedback.</Text>
+            <Text style={s.title}>{i18n.t('errors.boundary.title')}</Text>
+            <Text style={s.body}>{i18n.t('errors.boundary.body')}</Text>
             <TouchableOpacity
               style={s.btn}
               onPress={() => this.setState({ hasError: false, error: null, errorInfo: null })}
               accessibilityRole="button"
             >
-              <Text style={s.btnText}>Try Again</Text>
+              <Text style={s.btnText}>{i18n.t('common.tryAgain')}</Text>
             </TouchableOpacity>
             {/* Details for us, kept small (Sentry also gets the full report) */}
-            <Text style={s.label}>Details ({this.props.screenName})</Text>
+            <Text style={s.label}>{i18n.t('errors.boundary.details', { screen: this.props.screenName })}</Text>
             <Text style={s.error}>{this.state.error?.toString()}</Text>
           </ScrollView>
         </View>

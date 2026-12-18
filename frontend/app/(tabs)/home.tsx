@@ -37,6 +37,8 @@ import { showToast } from '@/src/services/toast';
 import { space } from '@/src/theme/tokens';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import { useNotifications } from '@/src/contexts/NotificationContext';
+import { useTranslation } from 'react-i18next';
+import { visibilityKey } from '@/src/i18n/labels';
 
 type FeedType = 'foryou' | 'trending' | 'new';
 
@@ -44,8 +46,6 @@ const PAGE_SIZE = 50; // what the server sends per page
 // Coming back to the feed after this long refreshes it, so it never shows yesterday's list
 const REFRESH_AFTER_MS = 5 * 60 * 1000;
 type ViewMode = 'global' | 'comm';
-
-const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 
 
 // Extract slug from "frikt.com/<slug>" or similar input. Returns null if invalid.
@@ -67,6 +67,7 @@ const extractSlug = (raw: string): string | null => {
 };
 
 export default function Home() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<ViewMode>('global');
@@ -241,11 +242,11 @@ export default function Home() {
   const joinFromExplore = async (c: any) => {
     try {
       await api.accessCommunity(c.id);
-      showToast(`Joined ${c.name}`);
+      showToast(t('home.joinedName', { name: c.name }));
       await loadCommData();
       maybeAskForPush('join');
     } catch (e: any) {
-      showToast(e.response?.data?.detail || 'Could not join', true);
+      showToast(e.response?.data?.detail || t('home.couldNotJoin'), true);
     }
   };
 
@@ -261,7 +262,7 @@ export default function Home() {
       if (e.response?.status === 400) {
         // Already in that community
         setLinkInput('');
-        showToast(e.response?.data?.detail || "You're already in this community");
+        showToast(e.response?.data?.detail || t('home.youreAlreadyInThisCommunity'));
         await loadCommData();
         return true;
       }
@@ -297,9 +298,9 @@ export default function Home() {
       }
       // Not a community link: it may be an access code (older communities share codes)
       if (!looksLikeLink && (await tryJoinWithCode(raw))) return;
-      showToast(looksLikeLink ? 'Community not found' : 'No community found with that link or code', true);
+      showToast(looksLikeLink ? t('home.communityNotFound') : t('home.noCommunityFoundWithThat'), true);
     } catch (e: any) {
-      showToast(e.response?.data?.detail || 'Could not open community', true);
+      showToast(e.response?.data?.detail || t('home.couldNotOpenCommunity'), true);
     } finally {
       setIsOpeningLink(false);
     }
@@ -334,13 +335,13 @@ export default function Home() {
         }
         return p;
       }));
-      showToast(error.response?.data?.detail || 'Failed to update', true);
+      showToast(error.response?.data?.detail || t('home.failedToUpdate'), true);
     }
   };
 
   const renderToggle = () => (
     <SegmentedControl
-      options={[{ value: 'global', label: 'Global' }, { value: 'comm', label: 'Communities' }]}
+      options={[{ value: 'global', label: t('home.global') }, { value: 'comm', label: t('home.communities') }]}
       value={viewMode}
       onChange={(v) => {
         if (v) setViewMode(v as ViewMode);
@@ -351,9 +352,9 @@ export default function Home() {
   );
 
   const FEEDS: { value: FeedType; label: string }[] = [
-    { value: 'foryou', label: 'For You' },
-    { value: 'trending', label: 'Trending' },
-    { value: 'new', label: 'New' },
+    { value: 'foryou', label: t('home.forYou') },
+    { value: 'trending', label: t('home.trending') },
+    { value: 'new', label: t('home.new') },
   ];
 
   const renderGlobalHeader = () => (
@@ -361,7 +362,7 @@ export default function Home() {
       {renderToggle()}
       <MissionBanner />
       {homeMode === 'top' ? (
-        <Text style={styles.topTitle} accessibilityRole="header">Top</Text>
+        <Text style={styles.topTitle} accessibilityRole="header">{t('home.top')}</Text>
       ) : homeMode === 'new' ? (
         <View style={styles.feedTabs} accessibilityRole="tablist">
           {FEEDS.map((f) => {
@@ -405,20 +406,20 @@ export default function Home() {
       {renderToggle()}
 
       <Button
-        title="Create a Community"
+        title={t('home.createACommunity')}
         icon="add"
-        onPress={() => { if (requireRealAccount(user, router, 'create a community')) router.push('/community-create'); }}
+        onPress={() => { if (requireRealAccount(user, router, t('services.actionCreateCommunity'))) router.push('/community-create'); }}
         style={styles.createBtn}
         testID="comm-create-btn"
       />
 
-      <SectionHeader title="Join with a Link or Code" />
+      <SectionHeader title={t('home.joinWithALinkOr')} />
       <View style={styles.inputRow} testID="comm-link-section">
         <View style={styles.inputCapsule}>
           <Ionicons name="link-outline" size={18} color={colors.secondary} />
           <TextInput
             style={styles.input}
-            placeholder="frikt.com/… or access code"
+            placeholder={t('home.friktComOrAccessCode')}
             placeholderTextColor={colors.secondary}
             value={linkInput}
             onChangeText={setLinkInput}
@@ -427,12 +428,12 @@ export default function Home() {
             keyboardType="url"
             returnKeyType="go"
             onSubmitEditing={handleOpenLinkOrCode}
-            accessibilityLabel="Community link or access code"
+            accessibilityLabel={t('home.communityLinkOrAccessCode')}
             testID="comm-link-input"
           />
         </View>
         <Button
-          title="Join"
+          title={t('home.join')}
           variant="secondary"
           size="medium"
           onPress={handleOpenLinkOrCode}
@@ -442,11 +443,11 @@ export default function Home() {
         />
       </View>
 
-      <SectionHeader title="Your Communities" />
+      <SectionHeader title={t('home.yourCommunities')} />
       {!commLoaded ? (
         <SkeletonCards count={1} />
       ) : myCommunities.length === 0 ? (
-        <Text style={styles.note}>You're not in any community yet. Create one, or join with a link or code.</Text>
+        <Text style={styles.note}>{t('home.youreNotInAnyCommunity')}</Text>
       ) : (
         <Group>
           {myCommunities.map((c: any) => (
@@ -455,16 +456,19 @@ export default function Home() {
               style={styles.commRow}
               onPress={() => router.push(`/community/${c.id}`)}
               accessibilityRole="button"
-              accessibilityLabel={`${c.name}${c.is_owner ? ', you run it' : ''}`}
+              accessibilityLabel={c.is_owner ? t('home.nameYouRunIt', { name: c.name }) : c.name}
               testID={`my-community-${c.id}`}
             >
               <CommunityAvatar name={c.name} avatarUrl={c.avatar_url} size={40} />
               <View style={styles.commInfo}>
                 <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
                 <Text style={styles.commMeta} numberOfLines={1}>
-                  {c.is_owner ? 'You run it · ' : ''}
-                  {c.member_count} {c.member_count === 1 ? 'member' : 'members'} · {VISIBILITY_LABEL[c.visibility] || 'Private'}
-                  {c.read_mode === 'owner' ? ' · Suggestion box' : ''}
+                  {[
+                    c.is_owner ? t('home.youRun') : null,
+                    t('counts.members', { count: c.member_count }),
+                    t(visibilityKey(c.visibility)),
+                    c.read_mode === 'owner' ? t('home.suggestionBox') : null,
+                  ].filter(Boolean).join(' · ')}
                 </Text>
               </View>
               <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
@@ -473,22 +477,22 @@ export default function Home() {
         </Group>
       )}
 
-      <SectionHeader title="Explore" />
+      <SectionHeader title={t('home.explore')} />
       <View style={[styles.inputCapsule, { marginHorizontal: 16, marginBottom: 12 }]}>
         <Ionicons name="search" size={18} color={colors.secondary} />
         <TextInput
           style={styles.input}
-          placeholder="Search public communities"
+          placeholder={t('home.searchPublicCommunities')}
           placeholderTextColor={colors.secondary}
           value={exploreSearch}
           onChangeText={setExploreSearch}
           autoCapitalize="none"
           autoCorrect={false}
-          accessibilityLabel="Search public communities"
+          accessibilityLabel={t('home.searchPublicCommunities')}
           testID="explore-search-input"
         />
         {exploreSearch.length > 0 && (
-          <TouchableOpacity onPress={() => setExploreSearch('')} accessibilityLabel="Clear search" hitSlop={10}>
+          <TouchableOpacity onPress={() => setExploreSearch('')} accessibilityLabel={t('home.clearSearch')} hitSlop={10}>
             <Ionicons name="close-circle" size={18} color={colors.secondary} />
           </TouchableOpacity>
         )}
@@ -497,7 +501,7 @@ export default function Home() {
         <SkeletonCards count={1} />
       ) : exploreCommunities.length === 0 ? (
         <Text style={styles.note}>
-          {exploreSearch.trim() ? 'No communities match your search.' : 'No public communities yet. Create the first one.'}
+          {exploreSearch.trim() ? t('home.noCommunitiesMatchYourSearch') : t('home.noPublicCommunitiesYetCreate')}
         </Text>
       ) : (
         <Group>
@@ -516,13 +520,13 @@ export default function Home() {
                 <View style={styles.commInfo}>
                   <Text style={styles.commName} numberOfLines={1}>{c.name}</Text>
                   <Text style={styles.commMeta} numberOfLines={1}>
-                    {c.member_count} {c.member_count === 1 ? 'member' : 'members'}
+                    {[t('counts.members', { count: c.member_count }), c.language ? String(c.language).toUpperCase() : null].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
                 {joined ? (
                   <View style={styles.joinedPill}>
                     <Ionicons name="checkmark" size={15} color={colors.label} />
-                    <Text style={styles.joinedText}>Joined</Text>
+                    <Text style={styles.joinedText}>{t('home.joined')}</Text>
                   </View>
                 ) : (
                   <TouchableOpacity
@@ -532,10 +536,10 @@ export default function Home() {
                       joinFromExplore(c);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`Join ${c.name}`}
+                    accessibilityLabel={t('home.joinName', { name: c.name })}
                     testID={`explore-join-${c.id}`}
                   >
-                    <Text style={styles.joinPillText}>Join</Text>
+                    <Text style={styles.joinPillText}>{t('home.join')}</Text>
                   </TouchableOpacity>
                 )}
               </TouchableOpacity>
@@ -551,18 +555,18 @@ export default function Home() {
     if (hasError) {
       return (
         <EmptyState
-          title="Couldn't load Frikts"
-          message="Check your connection and try again."
-          actionTitle="Try Again"
+          title={t('home.couldntLoadFrikts')}
+          message={t('home.checkYourConnectionAndTry')}
+          actionTitle={t('common.tryAgain')}
           onAction={() => loadProblems()}
         />
       );
     }
     return (
       <EmptyState
-        title="No Frikts yet"
-        message="Be the first to share a friction."
-        actionTitle="Drop a Frikt"
+        title={t('home.noFriktsYet')}
+        message={t('home.beTheFirstToShare')}
+        actionTitle={t('common.dropAFrikt')}
         onAction={() => router.push('/new-frikt')}
       />
     );
@@ -575,14 +579,14 @@ export default function Home() {
         {user ? (
           <GlassButton
             icon="notifications-outline"
-            label="Notifications"
+            label={t('home.notifications')}
             badge={unreadCount}
             onPress={() => router.push('/notifications')}
             testID="home-bell"
           />
         ) : (
           <GlassTextButton
-            title="Sign In"
+            title={t('common.signIn')}
             primary
             onPress={() => router.push('/(auth)/login')}
             testID="home-sign-in"

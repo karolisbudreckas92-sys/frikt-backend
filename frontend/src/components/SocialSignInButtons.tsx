@@ -9,6 +9,7 @@ import { api } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { isDark } from '@/src/theme/tokens';
 import { colors, fonts, radius } from '../theme/colors';
+import { Trans, useTranslation } from 'react-i18next';
 
 // NOTE: Replace at integration time (or inject via EAS env vars). These are placeholders
 // matching the SOCIAL_LOGIN.md "Google client ids" step; they must match what the backend
@@ -41,6 +42,7 @@ interface Props {
 }
 
 export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props) {
+  const { t } = useTranslation();
   const { applyAuthResponse } = useAuth();
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [busy, setBusy] = useState<null | 'apple' | 'google'>(null);
@@ -70,7 +72,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
         requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
       });
       if (!credential.identityToken) {
-        Alert.alert('Apple Sign In', "Couldn't read the Apple token. Please try again.");
+        Alert.alert(t('auth.social.appleSignIn'), t('auth.social.couldntReadTheAppleToken'));
         return;
       }
       const response = await api.appleAuth(credential.identityToken);
@@ -78,7 +80,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
       onSuccess?.(response.user);
     } catch (err: any) {
       if (err?.code === 'ERR_REQUEST_CANCELED') return; // user cancelled → silent
-      Alert.alert('Sign in', errorText(err, 'Could not sign in with Apple. Please try again.'));
+      Alert.alert(t('auth.social.signIn'), errorText(err, t('auth.social.appleFailed')));
     } finally {
       setBusy(null);
     }
@@ -96,7 +98,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
       // Both legacy and new return shapes
       const idToken: string | undefined = result?.idToken || result?.data?.idToken;
       if (!idToken) {
-        Alert.alert('Google Sign In', "Couldn't read the Google token. Please try again.");
+        Alert.alert(t('auth.social.googleSignIn'), t('auth.social.couldntReadTheGoogleToken'));
         return;
       }
       const response = await api.googleAuth(idToken);
@@ -105,7 +107,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
     } catch (err: any) {
       const code = err?.code;
       if (code === statusCodes.SIGN_IN_CANCELLED || code === statusCodes.IN_PROGRESS) return; // silent
-      Alert.alert('Sign in', errorText(err, 'Could not sign in with Google. Please try again.'));
+      Alert.alert(t('auth.social.signIn'), errorText(err, t('auth.social.googleFailed')));
     } finally {
       setBusy(null);
     }
@@ -146,7 +148,7 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
             <>
               <Ionicons name="logo-google" size={18} color={colors.label} />
               <Text style={styles.googleText}>
-                {mode === 'register' ? 'Sign Up with Google' : 'Continue with Google'}
+                {mode === 'register' ? t('auth.social.signUpWithGoogle') : t('auth.social.continueWithGoogle')}
               </Text>
             </>
           )}
@@ -154,14 +156,18 @@ export default function SocialSignInButtons({ onSuccess, mode = 'login' }: Props
       )}
 
       <Text style={styles.consent}>
-        By continuing, you agree to our{' '}
-        <Link href="/terms" style={styles.consentLink}>Terms</Link> and{' '}
-        <Link href="/privacy-policy" style={styles.consentLink}>Privacy Policy</Link>.
+        <Trans
+          i18nKey="auth.social.consent"
+          components={{
+            terms: <Link href="/terms" style={styles.consentLink} />,
+            privacy: <Link href="/privacy-policy" style={styles.consentLink} />,
+          }}
+        />
       </Text>
 
       <View style={styles.divider} data-testid="or-divider">
         <View style={styles.dividerLine} />
-        <Text style={styles.dividerText}>or use email</Text>
+        <Text style={styles.dividerText}>{t('auth.social.orUseEmail')}</Text>
         <View style={styles.dividerLine} />
       </View>
     </View>

@@ -11,12 +11,14 @@ import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
 import { EmptyState } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 
 type Person = { user_id: string; name: string; avatar_url?: string | null; is_guest?: boolean; is_owner?: boolean };
 
 /** Owner-only: see who is in the community, remove people, and undo removals. */
 export default function CommunityMembers() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [tab, setTab] = useState<'members' | 'removed'>('members');
@@ -32,7 +34,7 @@ export default function CommunityMembers() {
       setMembers(data.members || []);
       setRemoved(data.removed || []);
     } catch (error: any) {
-      showToast(error?.response?.data?.detail || "Couldn't load members. Pull down to try again.", true);
+      showToast(error?.response?.data?.detail || t('community.members.couldntLoadMembersPullDown'), true);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -43,12 +45,12 @@ export default function CommunityMembers() {
 
   const confirmRemove = (p: Person) => {
     Alert.alert(
-      `Remove ${p.name}?`,
-      "They won't be able to read, post or comment here, even with the link or code. You can undo this later.",
+      t('community.members.removeName', { name: p.name }),
+      t('community.members.theyWontBeAbleTo'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove',
+          text: t('common.remove'),
           style: 'destructive',
           onPress: async () => {
             setBusyId(p.user_id);
@@ -57,7 +59,7 @@ export default function CommunityMembers() {
               showToast(`${p.name} removed`);
               await load();
             } catch (error: any) {
-              showToast(error?.response?.data?.detail || "Couldn't remove them. Try again.", true);
+              showToast(error?.response?.data?.detail || t('community.members.couldntRemoveThemTryAgain'), true);
             } finally {
               setBusyId(null);
             }
@@ -74,7 +76,7 @@ export default function CommunityMembers() {
       showToast(`${p.name} can join again`);
       await load();
     } catch (error: any) {
-      showToast(error?.response?.data?.detail || "Couldn't undo. Try again.", true);
+      showToast(error?.response?.data?.detail || t('community.members.couldntUndoTryAgain'), true);
     } finally {
       setBusyId(null);
     }
@@ -93,17 +95,17 @@ export default function CommunityMembers() {
       )}
       <View style={{ flex: 1 }}>
         <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
-        {item.is_owner ? <Text style={styles.meta}>Owner</Text> : item.is_guest ? <Text style={styles.meta}>Posted from the web</Text> : null}
+        {item.is_owner ? <Text style={styles.meta}>{t('community.members.owner')}</Text> : item.is_guest ? <Text style={styles.meta}>{t('community.members.postedFromTheWeb')}</Text> : null}
       </View>
       {item.is_owner ? null : busyId === item.user_id ? (
         <ActivityIndicator color={colors.coral} />
       ) : tab === 'members' ? (
-        <TouchableOpacity style={styles.removeBtn} onPress={() => confirmRemove(item)} accessibilityRole="button" accessibilityLabel={`Remove ${item.name}`} data-testid={`remove-member-${item.user_id}`}>
-          <Text style={styles.removeText}>Remove</Text>
+        <TouchableOpacity style={styles.removeBtn} onPress={() => confirmRemove(item)} accessibilityRole="button" accessibilityLabel={t('community.members.removeLabel', { name: item.name })} data-testid={`remove-member-${item.user_id}`}>
+          <Text style={styles.removeText}>{t('common.remove')}</Text>
         </TouchableOpacity>
       ) : (
-        <TouchableOpacity style={styles.undoBtn} onPress={() => restore(item)} accessibilityRole="button" accessibilityLabel={`Let ${item.name} join again`} data-testid={`restore-member-${item.user_id}`}>
-          <Text style={styles.undoText}>Undo</Text>
+        <TouchableOpacity style={styles.undoBtn} onPress={() => restore(item)} accessibilityRole="button" accessibilityLabel={t('community.members.letJoinAgain', { name: item.name })} data-testid={`restore-member-${item.user_id}`}>
+          <Text style={styles.undoText}>{t('community.members.undo')}</Text>
         </TouchableOpacity>
       )}
     </View>
@@ -111,12 +113,12 @@ export default function CommunityMembers() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Members" />
+      <ScreenHeader title={t('community.members.members')} />
 
       <SegmentedControl
         options={[
-          { value: 'members', label: `Members (${members.length})` },
-          { value: 'removed', label: `Removed (${removed.length})` },
+          { value: 'members', label: t('community.members.membersTab', { count: members.length }) },
+          { value: 'removed', label: t('community.members.removedTab', { count: removed.length }) },
         ]}
         value={tab}
         onChange={(v) => v && setTab(v as 'members' | 'removed')}
@@ -140,14 +142,14 @@ export default function CommunityMembers() {
           ListHeaderComponent={
             tab === 'members' ? (
               <Text style={styles.hint}>
-                To remove someone who posted from the web, open their frikt and tap the shield.
+                {t('community.members.toRemoveSomeoneWhoPosted')}
               </Text>
             ) : null
           }
           ListEmptyComponent={
             <EmptyState
-              title={tab === 'members' ? 'No members yet' : 'Nobody has been removed'}
-              message={tab === 'members' ? 'Share your link to invite people.' : 'People you remove show up here, so you can let them back in.'}
+              title={tab === 'members' ? t('community.members.noMembersYet') : t('community.members.nobodyHasBeenRemoved')}
+              message={tab === 'members' ? t('community.members.shareYourLinkToInvite') : t('community.members.peopleYouRemoveShowUp')}
             />
           }
         />

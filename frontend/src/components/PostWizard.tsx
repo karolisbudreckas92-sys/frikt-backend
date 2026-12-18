@@ -20,6 +20,7 @@ import { GlassButton, GlassTextButton } from './ui/Glass';
 import { Group, Row, SectionHeader } from './ui/GroupedList';
 import SegmentedControl from './ui/SegmentedControl';
 import CategoryChip, { categoryName } from './ui/CategoryChip';
+import { useTranslation } from 'react-i18next';
 
 /**
  * The New Frikt sheet: one screen. Write one sentence and Post; everything else
@@ -44,21 +45,21 @@ const MIN_LEN = 10;
 const CATEGORIES = ['money', 'work', 'health', 'home', 'tech', 'school', 'relationships', 'travel', 'services'];
 
 const FREQUENCY_OPTIONS = [
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'rare', label: 'Rarely' },
-];
+  { value: 'daily', labelKey: 'frequency.daily' },
+  { value: 'weekly', labelKey: 'frequency.weekly' },
+  { value: 'monthly', labelKey: 'frequency.monthly' },
+  { value: 'rare', labelKey: 'frequency.rare' },
+] as const;
 
-const PAIN_LABELS: Record<number, string> = {
-  1: 'A little',
-  2: 'Somewhat',
-  3: 'Quite a bit',
-  4: 'A lot',
-  5: "Can't stand it",
-};
+const PAIN_LABEL_KEYS = {
+  1: 'post.wizard.pain1',
+  2: 'post.wizard.pain2',
+  3: 'post.wizard.pain3',
+  4: 'post.wizard.pain4',
+  5: 'post.wizard.pain5',
+} as const;
 
-const STARTERS = ['I hate when ', 'Why is it so hard to ', 'Every time I '];
+const STARTER_KEYS = ['post.wizard.starterIHate', 'post.wizard.starterWhyIsItSoHard', 'post.wizard.starterEveryTime'] as const;
 
 type Mission = { id: string; theme: string; prompt: string; category_id?: string; date: string; posted_today: number };
 
@@ -71,9 +72,10 @@ export default function PostWizard({
   fromTheme,
   onDirtyChange,
 }: PostWizardProps) {
+  const { t } = useTranslation();
   const { user } = useAuth();
   // The name other people see on this frikt (the profile nickname)
-  const publicName = user?.displayName || user?.name || 'your profile name';
+  const publicName = user?.displayName || user?.name || t('post.wizard.yourProfileName');
   // "Anonymous" only while the public name is still the generated nickname
   const nameIsGenerated = !!user?.generated_name && user?.displayName === user?.generated_name;
 
@@ -114,7 +116,7 @@ export default function PostWizard({
   }, [dirty, isSubmitting, onDirtyChange]);
 
   const community = communityId
-    ? myCommunities.find((c: any) => c.id === communityId) || { id: communityId, name: initialCommunityName || 'Community' }
+    ? myCommunities.find((c: any) => c.id === communityId) || { id: communityId, name: initialCommunityName || t('frikt.card.community') }
     : null;
   const themeMode = !!fromTheme && !!mission && !community;
   const detailsCount = [whenHappens, whoAffected, whatTried].filter((v) => v.trim()).length;
@@ -152,30 +154,30 @@ export default function PostWizard({
     } catch (error: any) {
       setIsSubmitting(false);
       if (error.response?.status === 429) {
-        showToast("You've posted a lot today. Try again tomorrow.", true);
+        showToast(t('post.wizard.youvePostedALotToday'), true);
       } else if (!error.response) {
-        showToast("Couldn't post. Check your connection and try again.", true);
+        showToast(t('post.wizard.couldntPostCheckYourConnection'), true);
       } else {
-        showToast(error.response?.data?.detail || "Couldn't post. Try again.", true);
+        showToast(error.response?.data?.detail || t('post.wizard.couldntPostTryAgain'), true);
       }
     }
   };
 
-  const placeholder = themeMode && mission ? mission.prompt : "What's bothering you?";
+  const placeholder = themeMode && mission ? mission.prompt : t('post.wizard.whatsBotheringYou');
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <View style={styles.grabber} />
       <View style={styles.header}>
-        <GlassButton icon="close" label="Close" onPress={onCancel} testID="new-frikt-close" />
-        <Text style={styles.headerTitle} accessibilityRole="header">New Frikt</Text>
-        <GlassTextButton title="Post" primary disabled={!valid || isSubmitting} onPress={handleSubmit} testID="post-now-btn" />
+        <GlassButton icon="close" label={t('common.close')} onPress={onCancel} testID="new-frikt-close" />
+        <Text style={styles.headerTitle} accessibilityRole="header">{t('post.wizard.newFrikt')}</Text>
+        <GlassTextButton title={t('post.wizard.post')} primary disabled={!valid || isSubmitting} onPress={handleSubmit} testID="post-now-btn" />
       </View>
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {themeMode && mission ? (
-            <Text style={styles.themeLabel}>Today's theme · {mission.theme}</Text>
+            <Text style={styles.themeLabel}>{t('post.wizard.todaysTheme', { theme: mission.theme })}</Text>
           ) : null}
 
           <View style={styles.textCard}>
@@ -189,7 +191,7 @@ export default function PostWizard({
               multiline
               maxLength={MAX_LEN}
               autoFocus
-              accessibilityLabel="What's bothering you?"
+              accessibilityLabel={t('post.wizard.whatsBotheringYou')}
               testID="frikt-text-input"
             />
             <Text style={styles.counter}>
@@ -197,40 +199,40 @@ export default function PostWizard({
             </Text>
           </View>
           <Text style={styles.helper}>
-            Describe one thing that bugs you. Others tap “I Relate” if it happens to them too.{' '}
+            {t('post.wizard.describeOneThing')}{' '}
             {!user
-              ? 'You post anonymously with an automatic nickname.'
+              ? t('post.wizard.youPostAnonymouslyWithAn')
               : nameIsGenerated
-                ? `You post anonymously as ${publicName}.`
-                : `You'll appear as ${publicName}.`}
+                ? t('post.wizard.youPostAnonymouslyAs', { name: publicName })
+                : t('post.wizard.youllAppearAs', { name: publicName })}
           </Text>
 
           {!trimmed ? (
             <View style={styles.starters} testID="starters">
-              {STARTERS.map((s) => (
+              {STARTER_KEYS.map((key) => (
                 <TouchableOpacity
-                  key={s}
+                  key={key}
                   style={styles.starter}
                   onPress={() => {
-                    setText(s);
+                    setText(t(key));
                     inputRef.current?.focus();
                   }}
                   accessibilityRole="button"
-                  accessibilityLabel={`Start with: ${s.trim()}`}
+                  accessibilityLabel={t('post.wizard.startWith', { text: t(key).trim() })}
                 >
-                  <Text style={styles.starterText}>{s.trim()}…</Text>
+                  <Text style={styles.starterText}>{t(key).trim()}…</Text>
                 </TouchableOpacity>
               ))}
             </View>
           ) : null}
 
-          <SectionHeader title="Details" style={styles.section} />
+          <SectionHeader title={t('post.wizard.details')} style={styles.section} />
           <Group>
             <View>
               <Row
-                title="Category"
+                title={t('post.wizard.category')}
                 onPress={() => toggle('category')}
-                right={categoryId !== 'other' ? <CategoryChip categoryId={categoryId} /> : <Text style={styles.optional}>Optional</Text>}
+                right={categoryId !== 'other' ? <CategoryChip categoryId={categoryId} /> : <Text style={styles.optional}>{t('post.wizard.optional')}</Text>}
                 testID="row-category"
               />
               {open === 'category' ? (
@@ -259,10 +261,10 @@ export default function PostWizard({
               ) : null}
             </View>
             <View>
-              <Row title="Post to" value={community ? community.name : 'Everyone'} onPress={() => toggle('postTo')} testID="posting-to" />
+              <Row title={t('post.wizard.postTo')} value={community ? community.name : t('post.wizard.everyone')} onPress={() => toggle('postTo')} testID="posting-to" />
               {open === 'postTo' ? (
                 <View style={styles.list} testID="posting-to-list">
-                  {[{ id: null, name: 'Everyone' }, ...myCommunities].map((c: any) => {
+                  {[{ id: null, name: t('post.wizard.everyone') }, ...myCommunities].map((c: any) => {
                     const on = (c.id || null) === (communityId || null);
                     return (
                       <TouchableOpacity
@@ -288,17 +290,17 @@ export default function PostWizard({
             </View>
             <View>
               <Row
-                title="When does it happen?"
-                value={detailsCount ? `${detailsCount} added` : 'Optional'}
+                title={t('post.wizard.whenDoesItHappen')}
+                value={detailsCount ? `${detailsCount} added` : t('post.wizard.optional')}
                 onPress={() => toggle('details')}
                 testID="row-details"
               />
               {open === 'details' ? (
                 <View style={styles.details}>
                   {[
-                    { label: 'When does it happen?', value: whenHappens, set: setWhenHappens, ph: 'e.g. Every morning at the station' },
-                    { label: 'Who else does it affect?', value: whoAffected, set: setWhoAffected, ph: 'e.g. Anyone who commutes' },
-                    { label: 'What have you tried?', value: whatTried, set: setWhatTried, ph: 'e.g. Leaving earlier' },
+                    { label: t('post.wizard.whenDoesItHappen'), value: whenHappens, set: setWhenHappens, ph: t('post.wizard.phWhen') },
+                    { label: t('post.wizard.whoElseDoesItAffect'), value: whoAffected, set: setWhoAffected, ph: t('post.wizard.phWho') },
+                    { label: t('post.wizard.whatHaveYouTried'), value: whatTried, set: setWhatTried, ph: t('post.wizard.phTried') },
                   ].map((f) => (
                     <View key={f.label} style={{ marginBottom: 12 }}>
                       <Text style={styles.fieldLabel}>{f.label}</Text>
@@ -319,9 +321,9 @@ export default function PostWizard({
             </View>
           </Group>
 
-          <SectionHeader title="How often" style={styles.section} />
+          <SectionHeader title={t('post.wizard.howOften')} style={styles.section} />
           <SegmentedControl
-            options={FREQUENCY_OPTIONS}
+            options={FREQUENCY_OPTIONS.map((o) => ({ value: o.value, label: t(o.labelKey) }))}
             value={frequency}
             onChange={setFrequency}
             allowDeselect
@@ -329,7 +331,7 @@ export default function PostWizard({
             testIDPrefix="frequency"
           />
 
-          <SectionHeader title="How much does it bug you?" style={styles.section} />
+          <SectionHeader title={t('post.wizard.howMuchDoesItBug')} style={styles.section} />
           <View style={styles.painCard}>
             <View style={styles.painRow}>
               {[1, 2, 3, 4, 5].map((n) => {
@@ -343,7 +345,7 @@ export default function PostWizard({
                       setPain(on ? null : n);
                     }}
                     accessibilityRole="button"
-                    accessibilityLabel={`${n}, ${PAIN_LABELS[n]}`}
+                    accessibilityLabel={`${n}, ${t(PAIN_LABEL_KEYS[n as 1 | 2 | 3 | 4 | 5])}`}
                     accessibilityState={{ selected: on }}
                     testID={`pain-${n}`}
                   >
@@ -353,9 +355,9 @@ export default function PostWizard({
               })}
             </View>
             <View style={styles.painLabels}>
-              <Text style={styles.painEnd}>{PAIN_LABELS[1]}</Text>
-              <Text style={styles.painSelected}>{pain ? `${pain} · ${PAIN_LABELS[pain]}` : ''}</Text>
-              <Text style={[styles.painEnd, { textAlign: 'right' }]}>{PAIN_LABELS[5]}</Text>
+              <Text style={styles.painEnd}>{t(PAIN_LABEL_KEYS[1])}</Text>
+              <Text style={styles.painSelected}>{pain ? `${pain} · ${t(PAIN_LABEL_KEYS[pain as 1 | 2 | 3 | 4 | 5])}` : ''}</Text>
+              <Text style={[styles.painEnd, { textAlign: 'right' }]}>{t(PAIN_LABEL_KEYS[5])}</Text>
             </View>
           </View>
         </ScrollView>

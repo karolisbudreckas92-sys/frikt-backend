@@ -11,8 +11,11 @@ import { LargeTitle } from '@/src/components/ui/ScreenHeader';
 import { tapHaptic } from '@/src/services/haptics';
 import { showToast } from '@/src/services/toast';
 import { ErrorState } from '@/src/components/ui/States';
+import { useTranslation } from 'react-i18next';
+import { categoryName } from '@/src/components/ui/CategoryChip';
 
 export default function Categories() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user, refreshUser } = useAuth();
   const [categories, setCategories] = useState<any[]>([]);
@@ -39,7 +42,7 @@ export default function Categories() {
       setCategories((Array.isArray(data) ? data : []).filter((c: any) => c.id !== 'local'));
     } catch (error) {
       console.error('Error loading categories:', error);
-      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      if (refresh) showToast(t('categories.couldntRefreshCheckYourConnection'), true);
       else setHasError(true);
     } finally {
       setIsLoading(false);
@@ -76,7 +79,7 @@ export default function Categories() {
       } else {
         setFollowedCategories((prev) => prev.filter((id) => id !== categoryId));
       }
-      showToast("Couldn't update. Check your connection and try again.", true);
+      showToast(t('categories.couldntUpdateCheckYourConnection'), true);
     }
   };
 
@@ -90,7 +93,7 @@ export default function Categories() {
         style={styles.card}
         onPress={() => router.push(`/category/${item.id}`)}
         accessibilityRole="button"
-        accessibilityLabel={`${item.name}${count !== null ? `, ${count} ${count === 1 ? 'Frikt' : 'Frikts'}` : ''}`}
+        accessibilityLabel={count !== null ? `${categoryName(item.id, item.name)}, ${t('counts.frikts', { count })}` : categoryName(item.id, item.name)}
         testID={`category-${item.id}`}
       >
         <View style={styles.cardTop}>
@@ -102,22 +105,22 @@ export default function Categories() {
             onPress={() => handleFollowCategory(item.id, isFollowing)}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             accessibilityRole="button"
-            accessibilityLabel={isFollowing ? `Unfollow ${item.name}` : `Follow ${item.name}`}
+            accessibilityLabel={isFollowing ? t('categories.unfollowName', { name: categoryName(item.id, item.name) }) : t('categories.followName', { name: categoryName(item.id, item.name) })}
             accessibilityState={{ selected: isFollowing }}
           >
             <Ionicons name={isFollowing ? 'checkmark' : 'add'} size={20} color={isFollowing ? colors.coral : colors.label} />
           </TouchableOpacity>
         </View>
         <Text style={styles.name} numberOfLines={2}>
-          {item.name}
+          {categoryName(item.id, item.name)}
         </Text>
         {count !== null && count > 0 ? (
           <Text style={styles.count}>
-            {count} {count === 1 ? 'Frikt' : 'Frikts'}
-            {isFollowing ? ' · Following' : ''}
+            {t('counts.frikts', { count })}
+            {isFollowing ? t('categories.following') : ''}
           </Text>
         ) : isFollowing ? (
-          <Text style={styles.count}>Following</Text>
+          <Text style={styles.count}>{t('categories.following2')}</Text>
         ) : null}
       </TouchableOpacity>
     );
@@ -135,19 +138,19 @@ export default function Categories() {
         ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
         ListHeaderComponent={
           <View>
-            <LargeTitle title="Categories" style={{ paddingHorizontal: 4 }} />
-            <Text style={styles.subtitle}>Follow categories to see more of them in For You.</Text>
+            <LargeTitle title={t('categories.categories')} style={{ paddingHorizontal: 4 }} />
+            <Text style={styles.subtitle}>{t('categories.followCategoriesToSeeMore')}</Text>
           </View>
         }
         ListEmptyComponent={
           isLoading ? (
-            <View style={styles.skeletonGrid} accessibilityLabel="Loading" accessible>
+            <View style={styles.skeletonGrid} accessibilityLabel={t('common.loading')} accessible>
               {Array.from({ length: 6 }).map((_, i) => (
                 <View key={i} style={[styles.card, styles.skeletonCard]} />
               ))}
             </View>
           ) : hasError ? (
-            <ErrorState title="Couldn't load categories" onRetry={() => loadCategories()} />
+            <ErrorState title={t('categories.couldntLoadCategories')} onRetry={() => loadCategories()} />
           ) : null
         }
         contentContainerStyle={styles.listContent}

@@ -5,12 +5,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fonts } from '@/src/theme/colors';
 import { api } from '@/src/services/api';
 import { useAuth } from '@/src/context/AuthContext';
+import { useTranslation } from 'react-i18next';
 
 /**
  * frikt.com/claim/<token>: someone who posted on the web as a guest keeps those frikts
  * (and the communities they posted in) in their app account.
  */
 export default function ClaimGuest() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { isLoading } = useAuth();
   const { token } = useLocalSearchParams<{ token: string }>();
@@ -25,13 +27,13 @@ export default function ClaimGuest() {
         setState({
           status: 'done',
           text: r.already
-            ? 'Your frikts are already in your account.'
+            ? t('claim.yourFriktsAreAlreadyIn')
             : n > 0
-              ? `${n} ${n === 1 ? 'frikt is' : 'frikts are'} now in your account. You'll be told when people relate.`
-              : 'Done. Anything you post from now on is in your account.',
+              ? t('claim.nowInYourAccount', { count: n })
+              : t('claim.doneAnythingYouPostFrom'),
         });
       })
-      .catch((e) => setState({ status: 'error', text: e?.response?.data?.detail || 'This link has expired' }));
+      .catch((e) => setState({ status: 'error', text: e?.response?.data?.detail || t('claim.thisLinkHasExpired') }));
   }, [token, isLoading]);
 
   return (
@@ -41,14 +43,14 @@ export default function ClaimGuest() {
       ) : (
         <>
           <Ionicons name={state.status === 'done' ? 'checkmark-circle' : 'alert-circle'} size={48} color={state.status === 'done' ? colors.green : colors.destructive} />
-          <Text style={styles.title}>{state.status === 'done' ? 'Welcome to Frikt' : "Couldn't move your frikts"}</Text>
+          <Text style={styles.title}>{state.status === 'done' ? t('claim.welcomeToFrikt') : t('claim.couldntMoveYourFrikts')}</Text>
           <Text style={styles.text}>{state.text}</Text>
           <TouchableOpacity
             onPress={() => router.replace(state.status === 'done' ? '/my-posts' : '/(tabs)/home')}
             style={styles.btn}
             data-testid="claim-continue"
           >
-            <Text style={styles.btnText}>{state.status === 'done' ? 'See My Frikts' : 'Go Home'}</Text>
+            <Text style={styles.btnText}>{state.status === 'done' ? t('claim.seeMyFrikts') : t('claim.goHome')}</Text>
           </TouchableOpacity>
         </>
       )}

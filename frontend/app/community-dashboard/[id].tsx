@@ -18,6 +18,9 @@ import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { useTranslation } from 'react-i18next';
+import { normalizeLanguage } from '@/src/i18n';
+import { formatDate } from '@/src/i18n/dates';
 
 const CORAL = colors.coral;
 
@@ -36,11 +39,12 @@ const fmtDate = (iso?: string | null) => {
       ? new Date(Number(dayOnly[1]), Number(dayOnly[2]) - 1, Number(dayOnly[3]))
       : new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z');
     if (isNaN(d.getTime())) return '';
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return formatDate(d, { month: 'short', day: 'numeric' });
   } catch { return ''; }
 };
 
 export default function CommunityDashboard() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<any>(null);
@@ -53,7 +57,7 @@ export default function CommunityDashboard() {
       const res = await api.getCommunityDashboard(id!, days, 50, 0);
       setData(res);
     } catch (e: any) {
-      showToast("Couldn't load dashboard. Try again.", true);
+      showToast(t('community.dashboard.couldntLoadDashboardTryAgain'), true);
       router.back();
     } finally {
       setIsLoading(false);
@@ -68,7 +72,7 @@ export default function CommunityDashboard() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title={community?.name || 'Dashboard'} />
+      <ScreenHeader title={community?.name || t('community.dashboard.dashboard')} />
 
       {isLoading ? (
         <View style={styles.center}><ActivityIndicator color={CORAL} /></View>
@@ -89,19 +93,19 @@ export default function CommunityDashboard() {
             /* Empty: the only useful thing to do is share the link */
             <View style={styles.emptyCard} data-testid="dashboard-empty">
               <Ionicons name="megaphone-outline" size={28} color={CORAL} />
-              <Text style={styles.emptyTitle}>Share your link to get your first frikts</Text>
+              <Text style={styles.emptyTitle}>{t('community.dashboard.shareYourLinkToGet')}</Text>
               <Text style={styles.emptyUrl}>{(data?.share_url || '').replace('https://', '')}</Text>
               <View style={styles.emptyActions}>
                 <TouchableOpacity
                   style={styles.emptyBtn}
-                  onPress={() => Share.share({ message: `Tell us what's bothering you, anonymously: ${data?.share_url}`, url: data?.share_url })}
+                  onPress={() => Share.share({ message: t('community.ready.shareMessage', { url: data?.share_url, lng: normalizeLanguage(data?.language) || undefined }), url: data?.share_url })}
                 >
                   <Ionicons name="share-outline" size={16} color={colors.onButton} />
-                  <Text style={styles.emptyBtnText}>Share link</Text>
+                  <Text style={styles.emptyBtnText}>{t('community.dashboard.shareLink')}</Text>
                 </TouchableOpacity>
                 <TouchableOpacity style={styles.emptyBtnOutline} onPress={() => router.push(`/community-ready/${id}`)}>
                   <Ionicons name="qr-code-outline" size={16} color={CORAL} />
-                  <Text style={styles.emptyBtnOutlineText}>QR</Text>
+                  <Text style={styles.emptyBtnOutlineText}>{t('community.dashboard.qr')}</Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -109,17 +113,17 @@ export default function CommunityDashboard() {
             <>
               {/* This week vs last week */}
               <View style={styles.weekCard}>
-                <Text style={styles.weekTitle}>This Week</Text>
+                <Text style={styles.weekTitle}>{t('community.dashboard.thisWeek')}</Text>
                 <View style={styles.weekRow}>
                   {[
-                    { label: 'new frikts', now: data?.this_week?.frikts ?? 0, before: data?.last_week?.frikts ?? 0 },
+                    { label: t('community.dashboard.newFrikts'), now: data?.this_week?.frikts ?? 0, before: data?.last_week?.frikts ?? 0 },
                     { label: 'relates', now: data?.this_week?.relates ?? 0, before: data?.last_week?.relates ?? 0 },
                   ].map((m) => (
                     <View key={m.label} style={styles.weekItem}>
                       <Text style={styles.weekValue}>{m.now}</Text>
                       <Text style={styles.weekLabel}>{m.label}</Text>
                       <Text style={[styles.weekDelta, { color: m.now >= m.before ? colors.green : colors.error }]}>
-                        {m.now === m.before ? 'same as last week' : `${m.now > m.before ? '↑' : '↓'} ${Math.abs(m.now - m.before)} vs last week`}
+                        {m.now === m.before ? t('community.dashboard.sameAsLastWeek') : `${m.now > m.before ? '↑' : '↓'} ${Math.abs(m.now - m.before)} vs last week`}
                       </Text>
                     </View>
                   ))}
@@ -127,12 +131,12 @@ export default function CommunityDashboard() {
               </View>
 
               {/* Top issues: what people relate to most */}
-              <Text style={styles.sectionTitle}>Top issues</Text>
+              <Text style={styles.sectionTitle}>{t('community.dashboard.topIssues')}</Text>
               {(data?.top_frikts || []).length === 0 ? (
                 <Text style={styles.emptyText}>
                   {community?.read_mode === 'owner'
-                    ? 'In a suggestion box people don\'t relate. Check the repeated words below.'
-                    : 'No relates yet. When people tap Relate, the most shared issues show up here.'}
+                    ? t('community.dashboard.inASuggestionBoxPeople')
+                    : t('community.dashboard.noRelatesYetWhenPeople')}
                 </Text>
               ) : (
                 (data?.top_frikts || []).map((f: any, i: number) => (
@@ -150,7 +154,7 @@ export default function CommunityDashboard() {
               {/* Most repeated words */}
               {(data?.top_words || []).length > 0 && (
                 <>
-                  <Text style={styles.sectionTitle}>What keeps coming up</Text>
+                  <Text style={styles.sectionTitle}>{t('community.dashboard.whatKeepsComingUp')}</Text>
                   <View style={styles.wordsWrap}>
                     {(data?.top_words || []).map((w: any) => (
                       <View key={w.word} style={styles.wordChip}>
@@ -166,25 +170,25 @@ export default function CommunityDashboard() {
               <View style={styles.statsRow}>
                 <View style={styles.statCard}>
                   <Text style={styles.statValue}>{data?.period_frikts ?? 0}</Text>
-                  <Text style={styles.statLabel}>Frikts</Text>
+                  <Text style={styles.statLabel}>{t('community.dashboard.frikts')}</Text>
                 </View>
                 <View style={styles.statCard}>
                   <Text style={styles.statValue}>{data?.total_relates ?? 0}</Text>
-                  <Text style={styles.statLabel}>Relates</Text>
+                  <Text style={styles.statLabel}>{t('community.dashboard.relates')}</Text>
                 </View>
                 <View style={styles.statCard}>
                   <Text style={styles.statValue}>{data?.participants ?? 0}</Text>
-                  <Text style={styles.statLabel}>People</Text>
+                  <Text style={styles.statLabel}>{t('community.dashboard.people')}</Text>
                 </View>
               </View>
             </>
           )}
 
           {/* Bar chart */}
-          <Text style={styles.sectionTitle}>Frikts over time</Text>
+          <Text style={styles.sectionTitle}>{t('community.dashboard.friktsOverTime')}</Text>
           <View style={styles.chartCard}>
             {(data?.frikts_by_date || []).length === 0 ? (
-              <Text style={styles.emptyText}>No frikts in this period.</Text>
+              <Text style={styles.emptyText}>{t('community.dashboard.noFriktsInThisPeriod')}</Text>
             ) : (
               <View style={styles.bars}>
                 {[...(data?.frikts_by_date || [])].reverse().map((row: any) => (
@@ -199,9 +203,9 @@ export default function CommunityDashboard() {
           </View>
 
           {/* Recent frikts */}
-          <Text style={styles.sectionTitle}>Latest frikts</Text>
+          <Text style={styles.sectionTitle}>{t('community.dashboard.latestFrikts')}</Text>
           {(data?.frikts || []).length === 0 ? (
-            <Text style={styles.emptyText}>No recent frikts.</Text>
+            <Text style={styles.emptyText}>{t('community.dashboard.noRecentFrikts')}</Text>
           ) : (
             (data?.frikts || []).map((f: any) => (
               <TouchableOpacity
@@ -214,8 +218,8 @@ export default function CommunityDashboard() {
                 <View style={{ flex: 1 }}>
                   <Text style={styles.friktTitle} numberOfLines={2}>{f.title}</Text>
                   <Text style={styles.friktMeta}>
-                    {fmtDate(f.created_at)} · {f.author_name || 'Anon'}
-                    {f.source === 'web' ? ' · web' : ''}
+                    {fmtDate(f.created_at)} · {f.author_name || t('community.dashboard.anon')}
+                    {f.source === 'web' ? t('community.dashboard.web') : ''}
                   </Text>
                 </View>
                 <View style={styles.friktStats}>

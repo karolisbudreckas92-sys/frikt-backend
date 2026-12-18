@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ActionSheetIOS, Modal, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors } from '@/src/theme/colors';
+import { useTranslation } from 'react-i18next';
+import i18n from '@/src/i18n';
 
 /**
  * "More" menus. iOS uses the native action sheet; Android (and web) get the same list
@@ -13,7 +15,7 @@ let listener: ((s: { title?: string; options: SheetOption[] }) => void) | null =
 export function showActionSheet(options: SheetOption[], title?: string) {
   if (options.length === 0) return;
   if (Platform.OS === 'ios') {
-    const labels = [...options.map((o) => o.label), 'Cancel'];
+    const labels = [...options.map((o) => o.label), i18n.t('common.cancel')];
     ActionSheetIOS.showActionSheetWithOptions(
       {
         options: labels,
@@ -31,6 +33,7 @@ export function showActionSheet(options: SheetOption[], title?: string) {
 }
 
 export function ActionSheetHost() {
+  const { t } = useTranslation();
   const [sheet, setSheet] = useState<{ title?: string; options: SheetOption[] } | null>(null);
   useEffect(() => {
     listener = setSheet;
@@ -45,7 +48,7 @@ export function ActionSheetHost() {
   };
   return (
     <Modal transparent animationType="fade" visible onRequestClose={() => pick()}>
-      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={() => pick()} accessibilityLabel="Close menu">
+      <TouchableOpacity style={styles.backdrop} activeOpacity={1} onPress={() => pick()} accessibilityLabel={t('common.closeMenu')}>
         <View style={styles.wrap}>
           <View style={styles.group}>
             {sheet.title ? <Text style={styles.title}>{sheet.title}</Text> : null}
@@ -61,7 +64,7 @@ export function ActionSheetHost() {
             ))}
           </View>
           <TouchableOpacity style={[styles.group, styles.cancel]} onPress={() => pick()} accessibilityRole="button">
-            <Text style={[styles.optionText, { fontWeight: '600' }]}>Cancel</Text>
+            <Text style={[styles.optionText, { fontWeight: '600' }]}>{t('common.cancel')}</Text>
           </TouchableOpacity>
         </View>
       </TouchableOpacity>

@@ -21,11 +21,13 @@ import { setBrowsing, markIntroSeen } from '@/src/services/browse';
 import { friendlyError, isValidEmail } from '@/src/services/errors';
 import { useGoHome } from '@/src/hooks/useGoHome';
 import WordMark from '@/src/components/ui/WordMark';
+import { useTranslation } from 'react-i18next';
 
 // Custom Logo Mark Component - exact brand specs from SVG
 // SVG proportions: top=358, middle=336 (94%), bottom=214 (60%), dot r=50
 
 export default function Login() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { login, isGuest, user } = useAuth();
   const goHome = useGoHome();
@@ -37,11 +39,11 @@ export default function Login() {
 
   const handleLogin = async () => {
     if (!email.trim() || !password.trim()) {
-      setError('Enter your email and password.');
+      setError(t('auth.login.enterYourEmailAndPassword'));
       return;
     }
     if (!isValidEmail(email)) {
-      setError('Check your email address.');
+      setError(t('auth.login.checkYourEmailAddress'));
       return;
     }
     setError('');
@@ -52,7 +54,7 @@ export default function Login() {
       await markIntroSeen();
       goHome();
     } catch (error: any) {
-      setError(friendlyError(error, "Couldn't sign in. Try again."));
+      setError(friendlyError(error, t('auth.login.couldntSignIn')));
     } finally {
       setIsLoading(false);
     }
@@ -70,15 +72,15 @@ export default function Login() {
         >
           <View style={styles.header}>
             <WordMark size={44} />
-            <Text style={styles.tagline}>Share frictions. Find patterns.</Text>
+            <Text style={styles.tagline}>{t('auth.login.shareFrictionsFindPatterns')}</Text>
           </View>
 
           <View style={styles.form}>
-            <Text style={styles.title}>Welcome back</Text>
+            <Text style={styles.title}>{t('auth.login.welcomeBack')}</Text>
             <Text style={styles.subtitle}>
               {isGuest
-                ? `Sign in and what you did as ${user?.displayName || 'a guest'} comes with you.`
-                : 'Sign in to keep sharing what bugs you.'}
+                ? t('auth.guestSignInKeeps', { name: user?.displayName || t('auth.aGuest') })
+                : t('auth.login.signInToKeepSharing')}
             </Text>
 
             <SocialSignInButtons
@@ -97,7 +99,7 @@ export default function Login() {
             <View style={styles.group}>
               <TextInput
                 style={styles.input}
-                placeholder="Email"
+                placeholder={t('auth.login.email')}
                 placeholderTextColor={colors.secondary}
                 value={email}
                 onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
@@ -106,13 +108,13 @@ export default function Login() {
                 autoCorrect={false}
                 autoComplete="email"
                 textContentType="emailAddress"
-                accessibilityLabel="Email"
+                accessibilityLabel={t('auth.login.email')}
               />
               <View style={styles.separator} />
               <View style={styles.passwordRow}>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Password"
+                  placeholder={t('auth.login.password')}
                   placeholderTextColor={colors.secondary}
                   value={password}
                   onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
@@ -123,13 +125,13 @@ export default function Login() {
                   textContentType="password"
                   onSubmitEditing={handleLogin}
                   returnKeyType="go"
-                  accessibilityLabel="Password"
+                  accessibilityLabel={t('auth.login.password')}
                 />
                 <TouchableOpacity
                   onPress={() => setShowPassword(!showPassword)}
                   style={styles.eyeButton}
                   accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  accessibilityLabel={showPassword ? t('auth.login.hidePassword') : t('auth.login.showPassword')}
                 >
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
                 </TouchableOpacity>
@@ -151,21 +153,21 @@ export default function Login() {
               {isLoading ? (
                 <ActivityIndicator color={colors.onButton} />
               ) : (
-                <Text style={styles.buttonText}>Sign In</Text>
+                <Text style={styles.buttonText}>{t('common.signIn')}</Text>
               )}
             </TouchableOpacity>
 
             <Link href="/(auth)/forgot-password" asChild>
               <TouchableOpacity style={styles.forgotPassword} accessibilityRole="button">
-                <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+                <Text style={styles.forgotPasswordText}>{t('auth.login.forgotPassword')}</Text>
               </TouchableOpacity>
             </Link>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>Don't have an account? </Text>
+              <Text style={styles.footerText}>{t('auth.login.dontHaveAnAccount')} </Text>
               <Link href="/(auth)/register" asChild>
                 <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
-                  <Text style={styles.footerLink}>Sign Up</Text>
+                  <Text style={styles.footerLink}>{t('auth.login.signUp')}</Text>
                 </TouchableOpacity>
               </Link>
             </View>
@@ -179,7 +181,7 @@ export default function Login() {
               accessibilityRole="button"
               data-testid="browse-first-btn"
             >
-              <Text style={styles.browseText}>Look Around First</Text>
+              <Text style={styles.browseText}>{t('auth.login.lookAroundFirst')}</Text>
             </TouchableOpacity>
           </View>
         </ScrollView>

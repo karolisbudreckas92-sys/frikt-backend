@@ -16,6 +16,8 @@ import { showToast } from '@/src/services/toast';
 import { WORDMARK_FONT } from '@/src/theme/tokens';
 import { api } from '@/src/services/api';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { useTranslation } from 'react-i18next';
+import { normalizeLanguage } from '@/src/i18n';
 
 const THEMES = [
   { id: 'coral', bg: '#C94A30', fg: '#FFFFFF', sub: '#FFFFFF' },
@@ -27,6 +29,7 @@ const THEMES = [
 
 /** A shareable image (Instagram story, WhatsApp...) with the community's question and QR. */
 export default function CommunityInvite() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [community, setCommunity] = useState<any>(null);
@@ -44,7 +47,7 @@ export default function CommunityInvite() {
     api.getCommunity(id!).then((c) => {
       setCommunity(c);
       setDraft(c.prompt || '');
-    }).catch(() => showToast('Could not load the community', true));
+    }).catch(() => showToast(t('community.invite.couldNotLoadTheCommunity'), true));
   }, [id]);
 
   if (!community) {
@@ -66,25 +69,27 @@ export default function CommunityInvite() {
       } else {
         await api.deleteInviteKey(community.id);
         setInviteUrl(null);
-        showToast('Old links with the code stopped working');
+        showToast(t('community.invite.oldLinksWithTheCode'));
       }
     } catch (e: any) {
-      showToast(e?.response?.data?.detail || 'Could not change the link', true);
+      showToast(e?.response?.data?.detail || t('community.invite.couldNotChangeTheLink'), true);
     } finally {
       setKeyBusy(false);
     }
   };
-  const question = community.prompt || `What's bugging you about ${community.name}?`;
+  // What people receive (the card, the message) is written in the community's language
+  const inviteLng = normalizeLanguage(community.language) || undefined;
+  const question = community.prompt || t('community.invite.defaultQuestion', { name: community.name, lng: inviteLng });
   const subline = community.read_mode === 'owner'
-    ? `Only ${community.name} reads it. No app needed.`
-    : 'Tell us anonymously. No app needed.';
-  const shareText = `${question} Tell us anonymously: ${url}`;
+    ? t('community.invite.onlyOwnerReads', { name: community.name, lng: inviteLng })
+    : t('community.invite.tellUsAnonymously', { lng: inviteLng });
+  const shareText = t('community.invite.shareText', { question, url, lng: inviteLng });
 
   const captureCard = async (): Promise<string | null> => {
     try {
       return await captureRef(cardRef, { format: 'png', quality: 1, result: 'tmpfile' });
     } catch {
-      showToast('Could not create the image', true);
+      showToast(t('community.invite.couldNotCreateTheImage'), true);
       return null;
     }
   };
@@ -96,7 +101,7 @@ export default function CommunityInvite() {
       if (!uri) return;
       if (await Sharing.isAvailableAsync()) {
         // The share sheet offers Instagram, WhatsApp, "Save Image", etc.
-        await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: 'Share invite' });
+        await Sharing.shareAsync(uri, { mimeType: 'image/png', dialogTitle: t('community.invite.shareInvite') });
       }
     } finally {
       setBusy(false);
@@ -114,7 +119,7 @@ export default function CommunityInvite() {
 
   const copyLink = async () => {
     await Clipboard.setStringAsync(url);
-    showToast('Link copied');
+    showToast(t('community.invite.linkCopied'));
   };
 
   const saveQuestion = async () => {
@@ -123,10 +128,10 @@ export default function CommunityInvite() {
       const updated = await api.updateCommunity(community.id, { prompt: draft.trim() });
       setCommunity({ ...community, ...updated });
       setEditing(false);
-      showToast(draft.trim() ? 'Question saved — it also shows on your web page' : 'Back to the default question');
+      showToast(draft.trim() ? t('community.invite.questionSavedItAlsoShows') : t('community.invite.backToTheDefaultQuestion'));
     } catch (err: any) {
       const detail = err?.response?.data?.detail;
-      showToast(typeof detail === 'string' ? detail : 'Could not save the question', true);
+      showToast(typeof detail === 'string' ? detail : t('community.invite.couldNotSaveTheQuestion'), true);
     } finally {
       setSaving(false);
     }
@@ -134,13 +139,13 @@ export default function CommunityInvite() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Invite People" close />
+      <ScreenHeader title={t('community.invite.invitePeople')} close />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {/* The image that gets shared */}
           <View ref={cardRef} collapsable={false} style={[styles.card, { backgroundColor: theme.bg }]} data-testid="invite-card">
-            <Text style={[styles.brand, { color: theme.fg }]}>frikt</Text>
+            <Text style={[styles.brand, { color: theme.fg }]}>{t('community.invite.frikt')}</Text>
             <View style={{ flex: 1, justifyContent: 'center' }}>
               <Text style={[styles.cardCommunity, { color: theme.fg }]} numberOfLines={1}>{community.name.toUpperCase()}</Text>
               <Text style={[styles.cardQuestion, { color: theme.fg }]}>{question}</Text>
@@ -162,7 +167,7 @@ export default function CommunityInvite() {
                   style={styles.editInput}
                   value={draft}
                   onChangeText={setDraft}
-                  placeholder={`What's bugging you about ${community.name}?`}
+                  placeholder={t('community.invite.defaultQuestion', { name: community.name, lng: inviteLng })}
                   placeholderTextColor={colors.textMuted}
                   maxLength={90}
                   autoFocus
@@ -171,17 +176,17 @@ export default function CommunityInvite() {
                 />
                 <View style={styles.editActions}>
                   <TouchableOpacity onPress={() => { setEditing(false); setDraft(community.prompt || ''); }}>
-                    <Text style={styles.editCancel}>Cancel</Text>
+                    <Text style={styles.editCancel}>{t('common.cancel')}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={styles.editSave} onPress={saveQuestion} disabled={saving}>
-                    {saving ? <ActivityIndicator color={colors.onButton} size="small" /> : <Text style={styles.editSaveText}>Save</Text>}
+                    {saving ? <ActivityIndicator color={colors.onButton} size="small" /> : <Text style={styles.editSaveText}>{t('common.save')}</Text>}
                   </TouchableOpacity>
                 </View>
               </View>
             ) : (
               <TouchableOpacity style={styles.editLink} onPress={() => setEditing(true)} data-testid="invite-edit-question">
                 <Ionicons name="create-outline" size={18} color={colors.text} />
-                <Text style={styles.editLinkText}>Edit the question</Text>
+                <Text style={styles.editLinkText}>{t('community.invite.editTheQuestion')}</Text>
               </TouchableOpacity>
             )
           ) : null}
@@ -189,11 +194,11 @@ export default function CommunityInvite() {
           {isPrivateOwner ? (
             <View style={styles.codeRow} data-testid="invite-code-in-link">
               <View style={{ flex: 1 }}>
-                <Text style={styles.codeRowTitle}>Include the code in the QR and link</Text>
+                <Text style={styles.codeRowTitle}>{t('community.invite.includeTheCodeInThe')}</Text>
                 <Text style={styles.codeRowText}>
                   {inviteUrl
-                    ? 'Anyone with this QR or link gets in without typing the code. Turn it off to stop old ones working.'
-                    : `People will need the code (${community.access_code || 'see Manage'}) after scanning.`}
+                    ? t('community.invite.anyoneWithThisQrOr')
+                    : t('community.invite.needsCode', { code: community.access_code || t('community.invite.seeManage') })}
                 </Text>
               </View>
               {keyBusy ? <ActivityIndicator color={colors.coral} /> : (
@@ -220,9 +225,9 @@ export default function CommunityInvite() {
           {/* Share */}
           <View style={styles.actions}>
             {[
-              { key: 'image', icon: 'share-social-outline', label: 'Share Image', onPress: shareImage },
-              { key: 'wa', icon: 'logo-whatsapp', label: 'WhatsApp', onPress: shareWhatsApp },
-              { key: 'copy', icon: 'link-outline', label: 'Copy Link', onPress: copyLink },
+              { key: 'image', icon: 'share-social-outline', label: t('community.invite.shareImage'), onPress: shareImage },
+              { key: 'wa', icon: 'logo-whatsapp', label: t('community.invite.whatsapp'), onPress: shareWhatsApp },
+              { key: 'copy', icon: 'link-outline', label: t('community.invite.copyLink'), onPress: copyLink },
             ].map((a) => (
               <TouchableOpacity key={a.key} style={styles.action} onPress={a.onPress} disabled={busy} data-testid={`invite-${a.key}`}>
                 <View style={styles.actionCircle}>
@@ -232,7 +237,7 @@ export default function CommunityInvite() {
               </TouchableOpacity>
             ))}
           </View>
-          <Text style={styles.tip}>Tip: "Share Image" lets you post it to your Instagram story or save it.</Text>
+          <Text style={styles.tip}>{t('community.invite.tipShareImageLetsYou')}</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

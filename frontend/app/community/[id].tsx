@@ -27,12 +27,15 @@ import Button from '@/src/components/ui/Button';
 import SegmentedControl from '@/src/components/ui/SegmentedControl';
 import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
+import { visibilityKey } from '@/src/i18n/labels';
+import { categoryName } from '@/src/components/ui/CategoryChip';
 
 type SortType = 'trending' | 'new' | 'top';
-const VISIBILITY_LABEL: Record<string, string> = { public: 'Public', unlisted: 'Unlisted', private: 'Private' };
 
 
 export default function CommunityDetail() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
@@ -67,7 +70,7 @@ export default function CommunityDetail() {
       // 403 → private without access → we already handle that with has_access flag in detail,
       // but if endpoint throws 403, show a message.
       if (error.response?.status === 403) {
-        setCommunity({ id, requires_code: true, has_access: false, name: 'Private community' });
+        setCommunity({ id, requires_code: true, has_access: false, name: t('community.detail.privateCommunity') });
       } else {
         // Stop the loading skeleton: show what happened, with a way to retry
         setLoadIssue(error.response?.status === 404 ? 'missing' : 'error');
@@ -142,7 +145,7 @@ export default function CommunityDetail() {
       });
       setHasMore(Array.isArray(page) && page.length >= 50);
     } catch (e) {
-      showToast("Couldn't load more. Check your connection and try again.", true);
+      showToast(t('community.detail.couldntLoadMoreCheckYour'), true);
     } finally {
       setIsLoadingMore(false);
     }
@@ -155,10 +158,10 @@ export default function CommunityDetail() {
       await api.accessCommunity(id!, codeInput.trim());
       setCodeInput('');
       await loadCommunity();
-      showToast('Unlocked');
+      showToast(t('community.detail.unlocked'));
       maybeAskForPush('join');
     } catch (err: any) {
-      showToast(err.response?.data?.detail || 'Invalid access code', true);
+      showToast(err.response?.data?.detail || t('community.detail.invalidAccessCode'), true);
     } finally {
       setIsUnlocking(false);
     }
@@ -197,7 +200,7 @@ export default function CommunityDetail() {
         }
         return p;
       }));
-      showToast(error.response?.data?.detail || 'Failed to update', true);
+      showToast(error.response?.data?.detail || t('community.detail.failedToUpdate'), true);
     }
   };
 
@@ -207,28 +210,28 @@ export default function CommunityDetail() {
     try {
       await api.accessCommunity(community.id);
       setCommunity((c: any) => (c ? { ...c, is_member: true, member_count: (c.member_count || 0) + 1 } : c));
-      showToast(`Joined ${community.name}`);
+      showToast(t('home.joinedName', { name: community.name }));
       maybeAskForPush('join');
     } catch (err: any) {
-      showToast(err.response?.data?.detail || "Couldn't join. Check your connection and try again.", true);
+      showToast(err.response?.data?.detail || t('community.detail.couldntJoinCheckYourConnection'), true);
     }
   };
 
   const handleLeave = () => {
     Alert.alert(
-      `Leave ${community?.name || 'this community'}?`,
-      'It disappears from your communities. You can join again with its link.',
+      t('community.detail.leaveName', { name: community?.name || t('community.detail.thisCommunity') }),
+      t('community.detail.itDisappearsFromYourCommunities'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Leave',
+          text: t('community.detail.leave'),
           style: 'destructive',
           onPress: async () => {
             try {
               await api.leaveAccessCommunity(id!);
               router.back();
             } catch (err: any) {
-              showToast(err.response?.data?.detail || 'Could not leave', true);
+              showToast(err.response?.data?.detail || t('community.detail.couldNotLeave'), true);
             }
           },
         },
@@ -238,19 +241,19 @@ export default function CommunityDetail() {
 
   const handleRemoveFromList = () => {
     Alert.alert(
-      'Remove from my communities?',
-      'You can add it back anytime via its link or code.',
+      t('community.detail.removeFromMyCommunities'),
+      t('community.detail.youCanAddItBack'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Remove',
+          text: t('common.remove'),
           style: 'destructive',
           onPress: async () => {
             try {
               await api.leaveAccessCommunity(id!);
               router.back();
             } catch (err: any) {
-              showToast(err.response?.data?.detail || 'Failed to remove', true);
+              showToast(err.response?.data?.detail || t('community.detail.failedToRemove'), true);
             }
           },
         },
@@ -261,13 +264,13 @@ export default function CommunityDetail() {
   const renderLockedView = () => (
     <View style={styles.lockedWrap} testID="locked-community-view">
       <CommunityAvatar name={community?.name} avatarUrl={community?.avatar_url} size={84} />
-      <Text style={styles.communityName}>{community?.name || 'Private Community'}</Text>
-      <Text style={styles.lockedSubtitle}>This community is private. Enter the access code you were given.</Text>
+      <Text style={styles.communityName}>{community?.name || t('community.detail.privateCommunity')}</Text>
+      <Text style={styles.lockedSubtitle}>{t('community.detail.thisCommunityIsPrivateEnter')}</Text>
       <View style={styles.codeField}>
         <Ionicons name="lock-closed-outline" size={18} color={colors.secondary} />
         <TextInput
           style={styles.codeInput}
-          placeholder="Access code"
+          placeholder={t('community.detail.accessCode')}
           placeholderTextColor={colors.secondary}
           value={codeInput}
           onChangeText={setCodeInput}
@@ -275,17 +278,17 @@ export default function CommunityDetail() {
           autoCorrect={false}
           returnKeyType="go"
           onSubmitEditing={handleUnlock}
-          accessibilityLabel="Access code"
+          accessibilityLabel={t('community.detail.accessCode')}
           testID="community-code-input"
         />
       </View>
-      <Button title="Unlock" onPress={handleUnlock} disabled={!codeInput.trim()} loading={isUnlocking} style={styles.unlockBtn} testID="community-unlock-btn" />
+      <Button title={t('community.detail.unlock')} onPress={handleUnlock} disabled={!codeInput.trim()} loading={isUnlocking} style={styles.unlockBtn} testID="community-unlock-btn" />
     </View>
   );
 
   const renderHeader = () => {
     const isPrivate = (community?.visibility || 'private') === 'private';
-    const memberText = `${community?.member_count || 0} ${community?.member_count === 1 ? 'member' : 'members'}`;
+    const memberText = t('counts.members', { count: community?.member_count || 0 });
     return (
       <View>
         <View style={styles.headerBody}>
@@ -294,22 +297,22 @@ export default function CommunityDetail() {
           <View style={styles.metaRow}>
             {isPrivate ? <Ionicons name="lock-closed-outline" size={15} color={colors.secondary} /> : null}
             <Text style={styles.communityStats}>
-              {VISIBILITY_LABEL[community?.visibility] || 'Private'} · {memberText}
-              {community?.read_mode === 'owner' ? ' · Suggestion box' : ''}
+              {t(visibilityKey(community?.visibility))} · {memberText}
+              {community?.read_mode === 'owner' ? t('community.detail.suggestionBox') : ''}
             </Text>
           </View>
           {community?.description ? <Text style={styles.communityDescription}>{community.description}</Text> : null}
 
           <View style={styles.actionsRow}>
             <Button
-              title="Invite People"
+              title={t('community.detail.invitePeople')}
               onPress={() => router.push(`/community-invite/${community.id}`)}
               style={{ flex: 1 }}
               testID="community-invite-btn"
             />
             {community?.is_owner ? (
               <Button
-                title="Insights"
+                title={t('community.detail.insights')}
                 variant="secondary"
                 icon="stats-chart"
                 onPress={() => router.push(`/community-dashboard/${community.id}`)}
@@ -318,17 +321,17 @@ export default function CommunityDetail() {
               />
             ) : community?.is_member ? (
               <Button
-                title="Joined"
+                title={t('community.detail.joined')}
                 variant="secondary"
                 icon="checkmark"
                 onPress={handleLeave}
                 style={{ flex: 1 }}
-                accessibilityLabel="Joined. Tap to leave"
+                accessibilityLabel={t('community.detail.joinedTapToLeave')}
                 testID="community-joined-btn"
               />
             ) : (
               <Button
-                title="Join"
+                title={t('community.detail.join')}
                 variant="secondary"
                 icon="add"
                 onPress={handleJoin}
@@ -342,7 +345,7 @@ export default function CommunityDetail() {
         {/* Write here: the community's own question */}
         <TouchableOpacity style={styles.composer} onPress={handlePost} activeOpacity={0.8} accessibilityRole="button" testID="community-post-btn">
           <Text style={styles.composerText} numberOfLines={2}>
-            {community?.prompt || `What's bothering you in ${community?.name}?`}
+            {community?.prompt || t('community.detail.whatsBotheringYouIn', { name: community?.name })}
           </Text>
           <View style={styles.composerPlus}>
             <Ionicons name="add" size={24} color={colors.onButton} />
@@ -354,17 +357,17 @@ export default function CommunityDetail() {
             <Ionicons name="mail-outline" size={18} color={colors.secondary} />
             <Text style={styles.boxNoticeText}>
               {community.is_owner
-                ? 'Suggestion box: only you can read these frikts.'
-                : 'Suggestion box: only the owner reads what you post. You only see your own frikts here.'}
+                ? t('community.detail.suggestionBoxOnlyYouCan')
+                : t('community.detail.suggestionBoxOnlyTheOwner')}
             </Text>
           </View>
         )}
 
         <SegmentedControl
           options={[
-            { value: 'trending', label: 'Trending' },
-            { value: 'new', label: 'New' },
-            { value: 'top', label: 'Top' },
+            { value: 'trending', label: t('community.detail.trending') },
+            { value: 'new', label: t('community.detail.new') },
+            { value: 'top', label: t('community.detail.top') },
           ]}
           value={sortBy}
           onChange={(v) => v && setSortBy(v as SortType)}
@@ -374,7 +377,7 @@ export default function CommunityDetail() {
 
         {availableCats.length > 0 && (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catRow}>
-            {[{ id: '', name: 'All' }, ...availableCats].map((c) => {
+            {[{ id: '', name: t('community.detail.all') }, ...availableCats].map((c) => {
               const active = (categoryFilter || '') === c.id;
               return (
                 <TouchableOpacity
@@ -386,7 +389,7 @@ export default function CommunityDetail() {
                   hitSlop={{ top: 4, bottom: 4 }}
                   testID={`cat-filter-${c.id || 'all'}`}
                 >
-                  <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{c.name}</Text>
+                  <Text style={[styles.catChipText, active && styles.catChipTextActive]}>{c.id ? categoryName(c.id, c.name) : c.name}</Text>
                 </TouchableOpacity>
               );
             })}
@@ -410,10 +413,10 @@ export default function CommunityDetail() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScreenHeader />
         {loadIssue === 'missing' ? (
-          <EmptyState title="This community isn't here anymore" message="It may have been deleted by its owner." />
+          <EmptyState title={t('community.detail.thisCommunityIsntHereAnymore')} message={t('community.detail.itMayHaveBeenDeleted')} />
         ) : (
           <ErrorState
-            title="Couldn't load this community"
+            title={t('community.detail.couldntLoadThisCommunity')}
             onRetry={() => {
               setLoadIssue(null);
               setIsLoading(true);
@@ -432,7 +435,7 @@ export default function CommunityDetail() {
       <ScreenHeader
         right={
           community?.is_owner && canView ? (
-            <GlassTextButton title="Manage" onPress={() => router.push(`/community-edit/${community.id}`)} testID="community-manage-btn" />
+            <GlassTextButton title={t('community.detail.manage')} onPress={() => router.push(`/community-edit/${community.id}`)} testID="community-manage-btn" />
           ) : undefined
         }
       />
@@ -465,12 +468,12 @@ export default function CommunityDetail() {
               />
             ))
           ) : feedError ? (
-            <ErrorState title="Couldn't load the frikts" onRetry={() => { setIsLoading(true); loadFeed(); }} />
+            <ErrorState title={t('community.detail.couldntLoadTheFrikts')} onRetry={() => { setIsLoading(true); loadFeed(); }} />
           ) : (
-            <EmptyState title="No frikts yet" message="Be the first to share a friction." actionTitle="Drop a Frikt" onAction={handlePost} />
+            <EmptyState title={t('community.detail.noFriktsYet')} message={t('community.detail.beTheFirstToShare')} actionTitle={t('common.dropAFrikt')} onAction={handlePost} />
           )}
           {hasMore && !isLoading ? (
-            <Button title="Show More" variant="secondary" onPress={loadMoreFeed} loading={isLoadingMore} style={{ marginHorizontal: 16, marginTop: 16 }} testID="community-show-more" />
+            <Button title={t('community.detail.showMore')} variant="secondary" onPress={loadMoreFeed} loading={isLoadingMore} style={{ marginHorizontal: 16, marginTop: 16 }} testID="community-show-more" />
           ) : null}
         </ScrollView>
       )}

@@ -6,9 +6,11 @@ import { ErrorBoundary } from '@/src/components/ErrorBoundary';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import { maybeAskForPush } from '@/src/services/notifications';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 /** The New Frikt sheet (opened by the Post tab, "Post in This Theme" and community composers). */
 export default function NewFrikt() {
+  const { t } = useTranslation();
   const router = useRouter();
   const navigation = useNavigation();
   const params = useLocalSearchParams<{ community_id?: string; community_name?: string; theme?: string; text?: string; stay?: string }>();
@@ -24,10 +26,10 @@ export default function NewFrikt() {
     if (!dirty) return;
     return navigation.addListener('beforeRemove', (e: any) => {
       e.preventDefault();
-      Alert.alert('Discard this frikt?', "What you wrote won't be saved.", [
-        { text: 'Keep Writing', style: 'cancel' },
+      Alert.alert(t('post.new.discardThisFrikt'), t('post.new.whatYouWroteWontBe'), [
+        { text: t('post.new.keepWriting'), style: 'cancel' },
         // Re-dispatching the blocked action doesn't ask again (react-navigation marks it)
-        { text: 'Discard', style: 'destructive', onPress: () => navigation.dispatch(e.data.action) },
+        { text: t('post.new.discard'), style: 'destructive', onPress: () => navigation.dispatch(e.data.action) },
       ]);
     });
   }, [navigation, dirty]);
@@ -39,7 +41,7 @@ export default function NewFrikt() {
       router.back();
       if (params.stay === '1') {
         // Opened from "add your first Frikts": stay on that screen, it shows the progress
-        showToast('Added. People will see it when they open your link.');
+        showToast(t('post.new.addedPeopleWillSeeIt'));
       } else if (problemId) {
         // The new frikt opens with a "Posted · Share" card
         setTimeout(() => router.push(`/problem/${problemId}?justPosted=1`), 350);

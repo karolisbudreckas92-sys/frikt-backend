@@ -17,8 +17,10 @@ import ProblemCard from '@/src/components/ProblemCard';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 export default function MyPosts() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -35,7 +37,7 @@ export default function MyPosts() {
       setProblems(data);
     } catch (error) {
       console.error('Error loading posts:', error);
-      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      if (refresh) showToast(t('profile.posts.couldntRefreshCheckYourConnection'), true);
       else setHasError(true);
     } finally {
       setIsLoading(false);
@@ -72,7 +74,7 @@ export default function MyPosts() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="My Frikts" />
+        <ScreenHeader title={t('profile.posts.myFrikts')} />
         <SkeletonCards count={3} />
       </SafeAreaView>
     );
@@ -80,7 +82,7 @@ export default function MyPosts() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="My Frikts" />
+      <ScreenHeader title={t('profile.posts.myFrikts')} />
 
       <FlatList
         data={problems}
@@ -102,12 +104,12 @@ export default function MyPosts() {
         }
         ListEmptyComponent={
           hasError ? (
-            <ErrorState title="Couldn't load your Frikts" onRetry={() => loadMyPosts()} />
+            <ErrorState title={t('profile.posts.couldntLoadYourFrikts')} onRetry={() => loadMyPosts()} />
           ) : (
             <EmptyState
-              title="No Frikts yet"
-              message="Be the first to share a friction."
-              actionTitle="Drop a Frikt"
+              title={t('profile.posts.noFriktsYet')}
+              message={t('profile.posts.beTheFirstToShare')}
+              actionTitle={t('common.dropAFrikt')}
               onAction={() => router.push('/new-frikt')}
             />
           )
