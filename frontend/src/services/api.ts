@@ -981,8 +981,9 @@ class ApiService {
 
   // ===================== ADMIN BROADCAST =====================
 
-  async broadcastNotification(title: string, body: string) {
-    const response = await this.client.post('/admin/broadcast-notification', { title, body });
+  // `language`: only people using that language (the text is written in one language); empty: everyone
+  async broadcastNotification(title: string, body: string, language?: Language | '') {
+    const response = await this.client.post('/admin/broadcast-notification', { title, body, ...(language ? { language } : {}) });
     return response.data;
   }
 

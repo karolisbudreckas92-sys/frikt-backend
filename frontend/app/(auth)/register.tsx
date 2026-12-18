@@ -96,6 +96,7 @@ export default function Register() {
             {/* Chosen before anything else: the screen changes language as soon as it is tapped, and
                 the account (and its notifications and emails) are created in it */}
             <View style={styles.languageRow} testID="register-language">
+              {/* i18n-ignore: both languages on purpose */}
               <Text style={styles.languageLabel}>Language / Idioma</Text>
               <SegmentedControl
                 options={SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))}

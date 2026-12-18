@@ -18,7 +18,7 @@ import { colors as theme } from '@/src/theme/colors';
 import { badgeIconName } from './ui/BadgeIcon';
 import { Row } from './ui/GroupedList';
 import { useTranslation } from 'react-i18next';
-import i18n, { useLanguage } from '@/src/i18n';
+import i18n, { currentLanguage, useLanguage } from '@/src/i18n';
 import { formatDate } from '@/src/i18n/dates';
 import { categoryName } from './ui/CategoryChip';
 
@@ -129,7 +129,8 @@ function badgeCopy(badgeId: string): { how: string; why: string } | null {
   const category = /^category_([a-z]+)_(apprentice|master)$/.exec(badgeId);
   if (category) {
     const name = categoryName(category[1]);
-    const params = { category: name, categoryLower: name.toLowerCase() };
+    // Spanish writes the category in lower case inside the sentence ("sobre dinero")
+    const params = { category: currentLanguage() === 'es' ? name.toLowerCase() : name };
     return category[2] === 'apprentice'
       ? { how: t('profile.badges.req.apprenticeHow', params), why: t('profile.badges.req.apprenticeWhy', params) }
       : { how: t('profile.badges.req.masterHow', params), why: t('profile.badges.req.masterWhy', params) };

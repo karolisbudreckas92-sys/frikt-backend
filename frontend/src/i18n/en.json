@@ -106,7 +106,6 @@
     },
     "saveCard": {
       "saveYourAccount": "Save your account",
-      "aGuest": "a guest",
       "saveAccount": "Save Account",
       "usingAs": "You're using Frikt as {{name}}. Save your account with Apple, Google or email so you never lose your frikts."
     },
@@ -118,8 +117,6 @@
       "couldntReadTheGoogleToken": "Couldn't read the Google token. Please try again.",
       "signUpWithGoogle": "Sign Up with Google",
       "continueWithGoogle": "Continue with Google",
-      "terms": "Terms",
-      "privacyPolicy": "Privacy Policy",
       "orUseEmail": "or use email",
       "consent": "By continuing, you agree to our <terms>Terms</terms> and <privacy>Privacy Policy</privacy>.",
       "appleFailed": "Could not sign in with Apple. Please try again.",
@@ -223,8 +220,6 @@
     "join": "Join",
     "yourCommunities": "Your Communities",
     "youreNotInAnyCommunity": "You're not in any community yet. Create one, or join with a link or code.",
-    "youRunIt": "You run it · ",
-    "private": "Private",
     "suggestionBox": "Suggestion box",
     "explore": "Explore",
     "searchPublicCommunities": "Search public communities",
@@ -468,7 +463,6 @@
       "thisCommunityIsPrivateEnter": "This community is private. Enter the access code you were given.",
       "accessCode": "Access code",
       "unlock": "Unlock",
-      "private": "Private",
       "suggestionBox": " · Suggestion box",
       "invitePeople": "Invite People",
       "insights": "Insights",
@@ -639,7 +633,8 @@
       "removeLabel": "Remove {{name}}",
       "letJoinAgain": "Let {{name}} join again",
       "membersTab": "Members ({{count}})",
-      "removedTab": "Removed ({{count}})"
+      "removedTab": "Removed ({{count}})",
+      "canJoinAgain": "{{name}} can join again"
     },
     "ready": {
       "couldNotLoadTheCommunity": "Could not load the community",
@@ -857,8 +852,7 @@
     "privacyPolicy": "Privacy Policy",
     "termsOfService": "Terms of Service",
     "signOut": "Sign Out",
-    "deleteAccount": "Delete Account",
-    "language": "Language"
+    "deleteAccount": "Delete Account"
   },
   "notifications": {
     "couldntRefreshCheckYourConnection": "Couldn't refresh. Check your connection and try again.",
@@ -1013,11 +1007,7 @@
     "frikts_one": "{{count}} Frikt",
     "frikts_other": "{{count}} Frikts",
     "friktsLower_one": "{{count}} frikt",
-    "friktsLower_other": "{{count}} frikts",
-    "comments_one": "{{count}} comment",
-    "comments_other": "{{count}} comments",
-    "relates_one": "{{count}} relate",
-    "relates_other": "{{count}} relates"
+    "friktsLower_other": "{{count}} frikts"
   },
   "report": {
     "reasons": {

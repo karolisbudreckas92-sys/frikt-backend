@@ -301,7 +301,7 @@ export default function CommunityEdit() {
           <Group style={{ marginHorizontal: 0 }}>
             <Row
               title={t('community.edit.insights')}
-              subtitle={`${community?.frikt_count || 0} frikts · ${community?.member_count || 0} members`}
+              subtitle={`${t('counts.friktsLower', { count: community?.frikt_count || 0 })} · ${t('counts.members', { count: community?.member_count || 0 })}`}
               icon="stats-chart"
               iconBg={iconColors.blue}
               onPress={() => router.push(`/community-dashboard/${community.id}`)}

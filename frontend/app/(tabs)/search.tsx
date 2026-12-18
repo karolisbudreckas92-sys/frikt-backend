@@ -230,7 +230,7 @@ export default function Search() {
       onPress={() => router.push(`/user/${item.id}`)}
       activeOpacity={0.6}
       accessibilityRole="button"
-      accessibilityLabel={`${item.displayName}, ${item.posts_count} Frikts`}
+      accessibilityLabel={`${item.displayName}, ${t('counts.frikts', { count: item.posts_count })}`}
       data-testid={`user-card-${item.id}`}
     >
       <Avatar name={item.displayName} uri={item.avatarUrl} size={40} />

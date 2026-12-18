@@ -22,7 +22,8 @@
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleAllowMixedLocalizations": true
       },
       "associatedDomains": [
         "applinks:frikt.com",
@@ -74,6 +75,21 @@
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-localization",
+        {
+          "supportedLocales": {
+            "ios": [
+              "en",
+              "es"
+            ],
+            "android": [
+              "en",
+              "es"
+            ]
+          }
+        }
+      ],
       [
         "expo-splash-screen",
         {
@@ -140,6 +156,10 @@
       "eas": {
         "projectId": "ff463fc7-b0b7-4d17-a714-726b6d3d12b1"
       }
+    },
+    "locales": {
+      "en": "./locales/en.json",
+      "es": "./locales/es.json"
     }
   }
 }

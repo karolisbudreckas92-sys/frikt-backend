@@ -73,7 +73,7 @@ export default function CommunityMembers() {
     setBusyId(p.user_id);
     try {
       await api.restoreCommunityMember(id as string, p.user_id);
-      showToast(`${p.name} can join again`);
+      showToast(t('community.members.canJoinAgain', { name: p.name }));
       await load();
     } catch (error: any) {
       showToast(error?.response?.data?.detail || t('community.members.couldntUndoTryAgain'), true);

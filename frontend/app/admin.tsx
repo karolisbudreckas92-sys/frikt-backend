@@ -81,6 +81,7 @@ export default function AdminPanel() {
   // Broadcast data
   const [broadcastTitle, setBroadcastTitle] = useState('');
   const [broadcastBody, setBroadcastBody] = useState('');
+  const [broadcastLanguage, setBroadcastLanguage] = useState<'' | 'en' | 'es'>('');
   const [broadcastHistory, setBroadcastHistory] = useState<any[]>([]);
   const [broadcastStats, setBroadcastStats] = useState<any>(null);
   const [isSendingBroadcast, setIsSendingBroadcast] = useState(false);
@@ -855,6 +856,11 @@ export default function AdminPanel() {
   );
 
   // Broadcast notification handlers
+  const broadcastAudience = () =>
+    broadcastLanguage === 'en' ? 'people using the app in English'
+    : broadcastLanguage === 'es' ? 'people using the app in Spanish'
+    : `${totalUsers} people`;
+
   const handleSendBroadcast = () => {
     if (!broadcastTitle.trim() || !broadcastBody.trim()) {
       showToast('Please enter both title and body', true);
@@ -862,14 +868,14 @@ export default function AdminPanel() {
     }
     
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm(`Send this notification to ${totalUsers} people?`);
+      const confirmed = window.confirm(`Send this notification to ${broadcastAudience()}?`);
       if (confirmed) {
         performSendBroadcast();
       }
     } else {
       Alert.alert(
         'Send Notification',
-        `Send this notification to ${totalUsers} people?`,
+        `Send this notification to ${broadcastAudience()}?`,
         [
           { text: 'Cancel', style: 'cancel' },
           { text: 'Send', onPress: performSendBroadcast },
@@ -881,7 +887,7 @@ export default function AdminPanel() {
   const performSendBroadcast = async () => {
     setIsSendingBroadcast(true);
     try {
-      const result = await api.broadcastNotification(broadcastTitle.trim(), broadcastBody.trim());
+      const result = await api.broadcastNotification(broadcastTitle.trim(), broadcastBody.trim(), broadcastLanguage);
       Toast.show(`Notification sent to ${result.recipient_count} ${result.recipient_count === 1 ? 'person' : 'people'}`, {
         duration: Toast.durations.LONG,
         position: Toast.positions.TOP,
@@ -920,6 +926,23 @@ export default function AdminPanel() {
       {/* Compose Form */}
       <View style={styles.broadcastCard}>
         <Text style={styles.broadcastSectionTitle}>Compose Notification</Text>
+
+        <View style={styles.inputGroup}>
+          <Text style={styles.inputLabel}>Send to</Text>
+          <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
+            {([['', 'Everyone'], ['en', 'English'], ['es', 'Español']] as const).map(([value, label]) => (
+              <TouchableOpacity
+                key={value || 'all'}
+                style={[styles.filterChip, broadcastLanguage === value && styles.filterChipActive]}
+                onPress={() => setBroadcastLanguage(value)}
+                accessibilityRole="button"
+                data-testid={`broadcast-language-${value || 'all'}`}
+              >
+                <Text style={[styles.filterChipText, broadcastLanguage === value && styles.filterChipTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
         
         <View style={styles.inputGroup}>
           <View style={styles.inputHeader}>
@@ -999,7 +1022,7 @@ export default function AdminPanel() {
           ) : (
             <>
               <Ionicons name="send" size={18} color={colors.onButton} />
-              <Text style={styles.sendButtonText}>Send to {totalUsers} people</Text>
+              <Text style={styles.sendButtonText}>Send to {broadcastAudience()}</Text>
             </>
           )}
         </TouchableOpacity>
