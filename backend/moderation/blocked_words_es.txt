@@ -1,0 +1,131 @@
+# Spanish words Frikt blocks in frikts, comments, names and descriptions.
+#
+# Same policy as blocked_words.txt (English): Frikt is for venting about everyday annoyances,
+# so everyday swearing is allowed on purpose (mierda, cabrón, pendejo, gilipollas, idiota,
+# estúpido, culo, carajo, hostia, pinche, culero, mamón...). Only what an app store would call
+# objectionable is blocked: slurs and hate, explicit sexual content, the strongest swear words
+# and incitement to harm. Medical and identity words (sexo, gay, lesbiana, vagina, pene, útero,
+# menstruación, VIH...) are NOT blocked: people post about health and discrimination.
+#
+# One word or phrase per line, lowercase. Accents do not matter ("maricón" = "maricon") but the
+# ñ does ("coño" is not "cono"). Only whole words are matched, so "disputa" never matches "puta".
+# Lines starting with # are comments. Both lists (English and Spanish) are checked on everything
+# people write, whatever language they use.
+#
+# To allow a word, delete its line. To block another, add a line.
+
+# --- Slurs and hate ---
+maricon
+maricones
+mariconazo
+bollera
+bolleras
+tortillera
+tortilleras
+travelo
+travelos
+trolo
+trolos
+joto
+jotos
+sudaca
+sudacas
+negrata
+negratas
+mongolo
+mongola
+mongolico
+mongolica
+mongolicos
+subnormal
+subnormales
+retrasado mental
+retrasada mental
+retrasados mentales
+moro de mierda
+mora de mierda
+negro de mierda
+negra de mierda
+gitano de mierda
+gitana de mierda
+judio de mierda
+judia de mierda
+indio de mierda
+india de mierda
+chino de mierda
+china de mierda
+
+# --- The strongest swear words ---
+puta
+putas
+puto
+putos
+hijo de puta
+hijos de puta
+hija de puta
+hijoputa
+hijaputa
+hijueputa
+hijueputas
+hijoeputa
+hijodeputa
+hijo de la gran puta
+zorra
+zorras
+coño
+coños
+joder
+jodete
+chingar
+chingado
+chingada
+chingados
+chingadas
+chingadera
+chingaderas
+chingatumadre
+chinga tu madre
+hijo de la chingada
+concha de tu madre
+conchatumadre
+conchetumare
+conchesumadre
+la concha de la lora
+me cago en tu madre
+me cago en la puta
+me cago en dios
+tetas
+tetona
+tetonas
+
+# --- Explicit sexual content ---
+porno
+pornos
+pornografia
+pornografico
+hentai
+xxx
+felacion
+cunnilingus
+masturbar
+masturbarse
+masturbacion
+orgia
+orgias
+bukkake
+gangbang
+incesto
+bestialismo
+zoofilia
+pedofilo
+pedofilia
+pederasta
+pederastia
+violador
+violadores
+
+# --- Incitement to harm ---
+suicidate
+muerete
+ojala te mueras
+que te mueras
