@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { View } from 'react-native';
@@ -18,6 +18,7 @@ import { useFonts } from 'expo-font';
 import * as Font from 'expo-font';
 import * as SplashScreen from 'expo-splash-screen';
 import * as Sentry from '@sentry/react-native';
+import { loadSavedLanguage } from '@/src/i18n';
 
 // Initialize Sentry BEFORE anything else
 Sentry.init({
@@ -122,6 +123,7 @@ function RootLayoutNav() {
           <Stack.Screen name="my-posts" options={{ presentation: 'card' }} />
           <Stack.Screen name="category/[id]" options={{ presentation: 'card' }} />
           <Stack.Screen name="edit-profile" options={{ presentation: 'card' }} />
+          <Stack.Screen name="language" options={{ presentation: 'card' }} />
           <Stack.Screen name="edit-problem" options={{ presentation: 'card' }} />
           <Stack.Screen name="onboarding" options={{ presentation: 'card', gestureEnabled: false }} />
           <Stack.Screen name="new-frikt" options={{ presentation: 'modal' }} />
@@ -140,17 +142,23 @@ export default function RootLayout() {
     'PlusJakartaSans_800ExtraBold': require('../assets/fonts/PlusJakartaSans_800ExtraBold.ttf'),
   });
 
+  // The language this device chose before is applied before the first screen is drawn
+  const [languageReady, setLanguageReady] = useState(false);
   useEffect(() => {
-    if (fontsLoaded || fontError) {
+    loadSavedLanguage().finally(() => setLanguageReady(true));
+  }, []);
+
+  useEffect(() => {
+    if ((fontsLoaded || fontError) && languageReady) {
       // Log font status for debugging
       const loadedList = Font.getLoadedFonts();
       console.log('[FONTS] Loaded:', fontsLoaded, 'Error:', fontError);
       console.log('[FONTS] Available fonts:', loadedList.filter(f => f.includes('Jakarta')));
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [fontsLoaded, fontError]);
+  }, [fontsLoaded, fontError, languageReady]);
 
-  if (!fontsLoaded && !fontError) return null;
+  if ((!fontsLoaded && !fontError) || !languageReady) return null;
 
   return (
     <RootSiblingParent>

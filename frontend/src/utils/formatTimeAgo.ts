@@ -1,7 +1,8 @@
 /**
- * Utility to format timestamps consistently as "X ago"
+ * Utility to format timestamps consistently as "X ago" ("hace X" in Spanish).
  * Handles MongoDB UTC timestamps correctly.
  */
+import i18n from '@/src/i18n';
 
 /**
  * Parse a backend ISO date string as UTC.
@@ -17,55 +18,49 @@ export function parseUTCDate(dateString: string): Date {
 }
 
 export function formatTimeAgo(dateString: string): string {
-  if (!dateString) return 'just now';
-  
+  if (!dateString) return i18n.t('time.justNow');
+
   // Parse the date - MongoDB stores naive UTC; normalize through helper.
   let created: Date;
   try {
     created = parseUTCDate(dateString);
-    
+
     // Check if parsing failed
     if (isNaN(created.getTime())) {
       console.warn('[formatTimeAgo] Invalid date:', dateString);
-      return 'just now';
+      return i18n.t('time.justNow');
     }
   } catch (e) {
     console.warn('[formatTimeAgo] Error parsing date:', dateString, e);
-    return 'just now';
+    return i18n.t('time.justNow');
   }
-  
-  // Get current time in milliseconds
-  const now = Date.now();
-  const createdMs = created.getTime();
-  const diffMs = now - createdMs;
-  
-  // Debug logging (remove in production)
-  // console.log('[formatTimeAgo]', { dateString, createdMs, now, diffMs, diffHours: diffMs / 3600000 });
-  
+
+  const diffMs = Date.now() - created.getTime();
+
   // Handle negative diff (future dates or parsing errors)
   if (diffMs < 0) {
-    return 'just now';
+    return i18n.t('time.justNow');
   }
-  
+
   const diffSeconds = Math.floor(diffMs / 1000);
   const diffMinutes = Math.floor(diffSeconds / 60);
   const diffHours = Math.floor(diffMinutes / 60);
   const diffDays = Math.floor(diffHours / 24);
   const diffWeeks = Math.floor(diffDays / 7);
   const diffMonths = Math.floor(diffDays / 30);
-  
+
   if (diffMinutes < 1) {
-    return 'just now';
+    return i18n.t('time.justNow');
   } else if (diffMinutes < 60) {
-    return `${diffMinutes}m ago`;
+    return i18n.t('time.minutesAgo', { count: diffMinutes });
   } else if (diffHours < 24) {
-    return `${diffHours}h ago`;
+    return i18n.t('time.hoursAgo', { count: diffHours });
   } else if (diffDays < 7) {
-    return `${diffDays}d ago`;
+    return i18n.t('time.daysAgo', { count: diffDays });
   } else if (diffWeeks < 4) {
-    return `${diffWeeks}w ago`;
+    return i18n.t('time.weeksAgo', { count: diffWeeks });
   } else {
-    return `${diffMonths}mo ago`;
+    return i18n.t('time.monthsAgo', { count: diffMonths });
   }
 }
 

@@ -1,0 +1,19 @@
+{
+  "language": {
+    "title": "Language",
+    "footer": "FRIKT is shown in this language. What people write is never translated.",
+    "saveFailed": "Couldn't change the language. Check your connection and try again."
+  },
+  "time": {
+    "justNow": "just now",
+    "minutesAgo": "{{count}}m ago",
+    "hoursAgo": "{{count}}h ago",
+    "daysAgo": "{{count}}d ago",
+    "weeksAgo": "{{count}}w ago",
+    "monthsAgo_one": "{{count}}mo ago",
+    "monthsAgo_other": "{{count}}mo ago"
+  },
+  "auth": {
+    "activityCameWithYou": "Your activity came with you"
+  }
+}
