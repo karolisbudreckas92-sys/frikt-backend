@@ -18,9 +18,16 @@ import re
 from better_profanity import profanity
 from pathlib import Path
 import cloudinary
+import i18n
+from i18n import Language
+from profanity_es import contains_spanish_profanity
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from fastapi.exception_handlers import http_exception_handler, request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.utils import is_body_allowed_for_status_code
 import cloudinary.uploader
 from pathlib import Path
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, field_validator
 from typing import List, Optional
 import uuid
 import secrets
@@ -76,9 +83,10 @@ else:
 CONTENT_VIOLATION_MSG = "Frikt doesn't allow slurs, hate or explicit language. Please rephrase it."
 
 def check_profanity(*texts: str):
-    """Raise 400 if any text contains profanity."""
+    """Raise 400 if any text contains blocked words, English (better_profanity, above) or
+    Spanish (moderation/blocked_words_es.txt). Both are checked on everything people write."""
     for text in texts:
-        if text and profanity.contains_profanity(text):
+        if text and (profanity.contains_profanity(text) or contains_spanish_profanity(text)):
             raise HTTPException(status_code=400, detail=CONTENT_VIOLATION_MSG)
 
 # Admin report alert throttle (in-memory, per-admin)
@@ -244,8 +252,51 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
     from fastapi.responses import JSONResponse
     return JSONResponse(
         status_code=429,
-        content={"detail": "Too many requests. Try again later."}
+        content={"detail": i18n.translate_error("Too many requests. Try again later.")}
     )
+
+
+@app.exception_handler(StarletteHTTPException)
+async def localized_http_exception_handler(request: Request, exc: StarletteHTTPException):
+    """Error messages in the language the app or website is showing (Accept-Language). The
+    messages are written in English where they are raised; the ones we have translated are
+    swapped here, anything else stays in English. `detail` keeps its name and shape. The few
+    errors clients have to recognise also carry a `code` that is the same in every language."""
+    code = i18n.error_code(exc.detail)
+    if i18n.current_language() != i18n.DEFAULT_LANGUAGE and isinstance(exc.detail, str):
+        translated = i18n.translate_error(exc.detail)
+        if translated != exc.detail:
+            exc = StarletteHTTPException(status_code=exc.status_code, detail=translated,
+                                         headers=getattr(exc, "headers", None))
+    if code and is_body_allowed_for_status_code(exc.status_code):
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": exc.detail, "code": code}, status_code=exc.status_code,
+                            headers=getattr(exc, "headers", None))
+    return await http_exception_handler(request, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def localized_validation_handler(request: Request, exc: RequestValidationError):
+    """422 for a field that fails validation: same body as FastAPI's own, with the `msg` of
+    each error in the language the app or website is showing."""
+    if i18n.current_language() == i18n.DEFAULT_LANGUAGE:
+        return await request_validation_exception_handler(request, exc)
+    from fastapi.responses import JSONResponse
+    from fastapi.encoders import jsonable_encoder
+    return JSONResponse(status_code=422, content={"detail": jsonable_encoder([i18n.translate_validation_error(e) for e in exc.errors()])})
+
+
+def resolve_language(explicit: Optional[str] = None) -> str:
+    """The language for a new person or guest: the one they picked, else the one the app or
+    website is showing right now (Accept-Language), else English."""
+    return i18n.normalize_language(explicit) if explicit else i18n.current_language()
+
+
+async def user_language(user_id: str) -> str:
+    """The language to write to a person in (push notifications, in-app notifications, emails).
+    Unknown people and accounts from before languages existed get English."""
+    person = await db.users.find_one({"id": user_id}, {"_id": 0, "language": 1}) if user_id else None
+    return i18n.normalize_language((person or {}).get("language"))
 
 # Regex safety helper
 def safe_regex(text: str) -> str:
@@ -423,11 +474,16 @@ class UserAchievement(BaseModel):
 class UserBase(BaseModel):
     email: EmailStr
     name: str
+    # Language of the interface for this person ("en" | "es"): the app, push notifications and
+    # emails use it. Accounts created before languages existed count as "en".
+    language: Language = i18n.DEFAULT_LANGUAGE
 
 class UserCreate(BaseModel):
     email: EmailStr
     password: str
     name: Optional[str] = None  # optional: everyone gets a public nickname
+    # Optional: the language picked at sign-up. Missing: the one the app is showing (Accept-Language)
+    language: Optional[Language] = None
 
 class UserLogin(BaseModel):
     email: EmailStr
@@ -468,8 +524,16 @@ class UserResponse(BaseModel):
     # True for someone using the app without an account (nickname only). The app shows
     # "Save your account" instead of the email, which is a placeholder.
     is_guest: bool = False
+    language: str = i18n.DEFAULT_LANGUAGE
+
+    @field_validator("language", mode="before")
+    @classmethod
+    def _known_language(cls, value):
+        # People saved before languages existed have none; an unknown value never breaks a response
+        return i18n.normalize_language(value)
 
 class ProfileUpdate(BaseModel):
+    language: Optional[Language] = None  # "en" | "es"; anything else is a 422
     displayName: Optional[str] = None
     bio: Optional[str] = None
     city: Optional[str] = None
@@ -528,6 +592,8 @@ class Problem(BaseModel):
     is_local: bool = False
     community_id: Optional[str] = None
     source: str = "app"  # "app" | "web" (frikt.com community page)
+    # Interface language of the person who posted it ("en" | "es"). Frikts themselves are never translated.
+    language: str = i18n.DEFAULT_LANGUAGE
 
 class ProblemResponse(Problem):
     category_name: str = ""
@@ -752,6 +818,9 @@ class Community(BaseModel):
     read_mode: str = "everyone"
     # Custom question shown on the web page and the invite card ("What's bugging you about X?")
     prompt: Optional[str] = None
+    # Language the community mostly uses ("en" | "es"): a small EN/ES label and the order in Explore.
+    # It does not limit who can join or what they write.
+    language: str = i18n.DEFAULT_LANGUAGE
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -979,17 +1048,16 @@ async def add_to_notification_batch(
     await db.pending_notification_batches.insert_one(batch.dict())
     return True  # Send immediate notification
 
-def format_batch_notification_message(user_names: List[str], action_type: str) -> str:
-    """Format a batched notification message."""
+def format_batch_notification_message(user_names: List[str], kind: str, lang: str = "en") -> str:
+    """Format a batched notification message. kind: "batch_relate" | "batch_comment"."""
     if len(user_names) == 0:
         return ""
     elif len(user_names) == 1:
-        return f"{user_names[0]} {action_type}"
+        return i18n.t(f"notif.{kind}.one", lang, a=user_names[0])
     elif len(user_names) == 2:
-        return f"{user_names[0]} and {user_names[1]} {action_type}"
+        return i18n.t(f"notif.{kind}.two", lang, a=user_names[0], b=user_names[1])
     else:
-        others_count = len(user_names) - 2
-        return f"{user_names[0]}, {user_names[1]}, and {others_count} others {action_type}"
+        return i18n.t(f"notif.{kind}.many", lang, a=user_names[0], b=user_names[1], n=len(user_names) - 2)
 
 async def process_pending_notification_batches():
     """Process and send pending notification batches that have expired their window."""
@@ -1020,14 +1088,11 @@ async def process_pending_notification_batches():
             target_id = batch.get("target_id")
             recipient_id = batch.get("recipient_user_id")
             
-            if batch["batch_type"] == "relate_batch":
-                action_text = "related to your Frikt"
-                title = "New relates!"
-            else:
-                action_text = "commented on your Frikt"
-                title = "New comments!"
+            lang = await user_language(recipient_id)
+            kind = "batch_relate" if batch["batch_type"] == "relate_batch" else "batch_comment"
+            title = i18n.t(f"notif.{kind}.title", lang)
             
-            message = format_batch_notification_message(user_names, action_text)
+            message = format_batch_notification_message(user_names, kind, lang)
             
             if message:
                 # Create in-app notification
@@ -1181,6 +1246,11 @@ async def has_badge(user_id: str, badge_id: str) -> bool:
     existing = await db.user_achievements.find_one({"user_id": user_id, "badge_id": badge_id})
     return existing is not None
 
+def badge_texts(badge_id: str, badge_info: dict) -> tuple:
+    """(name, description) of a badge in the language the app is showing."""
+    return i18n.badge_text(badge_id, badge_info["name"], badge_info.get("description", ""))
+
+
 async def award_badge(user_id: str, badge_id: str) -> Optional[dict]:
     """Award a badge to user if not already earned. Returns badge info if newly awarded."""
     if await has_badge(user_id, badge_id):
@@ -1194,11 +1264,12 @@ async def award_badge(user_id: str, badge_id: str) -> Optional[dict]:
     await db.user_achievements.insert_one(achievement.dict())
     
     logger.info(f"Badge awarded: {badge_id} to user {user_id}")
+    name, description = badge_texts(badge_id, badge_info)
     return {
         "badge_id": badge_id,
-        "name": badge_info["name"],
+        "name": name,
         "icon": badge_info["icon"],
-        "description": badge_info["description"],
+        "description": description,
         "unlocked_at": achievement.unlocked_at.isoformat()
     }
 
@@ -1400,13 +1471,14 @@ async def get_user_badges_status(user_id: str, user: dict) -> dict:
     locked_badges = []
     
     for badge_id, badge_info in BADGES.items():
+        name, description = badge_texts(badge_id, badge_info)
         badge_data = {
             "badge_id": badge_id,
-            "name": badge_info["name"],
+            "name": name,
             "icon": badge_info["icon"],
             "category": badge_info["category"],
             "threshold": badge_info.get("threshold"),
-            "description": badge_info.get("description", ""),
+            "description": description,
         }
         
         if badge_id in unlocked_badge_ids:
@@ -1476,31 +1548,19 @@ def get_badge_requirement(badge_id: str) -> str:
     category = badge_info.get("category")
     threshold = badge_info.get("threshold")
     
-    if category == "streak":
-        return f"Maintain a {threshold}-day visit streak"
-    elif category == "explorer":
-        return f"Open {threshold} Frikts"
-    elif category == "relater":
-        return f"Relate to {threshold} Frikts"
-    elif category == "creator":
-        return f"Post {threshold} Frikts"
-    elif category == "commenter":
-        return f"Leave {threshold} comments"
-    elif category == "impact":
-        return f"Receive {threshold} total relates on your posts"
-    elif category == "viral":
-        return f"Get {threshold}+ relates on a single post"
+    if category in ("streak", "explorer", "relater", "creator", "commenter", "impact", "viral"):
+        return i18n.t(f"badge.req.{category}", n=threshold)
     elif category == "special":
         if badge_id == "follow_5":
-            return f"Follow {threshold} users"
+            return i18n.t("badge.req.follow", n=threshold)
         elif "og_member" in badge_id:
-            return "Be an early adopter (before March 15, 2026)"
+            return i18n.t("badge.req.og")
         elif "early_frikter" in badge_id:
-            return "Join before June 1, 2026"
+            return i18n.t("badge.req.early")
     elif category == "category_specialist":
         cat_id = badge_info.get("category_id", "")
-        cat_name = CATEGORY_NAMES.get(cat_id, cat_id.title())
-        return f"Post {threshold} Frikts in {cat_name}"
+        cat_name = i18n.badge_category_name(cat_id, CATEGORY_NAMES.get(cat_id, cat_id.title()))
+        return i18n.t("badge.req.category", n=threshold, cat=cat_name)
     
     return ""
 
@@ -1609,16 +1669,20 @@ def _token_response(user: dict, merged: Optional[dict] = None) -> TokenResponse:
     return TokenResponse(access_token=access_token_for(user), user=UserResponse(**user), merged_from_guest=merged)
 
 
+class GuestStartRequest(BaseModel):
+    language: Optional[Language] = None  # the language the app is showing; else Accept-Language
+
+
 @api_router.post("/auth/guest", response_model=TokenResponse)
 @limiter.limit("30/minute;300/hour")
-async def create_app_guest(request: Request):
+async def create_app_guest(request: Request, data: Optional[GuestStartRequest] = None):
     """Start using the app without an account: a guest with a generated nickname ("Willow482")
     and a long-lived session. The app asks for this the first time someone relates, posts or
     comments, so people who only look around never get one. Signing up or in later keeps what
     they did (see /auth/register and /auth/login)."""
     if not allow_new_guest(get_real_ip(request)):
         raise HTTPException(status_code=429, detail="Too many new visitors from this network. Try again later.")
-    guest = await create_guest_user(source="app")
+    guest = await create_guest_user(source="app", language=data.language if data else None)
     return _token_response(guest)
 
 
@@ -1658,6 +1722,7 @@ async def register(request: Request, user_data: UserCreate,
             "email": email_lower,
             "name": (user_data.name or "").strip() or guest.get("displayName") or guest["name"],
             "password_hash": hash_password(user_data.password),
+            "language": i18n.normalize_language(user_data.language or guest.get("language") or i18n.current_language()),
             "role": role,
             "is_guest": False,
             "generated_name": guest.get("generated_name") or guest.get("displayName"),
@@ -1676,6 +1741,7 @@ async def register(request: Request, user_data: UserCreate,
         email=email_lower,
         name=(user_data.name or "").strip() or nickname,
         role=role,
+        language=resolve_language(user_data.language),
     )
     user_dict = user.dict()
     user_dict["password_hash"] = hash_password(user_data.password)
@@ -1820,7 +1886,7 @@ def _claim_true(value) -> bool:
 
 
 async def sign_in_with_provider(provider: str, subject: str, email: Optional[str], email_verified: bool,
-                                guest: Optional[dict] = None) -> tuple:
+                                guest: Optional[dict] = None, language: Optional[str] = None) -> tuple:
     """Find or create the user for a verified provider identity. Returns (user document,
     what a guest brought along or None). A guest of the app who signs in with an identity that
     is new becomes that account; if the identity already has an account, the guest's frikts
@@ -1850,6 +1916,7 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
             updates = {
                 "email": email_lower,
                 "role": role,
+                "language": i18n.normalize_language(language or guest.get("language") or i18n.current_language()),
                 "is_guest": False,
                 "generated_name": guest.get("generated_name") or guest.get("displayName"),
                 field: subject,
@@ -1862,7 +1929,7 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
             logger.info(f"Guest {guest['id']} saved as an account with {provider}")
             return user, None
         nickname = await generate_guest_name()
-        new_user = User(email=email_lower, name=nickname, role=role)
+        new_user = User(email=email_lower, name=nickname, role=role, language=resolve_language(language))
         doc = new_user.dict()
         doc.update({
             "displayName": nickname,
@@ -1891,10 +1958,12 @@ async def sign_in_with_provider(provider: str, subject: str, email: Optional[str
 
 class AppleSignInRequest(BaseModel):
     identity_token: str = Field(..., min_length=20, max_length=5000)
+    language: Optional[Language] = None  # only used when this creates a new account
 
 
 class GoogleSignInRequest(BaseModel):
     id_token: str = Field(..., min_length=20, max_length=5000)
+    language: Optional[Language] = None  # only used when this creates a new account
 
 
 @api_router.post("/auth/apple", response_model=TokenResponse)
@@ -1904,7 +1973,7 @@ async def sign_in_with_apple(request: Request, data: AppleSignInRequest,
     """Sign in or sign up with Apple (identityToken from expo-apple-authentication)."""
     claims = await verify_provider_token(data.identity_token, APPLE_JWKS_URL, (APPLE_ISSUER,), APPLE_AUDIENCES)
     guest = await app_guest_from_credentials(credentials)
-    user, merged = await sign_in_with_provider("apple", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest)
+    user, merged = await sign_in_with_provider("apple", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest, data.language)
     return _token_response(user, merged)
 
 
@@ -1915,14 +1984,14 @@ async def sign_in_with_google(request: Request, data: GoogleSignInRequest,
     """Sign in or sign up with Google (idToken from Google Sign-In)."""
     claims = await verify_provider_token(data.id_token, GOOGLE_JWKS_URL, GOOGLE_ISSUERS, GOOGLE_AUDIENCES)
     guest = await app_guest_from_credentials(credentials)
-    user, merged = await sign_in_with_provider("google", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest)
+    user, merged = await sign_in_with_provider("google", claims["sub"], claims.get("email"), _claim_true(claims.get("email_verified")), guest, data.language)
     return _token_response(user, merged)
 
 
 # ===================== PASSWORD RESET ROUTES =====================
 
-async def send_password_reset_email(email: str, token: str, user_name: str):
-    """Send password reset email using Resend"""
+async def send_password_reset_email(email: str, token: str, user_name: str, lang: str = "en"):
+    """Send password reset email using Resend, in the language of the account"""
     if not RESEND_AVAILABLE:
         logger.warning("resend package not installed - cannot send password reset email")
         return False
@@ -1934,36 +2003,36 @@ async def send_password_reset_email(email: str, token: str, user_name: str):
     # Generate reset link - this would be a deep link or web page in production
     reset_link = f"frikt://reset-password?token={token}"
     
+    t = lambda key, **params: i18n.t(key, lang, **params)
     html_content = f"""
     <!DOCTYPE html>
     <html>
     <head>
         <meta charset="utf-8">
-        <title>Reset Your Password</title>
+        <title>{t("email.reset.heading")}</title>
     </head>
     <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; background-color: #F6F3EE;">
         <div style="background-color: #2B2F36; padding: 20px; text-align: center; border-radius: 8px 8px 0 0;">
             <h1 style="color: #E4572E; margin: 0; font-size: 28px;">FRIKT</h1>
         </div>
         <div style="background-color: white; padding: 30px; border-radius: 0 0 8px 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1);">
-            <h2 style="color: #2B2F36; margin-top: 0;">Reset Your Password</h2>
-            <p style="color: #666; line-height: 1.6;">Hi {user_name},</p>
-            <p style="color: #666; line-height: 1.6;">We received a request to reset your password. Use the code below to reset it:</p>
+            <h2 style="color: #2B2F36; margin-top: 0;">{t("email.reset.heading")}</h2>
+            <p style="color: #666; line-height: 1.6;">{html_escape(t("email.reset.hi", name=user_name))}</p>
+            <p style="color: #666; line-height: 1.6;">{t("email.reset.intro")}</p>
             <div style="background-color: #F6F3EE; padding: 20px; text-align: center; border-radius: 8px; margin: 20px 0;">
                 <span style="font-size: 32px; font-weight: bold; color: #E4572E; letter-spacing: 4px;">{token}</span>
             </div>
-            <p style="color: #666; line-height: 1.6;">This code expires in <strong>1 hour</strong>.</p>
-            <p style="color: #666; line-height: 1.6;">If you didn't request this reset, you can safely ignore this email.</p>
+            <p style="color: #666; line-height: 1.6;">{t("email.reset.expires")}</p>
+            <p style="color: #666; line-height: 1.6;">{t("email.reset.ignore")}</p>
             <hr style="border: none; border-top: 1px solid #eee; margin: 20px 0;">
-            <p style="color: #999; font-size: 12px;">Share frictions. Find patterns.</p>
+            <p style="color: #999; font-size: 12px;">{t("email.tagline")}</p>
         </div>
     </body>
     </html>
     """
     
-    text_content = (f"Hi {user_name},\n\nYour {APP_NAME} password reset code is {token}. "
-                    f"It expires in 1 hour. If you didn't ask for this, ignore this email.")
-    sent, error = await send_email_detailed(email, f"Reset your {APP_NAME} password", html_content, text_content)
+    text_content = t("email.reset.text", name=user_name, app=APP_NAME, token=token)
+    sent, error = await send_email_detailed(email, t("email.reset.subject", app=APP_NAME), html_content, text_content)
     if sent:
         logger.info("Password reset email sent")
     else:
@@ -2027,7 +2096,8 @@ async def forgot_password(request: Request, reset_request: PasswordResetRequest,
     
     # Send email in background
     user_name = user.get("displayName") or user.get("name", "User")
-    background_tasks.add_task(send_password_reset_email, email_lower, reset_code, user_name)
+    background_tasks.add_task(send_password_reset_email, email_lower, reset_code, user_name,
+                              i18n.normalize_language(user.get("language")))
     
     logger.info(f"Password reset token created for user: {user['id']}")
     return forgot_password_reply()
@@ -2129,7 +2199,7 @@ async def get_categories(counts: bool = False):
     """The category list. With ?counts=1 (Categories tab) each category also carries how
     many public frikts it has: the same frikts its category feed shows to everyone."""
     if not counts:
-        return CATEGORIES
+        return [{**c, "name": i18n.category_name(c)} for c in CATEGORIES]
     now = time.time()
     if now - _category_counts_cache["at"] > 60:
         match = {"is_hidden": False, "status": "active", "is_local": {"$ne": True}}
@@ -2146,7 +2216,7 @@ async def get_categories(counts: bool = False):
         _category_counts_cache["data"] = {r["_id"]: r["n"] for r in rows}
         _category_counts_cache["at"] = now
     data = _category_counts_cache["data"]
-    return [{**c, "count": data.get(c["id"], 0)} for c in CATEGORIES]
+    return [{**c, "name": i18n.category_name(c), "count": data.get(c["id"], 0)} for c in CATEGORIES]
 
 # ===================== PROBLEMS ROUTES =====================
 
@@ -2223,6 +2293,7 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
         what_tried=problem_data.what_tried,
         is_local=is_local,
         community_id=local_community_id,
+        language=resolve_language(),  # the language the app was showing when it was written
     )
     
     problem_dict = problem.dict()
@@ -2262,7 +2333,7 @@ async def create_problem(problem_data: ProblemCreate, user: dict = Depends(requi
     
     response = ProblemResponse(
         **problem_dict,
-        category_name=category["name"],
+        category_name=i18n.category_name(category),
         category_color=category["color"]
     )
     
@@ -2346,7 +2417,7 @@ async def update_problem(problem_id: str, update: ProblemUpdate, user: dict = De
     
     return ProblemResponse(
         **updated,
-        category_name=category["name"],
+        category_name=i18n.category_name(category),
         category_color=category["color"]
     )
 
@@ -2610,7 +2681,7 @@ async def get_problems(
         
         results.append(ProblemResponse(
             **p,
-            category_name=category["name"] if category else "",
+            category_name=i18n.category_name(category),
             category_color=category["color"] if category else "#666",
             user_has_related=p["id"] in user_relates,
             user_has_saved=p["id"] in user_saves,
@@ -2699,7 +2770,7 @@ async def get_similar_problems(title: str, limit: int = 3, is_local: bool = Fals
             "title": p["title"],
             "relates_count": p["relates_count"],
             "comments_count": p["comments_count"],
-            "category_name": category["name"] if category else "",
+            "category_name": i18n.category_name(category),
             "category_color": category["color"] if category else "#666",
         })
     
@@ -2742,7 +2813,7 @@ async def get_problem(problem_id: str, user: dict = Depends(get_current_user)):
     
     response = ProblemResponse(
         **problem,
-        category_name=category["name"] if category else "",
+        category_name=i18n.category_name(category),
         category_color=category["color"] if category else "#666",
         user_has_related=user_has_related,
         user_has_saved=user_has_saved,
@@ -2928,19 +2999,20 @@ async def record_relate(problem: dict, user: dict) -> dict:
             )
             
             if should_send_immediate:
-                # First relate - send immediate notification
+                # First relate - send immediate notification (in the owner's language)
+                lang = await user_language(problem["user_id"])
                 notification = Notification(
                     user_id=problem["user_id"],
                     type="new_relate",
                     problem_id=problem_id,
-                    message=f"{public_name(user)} related to your Frikt"
+                    message=i18n.t("notif.relate.message", lang, name=public_name(user))
                 )
                 await db.notifications.insert_one(notification.dict())
                 
                 await send_notification_to_user(
                     problem["user_id"],
-                    "Someone related to your Frikt",
-                    f"{public_name(user)} related to: {problem['title'][:50]}...",
+                    i18n.t("notif.relate.title", lang),
+                    i18n.t("notif.relate.body", lang, name=public_name(user), title=problem['title'][:50]),
                     {"type": "new_relate", "problemId": problem_id}
                 )
             # If not immediate, the batch processor will send later
@@ -3145,19 +3217,20 @@ async def create_comment(comment_data: CommentCreate, user: dict = Depends(requi
             )
             
             if should_send_immediate:
-                # First comment - send immediate notification
+                # First comment - send immediate notification (in the owner's language)
+                lang = await user_language(problem["user_id"])
                 notification = Notification(
                     user_id=problem["user_id"],
                     type="new_comment",
                     problem_id=comment_data.problem_id,
-                    message=f"{public_name(user)} commented on your Frikt"
+                    message=i18n.t("notif.comment.message", lang, name=public_name(user))
                 )
                 await db.notifications.insert_one(notification.dict())
                 
                 await send_notification_to_user(
                     problem["user_id"],
-                    "New comment on your Frikt",
-                    f"{public_name(user)}: {comment_data.content[:50]}...",
+                    i18n.t("notif.comment.title", lang),
+                    i18n.t("notif.comment.body", lang, name=public_name(user), text=comment_data.content[:50]),
                     {"type": "new_comment", "problemId": comment_data.problem_id}
                 )
             # If not immediate, the batch processor will send later
@@ -3220,18 +3293,19 @@ async def create_comment(comment_data: CommentCreate, user: dict = Depends(requi
                 )
                 
                 if should_send:
+                    lang = await user_language(follower_id)
                     notification = Notification(
                         user_id=follower_id,
                         type="new_comment",
                         problem_id=comment_data.problem_id,
-                        message=f"New comment on a Frikt you joined"
+                        message=i18n.t("notif.comment_followed.message", lang)
                     )
                     await db.notifications.insert_one(notification.dict())
                     
                     await send_notification_to_user(
                         follower_id,
-                        "New comment on a Frikt you joined",
-                        f"{public_name(user)}: {comment_data.content[:50]}...",
+                        i18n.t("notif.comment_followed.title", lang),
+                        i18n.t("notif.comment.body", lang, name=public_name(user), text=comment_data.content[:50]),
                         {"type": "new_comment", "problemId": comment_data.problem_id}
                     )
     
@@ -3255,18 +3329,19 @@ async def create_comment(comment_data: CommentCreate, user: dict = Depends(requi
             )
             
             if should_send_reply_notif:
+                lang = await user_language(reply_to_user_id)
                 reply_notification = Notification(
                     user_id=reply_to_user_id,
                     type="comment_reply",
                     problem_id=comment_data.problem_id,
-                    message=f"{public_name(user)} replied to your comment"
+                    message=i18n.t("notif.reply.message", lang, name=public_name(user))
                 )
                 await db.notifications.insert_one(reply_notification.dict())
                 
                 await send_notification_to_user(
                     reply_to_user_id,
-                    "Someone replied to your comment",
-                    f"{public_name(user)}: {comment_data.content[:50]}...",
+                    i18n.t("notif.reply.title", lang),
+                    i18n.t("notif.comment.body", lang, name=public_name(user), text=comment_data.content[:50]),
                     {"type": "comment_reply", "problemId": comment_data.problem_id}
                 )
     
@@ -3552,7 +3627,8 @@ async def get_mission_of_day(date: Optional[str] = None):
     day = d.isoformat()
     posted = await db.problems.count_documents(
         {"mission_id": mission.id, "mission_date": day, "status": "active", "is_hidden": {"$ne": True}})
-    return {**mission.dict(), "id": mission.id, "date": day, "posted_today": posted}
+    theme, prompt = i18n.mission_text(mission.id, mission.theme, mission.prompt)
+    return {**mission.dict(), "theme": theme, "prompt": prompt, "id": mission.id, "date": day, "posted_today": posted}
 
 # ===================== USER STATS =====================
 
@@ -3617,7 +3693,7 @@ async def get_saved_problems(user: dict = Depends(require_auth)):
         category = next((c for c in CATEGORIES if c["id"] == p["category_id"]), None)
         results.append(ProblemResponse(
             **p,
-            category_name=category["name"] if category else "",
+            category_name=i18n.category_name(category),
             category_color=category["color"] if category else "#666",
             user_has_saved=True
         ))
@@ -3633,7 +3709,7 @@ async def get_my_posts(user: dict = Depends(require_auth)):
         category = next((c for c in CATEGORIES if c["id"] == p["category_id"]), None)
         results.append(ProblemResponse(
             **p,
-            category_name=category["name"] if category else "",
+            category_name=i18n.category_name(category),
             category_color=category["color"] if category else "#666"
         ))
     
@@ -3704,7 +3780,7 @@ async def get_user_posts(
             "id": p["id"],
             "title": p["title"],
             "category_id": p.get("category_id"),
-            "category_name": category["name"] if category else "",
+            "category_name": i18n.category_name(category),
             "category_color": category["color"] if category else "#666",
             "relates_count": p.get("relates_count", 0),
             "comments_count": p.get("comments_count", 0),
@@ -3822,10 +3898,11 @@ async def follow_user(user_id: str, user: dict = Depends(require_auth)):
         global_push = not settings or settings.get("push_notifications", True)
         follows_enabled = not settings or settings.get("follows", True)
         if global_push and follows_enabled:
+            lang = await user_language(user_id)
             await send_notification_to_user(
                 user_id,
-                "New follower!",
-                f"{public_name(user)} started following you",
+                i18n.t("notif.follower.title", lang),
+                i18n.t("notif.follower.body", lang, name=public_name(user)),
                 {"type": "new_follower", "userId": user["id"]}
             )
     
@@ -3860,7 +3937,7 @@ async def get_badge_definitions():
     for badge_id, badge_info in BADGES.items():
         definitions.append({
             "badge_id": badge_id,
-            "name": badge_info["name"],
+            "name": badge_texts(badge_id, badge_info)[0],
             "icon": badge_info["icon"],
             "category": badge_info["category"],
             "threshold": badge_info.get("threshold"),
@@ -3898,6 +3975,10 @@ async def update_profile(profile: ProfileUpdate, user: dict = Depends(require_au
     # Handle onboarding_completed flag (can be set independently)
     if profile.onboarding_completed is not None:
         update_data["onboarding_completed"] = profile.onboarding_completed
+
+    # Interface language: the app, push notifications and emails follow it
+    if profile.language is not None:
+        update_data["language"] = profile.language
     
     # Handle displayName update (with validation)
     if profile.displayName is not None:
@@ -3984,6 +4065,7 @@ async def update_profile(profile: ProfileUpdate, user: dict = Depends(require_au
         email=updated_user["email"],
         name=updated_user["name"],
         displayName=updated_user.get("displayName"),
+        generated_name=updated_user.get("generated_name"),
         avatarUrl=updated_user.get("avatarUrl"),
         bio=updated_user.get("bio"),
         city=updated_user.get("city"),
@@ -3992,7 +4074,9 @@ async def update_profile(profile: ProfileUpdate, user: dict = Depends(require_au
         role=updated_user.get("role", "user"),
         status=updated_user.get("status", "active"),
         onboarding_completed=updated_user.get("onboarding_completed", False),
-        followed_categories=updated_user.get("followed_categories", [])
+        followed_categories=updated_user.get("followed_categories", []),
+        is_guest=bool(updated_user.get("is_guest")),
+        language=updated_user.get("language"),
     )
 
 @api_router.post("/users/me/avatar")
@@ -4811,12 +4895,13 @@ async def delete_problem(problem_id: str, admin: dict = Depends(require_admin)):
     
     # Notify the frikt creator
     if problem.get("user_id") and problem["user_id"] != admin["id"]:
+        lang = await user_language(problem["user_id"])
         notification = {
             "id": str(uuid.uuid4()),
             "user_id": problem["user_id"],
             "type": "content_removed",
-            "title": "Frikt removed",
-            "message": f'Your frikt "{problem["title"][:50]}" was removed by FRIKT admin for violating community guidelines.',
+            "title": i18n.t("notif.removed.title", lang),
+            "message": i18n.t("notif.removed.message", lang, title=problem["title"][:50]),
             "data": {},
             "is_read": False,
             "created_at": datetime.utcnow(),
@@ -4824,8 +4909,8 @@ async def delete_problem(problem_id: str, admin: dict = Depends(require_admin)):
         await db.notifications.insert_one(notification)
         await send_notification_to_user(
             problem["user_id"],
-            "Frikt removed",
-            f'Your frikt "{problem["title"][:50]}" was removed for violating community guidelines.'
+            i18n.t("notif.removed.title", lang),
+            i18n.t("notif.removed.body", lang, title=problem["title"][:50])
         )
     
     return {"success": True, "deleted": True}
@@ -4864,19 +4949,20 @@ async def mark_needs_context(problem_id: str, admin: dict = Depends(require_admi
     await db.problems.update_one({"id": problem_id}, {"$set": {"needs_context": True}})
     
     # Notify the author
+    lang = await user_language(problem["user_id"])
     notification = Notification(
         user_id=problem["user_id"],
         type="needs_context",
         problem_id=problem_id,
-        message="Your problem needs more context. Please add more details."
+        message=i18n.t("notif.needs_context.message", lang)
     )
     await db.notifications.insert_one(notification.dict())
     # Also send a push so the user knows immediately
     try:
         await send_notification_to_user(
             problem["user_id"],
-            "Your Frikt needs more context",
-            "Add more details so others can engage with it.",
+            i18n.t("notif.needs_context.title", lang),
+            i18n.t("notif.needs_context.body", lang),
             {"type": "needs_context", "problemId": problem_id}
         )
     except Exception as e:
@@ -4902,6 +4988,8 @@ async def clear_needs_context(problem_id: str, admin: dict = Depends(require_adm
 class BroadcastNotificationRequest(BaseModel):
     title: str
     body: str
+    # Only people using this language (the text is written in one language); empty: everyone
+    language: Optional[Language] = None
 
 @api_router.post("/admin/broadcast-notification")
 async def broadcast_notification(request: BroadcastNotificationRequest, admin: dict = Depends(require_admin)):
@@ -4946,6 +5034,13 @@ async def broadcast_notification(request: BroadcastNotificationRequest, admin: d
     
     # Filter out tokens for users who disabled notifications
     active_tokens = [t for t in all_tokens if t["user_id"] not in disabled_user_ids]
+
+    if request.language:
+        # Only people whose language matches (accounts from before languages count as English)
+        in_language = {u["id"] async for u in db.users.find(
+            {"id": {"$in": list({t["user_id"] for t in active_tokens})}, **community_language_clause(request.language)},
+            {"_id": 0, "id": 1})}
+        active_tokens = [t for t in active_tokens if t["user_id"] in in_language]
     
     if not active_tokens:
         raise HTTPException(status_code=400, detail="No users with push notifications enabled")
@@ -4993,7 +5088,8 @@ async def broadcast_notification(request: BroadcastNotificationRequest, admin: d
         "body": request.body.strip(),
         "sent_at": datetime.utcnow(),
         "recipient_count": recipient_count,
-        "tokens_count": len(tokens_list)
+        "tokens_count": len(tokens_list),
+        "language": request.language,
     }
     await db.broadcast_logs.insert_one(broadcast_log)
     
@@ -5864,7 +5960,13 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
 
         truncated_title = problem_title if len(problem_title) <= 80 else problem_title[:77] + "..."
         community = await db.communities.find_one({"id": community_id}, {"_id": 0, "name": 1})
-        community_name = (community or {}).get("name") or "your community"
+        community_name = (community or {}).get("name")
+        # Each person gets the text in their own language
+        langs = {u["id"]: i18n.normalize_language(u.get("language")) async for u in db.users.find(
+            {"id": {"$in": target_ids}}, {"_id": 0, "id": 1, "language": 1})}
+
+        def name_for(lang):
+            return community_name or i18n.t("notif.local_frikt.default_community", lang)
 
         # Insert in-app notifications so the bell shows them and badge increments
         in_app_notifs = [
@@ -5873,7 +5975,8 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
                 "user_id": uid,
                 "type": "local_new_frikt",
                 "problem_id": problem_id,
-                "message": f"{author_name} posted in {community_name}: {truncated_title}",
+                "message": i18n.t("notif.local_frikt.message", langs.get(uid, "en"), author=author_name,
+                                  community=name_for(langs.get(uid, "en")), title=truncated_title),
                 "is_read": False,
                 "created_at": datetime.utcnow(),
             }
@@ -5887,10 +5990,11 @@ async def notify_local_members_of_new_frikt(community_id: str, problem_id: str, 
         # Send push per user so each gets the right iOS badge count
         for uid in target_ids:
             try:
+                lang = langs.get(uid, "en")
                 await send_notification_to_user(
                     uid,
-                    f"New in {community_name}",
-                    f"{author_name}: {truncated_title}",
+                    i18n.t("notif.local_frikt.title", lang, community=name_for(lang)),
+                    i18n.t("notif.local_frikt.body", lang, author=author_name, title=truncated_title),
                     {"type": "local_new_frikt", "problemId": problem_id}
                 )
             except Exception as e:
@@ -5911,9 +6015,17 @@ async def notify_admins_of_report(target_type: str, target_id: str, reporter_nam
             # Find all admin users
             admin_users = await db.users.find(
                 {"role": "admin"},
-                {"_id": 0, "id": 1}
+                {"_id": 0, "id": 1, "language": 1}
             ).to_list(100)
             admin_ids = [a["id"] for a in admin_users]
+            admin_langs = {a["id"]: i18n.normalize_language(a.get("language")) for a in admin_users}
+
+            def report_text(admin_id):
+                lang = admin_langs.get(admin_id, "en")
+                return i18n.t("notif.report.body", lang, reporter=reporter_name,
+                              target=i18n.t(f"report.target.{target_type}", lang) if f"report.target.{target_type}" in i18n.MESSAGES else target_type,
+                              reason=i18n.t(f"report.reason.{reason}", lang) if f"report.reason.{reason}" in i18n.MESSAGES else reason)
+
             if admin_ids:
                 # Insert in-app notification per admin so the iOS badge
                 # increments correctly and they see it in the bell list.
@@ -5923,7 +6035,7 @@ async def notify_admins_of_report(target_type: str, target_id: str, reporter_nam
                         "user_id": admin_id,
                         "type": "admin_report",
                         "problem_id": target_id if target_type == "problem" else "",
-                        "message": f"{reporter_name} reported a {target_type} ({reason})",
+                        "message": report_text(admin_id),
                         "is_read": False,
                         "created_at": datetime.utcnow(),
                     }
@@ -5939,8 +6051,8 @@ async def notify_admins_of_report(target_type: str, target_id: str, reporter_nam
                     try:
                         await send_notification_to_user(
                             admin_id,
-                            "New report received",
-                            f"{reporter_name} reported a {target_type} ({reason})",
+                            i18n.t("notif.report.title", admin_langs.get(admin_id, "en")),
+                            report_text(admin_id),
                             {"type": "admin_report", "target_type": target_type, "target_id": target_id}
                         )
                     except Exception as e:
@@ -6062,10 +6174,11 @@ async def update_push_settings(
 @api_router.post("/push/test")
 async def test_push_notification(user: dict = Depends(require_auth)):
     """Send a test push notification to the user"""
+    lang = await user_language(user["id"])
     await send_notification_to_user(
         user["id"],
-        "Test Notification",
-        "Push notifications are working! 🎉",
+        i18n.t("notif.test.title", lang),
+        i18n.t("notif.test.body", lang),
         {"type": "test"}
     )
     return {"success": True, "message": "Test notification sent"}
@@ -6100,13 +6213,15 @@ async def submit_feedback(feedback_data: FeedbackCreate, user: dict = Depends(re
     await db.feedbacks.insert_one(feedback.dict())
     
     # Send push notification to all admin users
-    admin_users = await db.users.find({"role": "admin"}, {"id": 1}).to_list(100)
+    admin_users = await db.users.find({"role": "admin"}, {"id": 1, "language": 1}).to_list(100)
     for admin in admin_users:
         if admin["id"] != user["id"]:  # Don't notify if admin sends feedback to themselves
+            lang = i18n.normalize_language(admin.get("language"))
+            sender = user.get('displayName') or user['name']
             await send_notification_to_user(
                 admin["id"],
-                "New Feedback Received",
-                f"From {user.get('displayName') or user['name']}: {feedback_data.message[:60]}...",
+                i18n.t("notif.feedback.title", lang),
+                i18n.t("notif.feedback.body", lang, name=sender, text=feedback_data.message[:60]),
                 {"type": "new_feedback", "feedbackId": feedback.id}
             )
             # Also create in-app notification
@@ -6114,7 +6229,7 @@ async def submit_feedback(feedback_data: FeedbackCreate, user: dict = Depends(re
                 user_id=admin["id"],
                 type="new_feedback",
                 problem_id=feedback.id,  # Repurpose this field for feedback ID
-                message=f"New feedback from {user.get('displayName') or user['name']}"
+                message=i18n.t("notif.feedback.message", lang, name=sender)
             )
             await db.notifications.insert_one(notification.dict())
     
@@ -6281,7 +6396,16 @@ def public_community(community: Optional[dict]) -> Optional[dict]:
     result["visibility"] = community.get("visibility") or "private"
     result["requires_code"] = community_requires_code(community)
     result["read_mode"] = community.get("read_mode") or "everyone"
+    # Communities created before languages existed are English
+    result["language"] = i18n.normalize_language(community.get("language"))
     return result
+
+
+def community_language_clause(language: str) -> dict:
+    """Mongo filter for communities in a language (the old ones without the field count as English)."""
+    if language == i18n.DEFAULT_LANGUAGE:
+        return {"$or": [{"language": language}, {"language": {"$exists": False}}, {"language": None}]}
+    return {"language": language}
 
 
 def owner_community(community: dict) -> dict:
@@ -6462,7 +6586,8 @@ async def popular_communities(limit: int = 20):
 
 
 @api_router.get("/communities")
-async def list_communities(search: Optional[str] = None, user: Optional[dict] = Depends(get_current_user)):
+async def list_communities(search: Optional[str] = None, language: Optional[Language] = None,
+                           user: Optional[dict] = Depends(get_current_user)):
     """List public communities plus, for someone with a session, the ones they accessed or own,
     with stats. Without a session (just looking around) only the public ones."""
     accessed_ids = [
@@ -6475,6 +6600,8 @@ async def list_communities(search: Optional[str] = None, user: Optional[dict] = 
     ]}
     if search:
         query["name"] = {"$regex": safe_regex(search), "$options": "i"}
+    if language:
+        query = {"$and": [query, community_language_clause(language)]}
 
     communities = await db.communities.find(query, {"_id": 0}).sort("name", 1).to_list(100)
 
@@ -6496,6 +6623,7 @@ class CommunityCreate(BaseModel):
     prompt: Optional[str] = Field(None, max_length=90)
     access_code: Optional[str] = Field(None, max_length=32)  # private only; generated if empty
     owner_email: Optional[EmailStr] = None  # contact email; defaults to the account email
+    language: Optional[Language] = None  # defaults to the owner's language
 
 
 class CommunityUpdate(BaseModel):
@@ -6507,6 +6635,7 @@ class CommunityUpdate(BaseModel):
     prompt: Optional[str] = Field(None, max_length=90)
     access_code: Optional[str] = Field(None, max_length=32)
     owner_email: Optional[EmailStr] = None
+    language: Optional[Language] = None
 
 
 class CommunityAccessRequest(BaseModel):
@@ -6591,8 +6720,9 @@ async def owned_communities(user: dict = Depends(require_auth)):
 
 @api_router.get("/communities/explore")
 async def explore_communities(search: Optional[str] = None, limit: int = 30, skip: int = 0,
-                              user: dict = Depends(get_current_user)):
-    """Public communities only (unlisted and private never appear here)."""
+                              language: Optional[Language] = None, user: dict = Depends(get_current_user)):
+    """Public communities only (unlisted and private never appear here). ?language=es keeps only
+    that language; without it, everything is listed with the language of the person asking first."""
     limit = max(1, min(limit, 50))
     query = {"visibility": "public"}
     if search and search.strip():
@@ -6600,10 +6730,14 @@ async def explore_communities(search: Optional[str] = None, limit: int = 30, ski
             {"name": {"$regex": safe_regex(search), "$options": "i"}},
             {"description": {"$regex": safe_regex(search), "$options": "i"}},
         ]
+    if language:
+        query = {"$and": [query, community_language_clause(language)]}
     communities = await db.communities.find(query, {"_id": 0}).to_list(500)
     for c in communities:
         await community_stats(c)
-    communities.sort(key=lambda c: (c["member_count"] + c["frikt_count"]), reverse=True)
+    mine = i18n.current_language()
+    communities.sort(key=lambda c: (i18n.normalize_language(c.get("language")) == mine,
+                                    c["member_count"] + c["frikt_count"]), reverse=True)
     accessed = set()
     if user:
         accessed = {m["community_id"] async for m in db.community_members.find({"user_id": user["id"]}, {"_id": 0, "community_id": 1})}
@@ -6622,7 +6756,7 @@ async def slug_available(slug: str, user: dict = Depends(require_auth)):
     error = validate_slug(normalized)
     if not error and await slug_in_use(normalized):
         error = "This link is already taken"
-    return {"slug": normalized, "available": error is None, "reason": error}
+    return {"slug": normalized, "available": error is None, "reason": i18n.translate_error(error) if error else None}
 
 
 @api_router.get("/communities/by-slug/{slug}")
@@ -6711,6 +6845,7 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         owner_email=owner_email,
         read_mode=read_mode,
         prompt=prompt,
+        language=i18n.normalize_language(data.language or user.get("language")),
     )
     doc = community.dict()
     try:
@@ -6730,6 +6865,8 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
     """Edit a community (owner or admin)."""
     community = await get_owned_community_or_403(community_id, user)
     updates = {}
+    if data.language is not None:
+        updates["language"] = data.language
     if data.name is not None:
         name = data.name.strip()
         check_profanity(name)
@@ -7152,7 +7289,7 @@ async def generate_guest_name() -> str:
     return f"{secrets.choice(GUEST_NAME_WORDS)}{secrets.randbelow(900000) + 100000}"
 
 
-async def create_guest_user(source: str = "web") -> dict:
+async def create_guest_user(source: str = "web", language: Optional[str] = None) -> dict:
     name = await generate_guest_name()
     guest_id = str(uuid.uuid4())
     guest = {
@@ -7164,6 +7301,7 @@ async def create_guest_user(source: str = "web") -> dict:
         "normalizedDisplayName": name.lower(),
         "generated_name": name,
         "created_via": source,  # "web" | "app"
+        "language": resolve_language(language),  # what the app/website was showing at that moment
         "is_guest": True,
         "role": "user",
         "status": "active",
@@ -7276,9 +7414,15 @@ def require_web_access(request: Request, community: dict):
 WEB_CATEGORIES = {c["id"]: {"id": c["id"], "name": c["name"], "color": c["color"]} for c in CATEGORIES if c["id"] != "local"}
 
 
+def web_category(category_id: Optional[str]) -> Optional[dict]:
+    """The website's category chip for a frikt, named in the language the website is showing."""
+    found = WEB_CATEGORIES.get(category_id)
+    return {**found, "name": i18n.category_name(found)} if found else None
+
+
 def web_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
     return {
-        "category": WEB_CATEGORIES.get(problem.get("category_id")),
+        "category": web_category(problem.get("category_id")),
         "id": problem["id"],
         "title": problem["title"],
         "created_at": problem["created_at"],
@@ -7313,6 +7457,8 @@ async def web_get_community(slug: str, request: Request):
         "name": community["name"],
         "avatar_url": community.get("avatar_url"),
         "requires_code": community_requires_code(community),
+        # The website opens the page in this language for people who haven't picked one
+        "language": i18n.normalize_language(community.get("language")),
     }
     if not web_can_read(request, community):
         return {**base, "unlocked": False}
@@ -7434,6 +7580,7 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
         is_local=True,
         community_id=community["id"],
         source="web",
+        language=resolve_language(),  # the language the website was showing
     )
     problem_dict = problem.dict()
     problem_dict["signal_score"] = calculate_signal_score(problem_dict)
@@ -7558,7 +7705,8 @@ async def web_report_frikt(problem_id: str, data: WebReportRequest, request: Req
             await db.notifications.insert_one({
                 "id": str(uuid.uuid4()), "user_id": owner_id, "type": "community_report",
                 "problem_id": problem_id, "is_read": False, "created_at": datetime.utcnow(),
-                "message": f"Someone reported a frikt in {community.get('name')}: {title}",
+                "message": i18n.t("notif.community_report.message", await user_language(owner_id),
+                                  community=community.get("name"), title=title),
             })
     return {"reported": True, "guest_token": new_token, "guest_name": guest["displayName"]}
 
@@ -7619,7 +7767,7 @@ class WebGlobalFriktCreate(BaseModel):
 
 def web_global_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
     item = web_frikt(problem, guest, related_ids)
-    item["category"] = WEB_CATEGORIES.get(problem.get("category_id")) or WEB_CATEGORIES.get("other")
+    item["category"] = web_category(problem.get("category_id")) or web_category("other")
     return item
 
 
@@ -7837,16 +7985,18 @@ async def web_notify_subscribe(data: WebNotifyRequest, request: Request,
     except HTTPException:
         raise HTTPException(status_code=429, detail="We already sent a confirmation to that address. Check your inbox and spam folder.")
     token = secrets.token_urlsafe(24)
+    # Emails to this person (this one and the daily digest) are in the language the website is showing now
+    lang = i18n.current_language()
     await db.users.update_one({"id": guest["id"]}, {"$set": {
         "notify_email_pending": email, "notify_confirm_hash": _token_hash(token),
-        "notify_confirm_expires": datetime.utcnow() + timedelta(days=3)}})
+        "notify_confirm_expires": datetime.utcnow() + timedelta(days=3), "language": lang}})
     link = f"{WEB_BASE_URL}/notify?confirm={token}"
-    html = email_layout("Confirm your email", f"""
-<h1 style="font-size:22px;margin:0 0 10px">One tap to get updates</h1>
-<p style="line-height:1.6;color:#5F5A55;margin:0 0 20px">Confirm and we'll email you when people relate to or comment on what you posted on Frikt, at most once a day.</p>
-{email_button(link, "Confirm my email")}""", "If you didn't ask for this, ignore this email and nothing will be sent.")
-    sent = await send_email(email, "Confirm to get updates from Frikt", html,
-                            f"Confirm to get updates about what you posted on Frikt: {link}")
+    html = email_layout(i18n.t("email.confirm.title", lang), f"""
+<h1 style="font-size:22px;margin:0 0 10px">{i18n.t("email.confirm.heading", lang)}</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 20px">{i18n.t("email.confirm.body", lang)}</p>
+{email_button(link, i18n.t("email.confirm.button", lang))}""", i18n.t("email.confirm.footer", lang))
+    sent = await send_email(email, i18n.t("email.confirm.subject", lang), html,
+                            i18n.t("email.confirm.text", lang, link=link))
     if not sent:
         raise HTTPException(status_code=503, detail="We couldn't send the email. Try again later.")
     return {"sent": True, "email": mask_email(email)}
@@ -7901,26 +8051,28 @@ async def send_guest_digests():
                 continue
             slugs = {c["id"]: c.get("slug") async for c in db.communities.find(
                 {"id": {"$in": list({p.get("community_id") for p in problems if p.get("community_id")})}}, {"_id": 0, "id": 1, "slug": 1})}
+            lang = i18n.normalize_language(g.get("language"))
             parts = []
             if relates:
-                parts.append(f"{relates} {'person related' if relates == 1 else 'people related'}")
+                parts.append(i18n.t_n("email.digest.relates", relates, lang))
             if comments:
-                parts.append(f"{comments} new {'comment' if comments == 1 else 'comments'}")
-            summary = " and ".join(parts)
+                parts.append(i18n.t_n("email.digest.comments", comments, lang))
+            summary = i18n.t("email.digest.and", lang).join(parts)
             items = "".join(
                 f'<p style="margin:0 0 10px"><a href="{html_escape(frikt_web_url(p, slugs))}" style="color:#1E1E1E;font-weight:700">'
                 f'{html_escape(p["title"])}</a></p>' for p in problems[:5])
             claim = f"{WEB_BASE_URL}/claim/{create_purpose_token(g['id'], 'claim', days=30)}"
             unsub = f"{WEB_BASE_URL}/notify?unsubscribe={create_purpose_token(g['id'], 'unsubscribe')}"
-            html = email_layout("Updates on what you posted", f"""
-<h1 style="font-size:22px;margin:0 0 10px">{html_escape(summary)} on what you posted</h1>
-<p style="line-height:1.6;color:#5F5A55;margin:0 0 18px">See who feels the same:</p>
+            html = email_layout(i18n.t("email.digest.title", lang), f"""
+<h1 style="font-size:22px;margin:0 0 10px">{i18n.t("email.digest.heading", lang, summary=html_escape(summary))}</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 18px">{i18n.t("email.digest.see", lang)}</p>
 {items}
-<p style="line-height:1.6;color:#5F5A55;margin:22px 0 14px">Get the Frikt app to reply and get told right away. Your frikts come with you:</p>
-{email_button(claim, "Keep my frikts in the app")}""",
-                f'You get this because you asked for updates on frikt.com. <a href="{html_escape(unsub)}" style="color:#8F8A84">Unsubscribe</a>')
-            sent = await send_email(g["notify_email"], f"{summary.capitalize()} on Frikt", html,
-                                    f"{summary} on what you posted on Frikt. {frikt_web_url(problems[0], slugs)}\nUnsubscribe: {unsub}")
+<p style="line-height:1.6;color:#5F5A55;margin:22px 0 14px">{i18n.t("email.digest.pitch", lang)}</p>
+{email_button(claim, i18n.t("email.digest.button", lang))}""",
+                f'{i18n.t("email.digest.footer", lang)} <a href="{html_escape(unsub)}" style="color:#8F8A84">{i18n.t("email.unsubscribe", lang)}</a>')
+            sent = await send_email(g["notify_email"], i18n.t("email.digest.subject", lang, summary=i18n.cap_first(summary)), html,
+                                    i18n.t("email.digest.text", lang, summary=summary, url=frikt_web_url(problems[0], slugs))
+                                    + f"\n{i18n.t('email.unsubscribe_text', lang)}: {unsub}")
             if sent:
                 await db.users.update_one({"id": g["id"]}, {"$set": {"notify_last_digest_at": datetime.utcnow()}})
         except Exception as e:
@@ -8108,25 +8260,26 @@ async def send_weekly_owner_summaries():
                 continue
             top = sorted(frikts, key=lambda p: -(p.get("relates_count") or 0))[:3]
             n = len(frikts)
-            message = f"This week in {c['name']}: {n} new {'frikt' if n == 1 else 'frikts'}. Most related: “{top[0]['title'][:70]}”"
+            lang = await user_language(c["owner_user_id"])  # the owner reads it: push, bell and email in their language
+            message = i18n.t_n("notif.weekly.message", n, lang, community=c['name'], title=top[0]['title'][:70])
             await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": c["owner_user_id"], "type": "weekly_summary",
                                                "problem_id": top[0]["id"], "message": message, "is_read": False, "created_at": now})
             settings = await db.notification_settings.find_one({"user_id": c["owner_user_id"]}) or {}
             if settings.get("push_notifications") is not False:
-                await send_notification_to_user(c["owner_user_id"], f"Your week in {c['name']}", message,
+                await send_notification_to_user(c["owner_user_id"], i18n.t("notif.weekly.title", lang, community=c['name']), message,
                                                 {"type": "weekly_summary", "communityId": c["id"]})
             owner = await db.users.find_one({"id": c["owner_user_id"]}, {"_id": 0, "email": 1, "is_guest": 1})
             email = c.get("owner_email") or (owner or {}).get("email")
             if email and not (owner or {}).get("is_guest") and email_enabled():
                 items = "".join(f'<p style="margin:0 0 10px"><b>{html_escape(p["title"])}</b> '
-                                f'<span style="color:#D24E2B">{p.get("relates_count", 0)} relate</span></p>' for p in top)
-                html = email_layout(f"Your week in {c['name']}", f"""
-<h1 style="font-size:22px;margin:0 0 6px">Your week in {html_escape(c['name'])}</h1>
-<p style="color:#5F5A55;margin:0 0 18px">{n} new {'frikt' if n == 1 else 'frikts'}. What people related to most:</p>
+                                f'<span style="color:#D24E2B">{i18n.t_n("email.relates", p.get("relates_count", 0) or 0, lang)}</span></p>' for p in top)
+                html = email_layout(i18n.t("email.owner.title", lang, community=c['name']), f"""
+<h1 style="font-size:22px;margin:0 0 6px">{i18n.t("email.owner.title", lang, community=html_escape(c['name']))}</h1>
+<p style="color:#5F5A55;margin:0 0 18px">{i18n.t_n("email.owner.counts", n, lang)}</p>
 {items}
-<p style="color:#5F5A55;margin:18px 0 0">See everything in Insights, in the Frikt app.</p>""",
-                    "You get this weekly because you run this community on Frikt.")
-                await send_email(email, f"Your week in {c['name']}: {n} new frikts", html, message)
+<p style="color:#5F5A55;margin:18px 0 0">{i18n.t("email.owner.insights", lang)}</p>""",
+                    i18n.t("email.owner.footer", lang))
+                await send_email(email, i18n.t("email.owner.subject", lang, community=c['name'], n=n), html, message)
         except Exception as e:
             logger.error(f"Weekly summary failed for {c.get('id')}: {e}")
 
@@ -8170,7 +8323,9 @@ async def send_day_one_reminders():
             stats = await db.user_stats.find_one({"user_id": uid}, {"_id": 0, "last_visit_date": 1}) or {}
             if stats.get("last_visit_date") == today:
                 continue  # already here today
-            await send_notification_to_user(uid, f"Today's theme: {mission.theme}", mission.prompt, {"type": "daily_theme"})
+            lang = await user_language(uid)
+            theme, prompt = i18n.mission_text(mission.id, mission.theme, mission.prompt, lang)
+            await send_notification_to_user(uid, i18n.t("notif.theme.title", lang, theme=theme), prompt, {"type": "daily_theme"})
         except Exception as e:
             logger.error(f"Day-one reminder failed for {uid}: {e}")
 
@@ -8222,30 +8377,34 @@ async def send_weekly_user_digests(batch: int = WEEKLY_EMAIL_BATCH):
             if ids:
                 relates = await db.relates.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": uid}, "created_at": {"$gt": week_ago}})
                 comments = await db.comments.count_documents({"problem_id": {"$in": ids}, "user_id": {"$ne": uid}, "status": "active", "created_at": {"$gt": week_ago}})
-            others = [t for t in top_all if t["user_id"] != uid][:3]
+            others = [top for top in top_all if top["user_id"] != uid][:3]
             if relates + comments == 0 and not others:
                 continue  # nothing worth an email this week
+            lang = i18n.normalize_language(person.get("language"))
             parts = []
             if relates:
-                parts.append(f"{relates} {'person related' if relates == 1 else 'people related'}")
+                parts.append(i18n.t_n("email.digest.relates", relates, lang))
             if comments:
-                parts.append(f"{comments} new {'comment' if comments == 1 else 'comments'}")
-            summary = " and ".join(parts)
+                parts.append(i18n.t_n("email.digest.comments", comments, lang))
+            summary = i18n.t("email.digest.and", lang).join(parts)
             unsub = f"{WEB_BASE_URL}/notify?unsubscribe={create_purpose_token(uid, 'unsubscribe')}"
-            intro = (f'<h1 style="font-size:22px;margin:0 0 10px">{html_escape(summary.capitalize())} on what you posted</h1>'
-                     if summary else '<h1 style="font-size:22px;margin:0 0 10px">What people related to this week</h1>')
+            theme, prompt = i18n.mission_text(mission.id, mission.theme, mission.prompt, lang)
+            intro = (f'<h1 style="font-size:22px;margin:0 0 10px">{i18n.t("email.digest.heading", lang, summary=html_escape(i18n.cap_first(summary)))}</h1>'
+                     if summary else f'<h1 style="font-size:22px;margin:0 0 10px">{i18n.t("email.weekly.heading_top", lang)}</h1>')
             top_items = "".join(
-                f'<p style="margin:0 0 10px"><b>{html_escape(t["title"])}</b> '
-                f'<span style="color:#D24E2B">{t.get("relates_count", 0)} relate</span></p>' for t in others)
-            html = email_layout("Your week on Frikt", f"""
+                f'<p style="margin:0 0 10px"><b>{html_escape(top["title"])}</b> '
+                f'<span style="color:#D24E2B">{i18n.t_n("email.relates", top.get("relates_count", 0) or 0, lang)}</span></p>' for top in others)
+            html = email_layout(i18n.t("email.weekly.title", lang), f"""
 {intro}
-{('<p style="line-height:1.6;color:#5F5A55;margin:0 0 8px">Top frikts this week:</p>' + top_items) if top_items else ''}
-<p style="line-height:1.6;color:#5F5A55;margin:18px 0 6px">Today's theme: <b>{html_escape(mission.theme)}</b>. {html_escape(mission.prompt)}</p>
-<p style="margin:18px 0 0">{email_button(WEB_BASE_URL, "Open Frikt")}</p>
-<p style="line-height:1.6;color:#8F8A84;font-size:13px;margin:18px 0 0">Turn on notifications in the app (Settings) to hear about this right away.</p>""",
-                f'You get this about once a week because you have a Frikt account and notifications are off. <a href="{html_escape(unsub)}" style="color:#8F8A84">Unsubscribe</a>')
-            subject = f"{summary.capitalize()} on Frikt" if summary else "Top frikts this week on Frikt"
-            text = f"{summary or 'Top frikts this week'}. Open Frikt: {WEB_BASE_URL}\nUnsubscribe: {unsub}"
+{(f'<p style="line-height:1.6;color:#5F5A55;margin:0 0 8px">{i18n.t("email.weekly.top_label", lang)}</p>' + top_items) if top_items else ''}
+<p style="line-height:1.6;color:#5F5A55;margin:18px 0 6px">{i18n.t("theme.today", lang)}: <b>{html_escape(theme)}</b>. {html_escape(prompt)}</p>
+<p style="margin:18px 0 0">{email_button(WEB_BASE_URL, i18n.t("email.weekly.button", lang))}</p>
+<p style="line-height:1.6;color:#8F8A84;font-size:13px;margin:18px 0 0">{i18n.t("email.weekly.hint", lang)}</p>""",
+                f'{i18n.t("email.weekly.footer", lang)} <a href="{html_escape(unsub)}" style="color:#8F8A84">{i18n.t("email.unsubscribe", lang)}</a>')
+            subject = (i18n.t("email.digest.subject", lang, summary=i18n.cap_first(summary)) if summary
+                       else i18n.t("email.weekly.subject_top", lang))
+            text = (i18n.t("email.weekly.text", lang, summary=summary or i18n.t("email.weekly.text_top", lang), url=WEB_BASE_URL)
+                    + f"\n{i18n.t('email.unsubscribe_text', lang)}: {unsub}")
             if await send_email(person["email"], subject, html, text, unsubscribe_url=unsub):
                 sent_count += 1
                 await db.users.update_one({"id": uid}, {"$set": {"weekly_digest_at": now}})
@@ -8743,6 +8902,10 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Reads Accept-Language so error messages, badges, categories and the daily theme come back in
+# the language the app or website is showing
+app.add_middleware(i18n.LanguageMiddleware)
 
 
 async def migrate_communities_v2():
