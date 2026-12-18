@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
+import { dateFnsLocale } from '@/src/i18n/dates';
 import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import { colors, fonts} from '@/src/theme/colors';
 import { api } from '@/src/services/api';
@@ -21,8 +22,10 @@ import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { EmptyState, ErrorState } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
 import { iconColors } from '@/src/theme/tokens';
+import { useTranslation } from 'react-i18next';
 
 export default function Notifications() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [notifications, setNotifications] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -40,7 +43,7 @@ export default function Notifications() {
       setNotifications(data.notifications);
     } catch (error) {
       console.error('Error loading notifications:', error);
-      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      if (refresh) showToast(t('notifications.couldntRefreshCheckYourConnection'), true);
       else setHasError(true);
     } finally {
       setIsLoading(false);
@@ -105,7 +108,7 @@ export default function Notifications() {
 
   const renderNotification = ({ item, index }: { item: any; index: number }) => {
     const icon = getIcon(item.type);
-    const timeAgo = formatDistanceToNow(parseUTCDate(item.created_at), { addSuffix: true });
+    const timeAgo = formatDistanceToNow(parseUTCDate(item.created_at), { addSuffix: true, locale: dateFnsLocale() });
     const first = index === 0;
     const last = index === notifications.length - 1;
 
@@ -128,7 +131,7 @@ export default function Notifications() {
         onPress={handlePress}
         activeOpacity={0.6}
         accessibilityRole="button"
-        accessibilityLabel={`${item.is_read ? '' : 'Unread. '}${item.message}, ${timeAgo}`}
+        accessibilityLabel={`${item.is_read ? '' : t('notifications.unreadPrefix')}${item.message}, ${timeAgo}`}
       >
         <View style={[styles.iconCircle, { backgroundColor: icon.bg }]}>
           <Ionicons name={icon.name as any} size={17} color="#FFFFFF" />
@@ -145,8 +148,8 @@ export default function Notifications() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="Notifications" />
-        <View style={styles.skeleton} accessibilityLabel="Loading" accessible>
+        <ScreenHeader title={t('notifications.notifications')} />
+        <View style={styles.skeleton} accessibilityLabel={t('common.loading')} accessible>
           {[0, 1, 2, 3].map((i) => (
             <View key={i} style={styles.skeletonRow}>
               <View style={[styles.iconCircle, { backgroundColor: colors.fill }]} />
@@ -163,7 +166,7 @@ export default function Notifications() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Notifications" />
+      <ScreenHeader title={t('notifications.notifications')} />
 
       <FlatList
         data={notifications}
@@ -184,11 +187,11 @@ export default function Notifications() {
         }
         ListEmptyComponent={
           hasError ? (
-            <ErrorState title="Couldn't load notifications" onRetry={() => loadNotifications()} />
+            <ErrorState title={t('notifications.couldntLoadNotifications')} onRetry={() => loadNotifications()} />
           ) : (
             <EmptyState
-              title="No notifications yet"
-              message="Relates, comments and replies to your Frikts show up here."
+              title={t('notifications.noNotificationsYet')}
+              message={t('notifications.relatesCommentsAndRepliesTo')}
             />
           )
         }

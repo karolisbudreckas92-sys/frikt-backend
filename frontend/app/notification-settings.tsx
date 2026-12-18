@@ -22,8 +22,10 @@ import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
 import Button from '@/src/components/ui/Button';
 import { iconColors } from '@/src/theme/tokens';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 export default function NotificationSettings() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { isGuest } = useAuth();
   const [isLoading, setIsLoading] = useState(true);
@@ -95,7 +97,7 @@ export default function NotificationSettings() {
       console.error('Error saving settings:', error);
       // Revert on error
       setSettings(settings);
-      showToast("Couldn't save. Check your connection and try again.", true);
+      showToast(t('settings.notifications.couldntSaveCheckYourConnection'), true);
     } finally {
       setIsSaving(false);
     }
@@ -104,7 +106,7 @@ export default function NotificationSettings() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="Notification Settings" />
+        <ScreenHeader title={t('settings.notifications.notificationSettings')} />
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={colors.coral} />
         </View>
@@ -115,7 +117,7 @@ export default function NotificationSettings() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <ScreenHeader
-        title="Notification Settings"
+        title={t('settings.notifications.notificationSettings')}
         right={isSaving ? <ActivityIndicator size="small" color={colors.coral} /> : null}
       />
 
@@ -123,20 +125,20 @@ export default function NotificationSettings() {
         {pushEnabled ? (
           <Group style={{ marginTop: 4 }}>
             <Row
-              title="Notifications Are On"
-              subtitle="You'll get notifications on this device."
+              title={t('settings.notifications.notificationsAreOn')}
+              subtitle={t('settings.notifications.youllGetNotificationsOnThis')}
               icon="notifications"
               iconBg={iconColors.green}
             />
           </Group>
         ) : (
           <View style={styles.statusCard}>
-            <Text style={styles.statusTitle}>Notifications Are Off on This Device</Text>
+            <Text style={styles.statusTitle}>{t('settings.notifications.notificationsAreOffOnThis')}</Text>
             <Text style={styles.statusText}>
-              Turn them on to hear when people relate to or comment on your Frikts.
+              {t('settings.notifications.turnThemOnToHear')}
             </Text>
             <Button
-              title="Turn On Notifications"
+              title={t('settings.notifications.turnOnNotifications')}
               size="medium"
               onPress={async () => {
                 const ok = await enablePushNotifications();
@@ -149,17 +151,17 @@ export default function NotificationSettings() {
           </View>
         )}
 
-        <SectionHeader title="Push Notifications" />
+        <SectionHeader title={t('settings.notifications.pushNotifications')} />
         <Group>
           <Row
-            title="Allow Notifications"
-            subtitle="Turn all FRIKT notifications on or off."
+            title={t('settings.notifications.allowNotifications')}
+            subtitle={t('settings.notifications.turnAllFriktNotificationsOn')}
             switchValue={settings.pushNotifications}
             onSwitch={(value) => handleToggle('pushNotifications', value)}
           />
           <Row
-            title="Daily Theme Reminder"
-            subtitle="A nudge with today's theme the day after you join"
+            title={t('settings.notifications.dailyThemeReminder')}
+            subtitle={t('settings.notifications.aNudgeWithTodaysTheme')}
             icon="sunny"
             iconBg={iconColors.amber}
             switchValue={settings.reminders}
@@ -169,11 +171,11 @@ export default function NotificationSettings() {
           />
         </Group>
 
-        <SectionHeader title="Your Frikts" />
+        <SectionHeader title={t('settings.notifications.yourFrikts')} />
         <Group style={!settings.pushNotifications ? styles.disabled : undefined}>
           <Row
-            title="New Comments"
-            subtitle="When someone comments on your Frikt"
+            title={t('settings.notifications.newComments')}
+            subtitle={t('settings.notifications.whenSomeoneCommentsOnYour')}
             icon="chatbubble"
             iconBg={iconColors.blue}
             switchValue={settings.newComments}
@@ -181,8 +183,8 @@ export default function NotificationSettings() {
             switchDisabled={!settings.pushNotifications}
           />
           <Row
-            title="New Relates"
-            subtitle="When someone relates to your Frikt"
+            title={t('settings.notifications.newRelates')}
+            subtitle={t('settings.notifications.whenSomeoneRelatesToYour')}
             icon="heart"
             iconBg={colors.button}
             switchValue={settings.newRelates}
@@ -190,8 +192,8 @@ export default function NotificationSettings() {
             switchDisabled={!settings.pushNotifications}
           />
           <Row
-            title="Comment Replies"
-            subtitle="When someone replies to your comment"
+            title={t('settings.notifications.commentReplies')}
+            subtitle={t('settings.notifications.whenSomeoneRepliesToYour')}
             icon="arrow-undo"
             iconBg={iconColors.blue}
             switchValue={settings.commentReplies}
@@ -199,8 +201,8 @@ export default function NotificationSettings() {
             switchDisabled={!settings.pushNotifications}
           />
           <Row
-            title="New Followers"
-            subtitle="When someone follows you"
+            title={t('settings.notifications.newFollowers')}
+            subtitle={t('settings.notifications.whenSomeoneFollowsYou')}
             icon="person-add"
             iconBg={iconColors.purple}
             switchValue={settings.follows}
@@ -208,8 +210,8 @@ export default function NotificationSettings() {
             switchDisabled={!settings.pushNotifications}
           />
           <Row
-            title="Trending Updates"
-            subtitle="When your Frikt starts trending"
+            title={t('settings.notifications.trendingUpdates')}
+            subtitle={t('settings.notifications.whenYourFriktStartsTrending')}
             icon="trending-up"
             iconBg={colors.button}
             switchValue={settings.trending}
@@ -218,11 +220,11 @@ export default function NotificationSettings() {
           />
         </Group>
 
-        <SectionHeader title="Communities" />
+        <SectionHeader title={t('settings.notifications.communities')} />
         <Group style={!settings.pushNotifications ? styles.disabled : undefined}>
           <Row
-            title="Communities You Run"
-            subtitle="When someone posts a new Frikt in a community you created"
+            title={t('settings.notifications.communitiesYouRun')}
+            subtitle={t('settings.notifications.whenSomeonePostsANew')}
             icon="people"
             iconBg={iconColors.green}
             switchValue={settings.localNewFrikts}
@@ -231,8 +233,8 @@ export default function NotificationSettings() {
             testID="toggle-local-new-frikts"
           />
           <Row
-            title="Communities You Joined"
-            subtitle="Every new Frikt in communities you're part of. Off by default so busy communities don't flood you."
+            title={t('settings.notifications.communitiesYouJoined')}
+            subtitle={t('settings.notifications.everyNewFriktInCommunities')}
             icon="people-outline"
             iconBg={iconColors.green}
             switchValue={settings.communityNewFrikts}
@@ -244,11 +246,11 @@ export default function NotificationSettings() {
 
         {!isGuest ? (
           <>
-            <SectionHeader title="Email" />
+            <SectionHeader title={t('settings.notifications.email')} />
             <Group>
               <Row
-                title="Weekly Email"
-                subtitle="What happened on your Frikts this week. Only sent if notifications are off on all your devices."
+                title={t('settings.notifications.weeklyEmail')}
+                subtitle={t('settings.notifications.whatHappenedOnYourFrikts')}
                 icon="mail"
                 iconBg={iconColors.blue}
                 switchValue={settings.emailUpdates}
@@ -257,15 +259,15 @@ export default function NotificationSettings() {
               />
             </Group>
             <Text style={styles.footerText}>
-              Every email also has an unsubscribe link at the bottom. Emails about your password are always sent.
+              {t('settings.notifications.everyEmailAlsoHasAn')}
             </Text>
           </>
         ) : null}
 
         <Text style={styles.footerText}>
           {settings.pushNotifications
-            ? 'Notifications are sent to this device for the types you turn on.'
-            : 'All notifications are off. Turn on Allow Notifications to get alerts again.'}
+            ? t('settings.notifications.notificationsAreSentToThis')
+            : t('settings.notifications.allNotificationsAreOffTurn')}
         </Text>
       </ScrollView>
     </SafeAreaView>

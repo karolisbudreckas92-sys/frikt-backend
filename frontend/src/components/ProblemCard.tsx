@@ -6,6 +6,7 @@ import { formatTimeAgo } from '../utils/formatTimeAgo';
 import CategoryChip from './ui/CategoryChip';
 import { tapHaptic } from '../services/haptics';
 import { useAuth } from '../context/AuthContext';
+import { useTranslation } from 'react-i18next';
 
 interface Problem {
   id: string;
@@ -36,6 +37,7 @@ interface ProblemCardProps {
 
 /** Feed card: chip + time (+ community), title, snippet, Relate · Comments · Share. */
 export default function ProblemCard({ problem, onPress, onRelate, hideCommunityTag = false, showRelateHint = false, onRelateHintDone }: ProblemCardProps) {
+  const { t } = useTranslation();
   const { user } = useAuth();
   // Nobody can relate to their own frikt: the owner sees the count without a button
   const isMine = !!user && !!problem.user_id && problem.user_id === user.id;
@@ -43,11 +45,11 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
   const snippet = (problem.when_happens || '').trim();
   const related = problem.user_has_related;
   const showCategory = !(problem.is_local && (!problem.category_id || problem.category_id === 'local'));
-  const communityLabel = problem.is_local && !hideCommunityTag ? problem.community_name || 'Community' : null;
+  const communityLabel = problem.is_local && !hideCommunityTag ? problem.community_name || t('frikt.card.community') : null;
 
   const share = () => {
     // Global frikts have a public page on frikt.com
-    Share.share({ message: `"${problem.title}" Does this bug you too? https://frikt.com/f/${problem.id}` }).catch(() => {});
+    Share.share({ message: t('frikt.card.shareText', { title: problem.title, url: `https://frikt.com/f/${problem.id}` }) }).catch(() => {});
   };
 
   return (
@@ -57,7 +59,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
       activeOpacity={0.85}
       accessibilityRole="button"
       accessibilityLabel={problem.title}
-      accessibilityHint="Opens the frikt"
+      accessibilityHint={t('frikt.card.opensTheFrikt')}
     >
       <View style={styles.meta}>
         {showCategory ? <CategoryChip categoryId={problem.category_id} name={problem.category_name} /> : null}
@@ -78,7 +80,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           <View
             style={styles.countOnly}
             accessible
-            accessibilityLabel={`${problem.relates_count} ${problem.relates_count === 1 ? 'person relates' : 'people relate'} to your frikt`}
+            accessibilityLabel={t('frikt.card.relatesToYourFrikt', { count: problem.relates_count })}
             testID={`relate-count-${problem.id}`}
           >
             <Ionicons name="heart-outline" size={20} color={colors.secondary} />
@@ -93,7 +95,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
             onRelate();
           }}
           accessibilityRole="button"
-          accessibilityLabel={`Relate. ${problem.relates_count} ${problem.relates_count === 1 ? 'person relates' : 'people relate'}`}
+          accessibilityLabel={t('frikt.card.relateAction', { count: problem.relates_count })}
           accessibilityState={{ selected: related }}
           testID={`relate-${problem.id}`}
         >
@@ -117,7 +119,7 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
         <View style={{ flex: 1 }} />
 
         {!problem.is_local ? (
-          <TouchableOpacity style={styles.shareCircle} onPress={share} accessibilityRole="button" accessibilityLabel="Share">
+          <TouchableOpacity style={styles.shareCircle} onPress={share} accessibilityRole="button" accessibilityLabel={t('common.share')}>
             <Ionicons name="share-outline" size={20} color={colors.secondary} />
           </TouchableOpacity>
         ) : null}
@@ -129,11 +131,11 @@ export default function ProblemCard({ problem, onPress, onRelate, hideCommunityT
           onPress={onRelateHintDone}
           hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
           accessibilityRole="button"
-          accessibilityLabel="Tip: tap the heart if this bugs you too. Tap to dismiss."
+          accessibilityLabel={t('frikt.card.tipTapTheHeartIf')}
           testID={`relate-hint-${problem.id}`}
         >
           <Ionicons name="arrow-up" size={13} color={colors.accentText} />
-          <Text style={styles.hintText}>Tap if this bugs you too</Text>
+          <Text style={styles.hintText}>{t('frikt.card.tapIfThisBugsYou')}</Text>
         </TouchableOpacity>
       ) : null}
     </TouchableOpacity>

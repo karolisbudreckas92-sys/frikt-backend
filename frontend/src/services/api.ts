@@ -1,4 +1,5 @@
 import axios, { AxiosInstance } from 'axios';
+import { currentLanguage, type Language } from '@/src/i18n';
 
 // Production backend URL - HARDCODED for reliability
 const BASE_URL = 'https://frikt-backend-production.up.railway.app';
@@ -44,6 +45,9 @@ class ApiService {
 
     this.client.interceptors.request.use(async (config) => {
       console.log('[API] Request:', config.method?.toUpperCase(), config.url);
+      // The language the app is showing: the server answers errors, badges, categories and the
+      // daily theme in it
+      config.headers['Accept-Language'] = currentLanguage();
       const method = (config.method || 'get').toLowerCase();
       if (!this.token && method !== 'get' && this.guestStarter && GUEST_ACTIONS.some((re) => re.test(config.url || ''))) {
         // First action without a session: become a guest, then send the request as them.
@@ -96,7 +100,7 @@ class ApiService {
 
   // Someone using the app without an account: a nickname and a session, nothing else
   async createGuest() {
-    const response = await this.client.post('/auth/guest');
+    const response = await this.client.post('/auth/guest', { language: currentLanguage() });
     return response.data;
   }
 
@@ -107,17 +111,17 @@ class ApiService {
   }
 
   async register(email: string, password: string) {
-    const response = await this.client.post('/auth/register', { email, password });
+    const response = await this.client.post('/auth/register', { email, password, language: currentLanguage() });
     return response.data;
   }
 
   async appleAuth(identityToken: string) {
-    const response = await this.client.post('/auth/apple', { identity_token: identityToken });
+    const response = await this.client.post('/auth/apple', { identity_token: identityToken, language: currentLanguage() });
     return response.data;
   }
 
   async googleAuth(idToken: string) {
-    const response = await this.client.post('/auth/google', { id_token: idToken });
+    const response = await this.client.post('/auth/google', { id_token: idToken, language: currentLanguage() });
     return response.data;
   }
 
@@ -200,6 +204,12 @@ class ApiService {
     avatarUrl?: string | null;
   }) {
     const response = await this.client.put('/users/me/profile', data);
+    return response.data;
+  }
+
+  // The language of this account: the app, push notifications and emails follow it
+  async updateLanguage(language: Language) {
+    const response = await this.client.put('/users/me/profile', { language });
     return response.data;
   }
 
@@ -971,8 +981,9 @@ class ApiService {
 
   // ===================== ADMIN BROADCAST =====================
 
-  async broadcastNotification(title: string, body: string) {
-    const response = await this.client.post('/admin/broadcast-notification', { title, body });
+  // `language`: only people using that language (the text is written in one language); empty: everyone
+  async broadcastNotification(title: string, body: string, language?: Language | '') {
+    const response = await this.client.post('/admin/broadcast-notification', { title, body, ...(language ? { language } : {}) });
     return response.data;
   }
 

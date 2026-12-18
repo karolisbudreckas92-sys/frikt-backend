@@ -18,9 +18,11 @@ import ProblemCard from '@/src/components/ProblemCard';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { EmptyState, ErrorState, SkeletonCards } from '@/src/components/ui/States';
+import { useTranslation } from 'react-i18next';
 
 
 export default function SavedProblems() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -37,7 +39,7 @@ export default function SavedProblems() {
       setProblems(data);
     } catch (error) {
       console.error('Error loading saved:', error);
-      if (refresh) showToast("Couldn't refresh. Check your connection and try again.", true);
+      if (refresh) showToast(t('profile.saved.couldntRefreshCheckYourConnection'), true);
       else setHasError(true);
     } finally {
       setIsLoading(false);
@@ -80,14 +82,14 @@ export default function SavedProblems() {
         }
         return p;
       }));
-      showToast('Failed to update', true);
+      showToast(t('profile.saved.failedToUpdate'), true);
     }
   };
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
-        <ScreenHeader title="Saved Frikts" />
+        <ScreenHeader title={t('profile.saved.savedFrikts')} />
         <SkeletonCards count={3} />
       </SafeAreaView>
     );
@@ -95,7 +97,7 @@ export default function SavedProblems() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Saved Frikts" />
+      <ScreenHeader title={t('profile.saved.savedFrikts')} />
 
       <FlatList
         data={problems}
@@ -117,11 +119,11 @@ export default function SavedProblems() {
         }
         ListEmptyComponent={
           hasError ? (
-            <ErrorState title="Couldn't load your saved Frikts" onRetry={() => loadSaved()} />
+            <ErrorState title={t('profile.saved.couldntLoadYourSavedFrikts')} onRetry={() => loadSaved()} />
           ) : (
             <EmptyState
-              title="No saved Frikts"
-              message="Tap the bookmark on a Frikt to keep it here."
+              title={t('profile.saved.noSavedFrikts')}
+              message={t('profile.saved.tapTheBookmarkOnA')}
             />
           )
         }

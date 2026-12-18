@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet, Text, View } from 'react-native';
 import { colors } from '@/src/theme/colors';
 import Button from './Button';
+import { useTranslation } from 'react-i18next';
 
 /** Empty state: short title, one line, one primary button. */
 export function EmptyState({
@@ -26,19 +27,28 @@ export function EmptyState({
 
 /** A load that failed. Never show "nothing here yet" for it: say what happened and offer a retry. */
 export function ErrorState({
-  title = "Couldn't load this",
-  message = 'Check your connection and try again.',
+  title,
+  message,
   onRetry,
 }: {
   title?: string;
   message?: string;
   onRetry: () => void;
 }) {
-  return <EmptyState title={title} message={message} actionTitle="Try Again" onAction={onRetry} />;
+  const { t } = useTranslation();
+  return (
+    <EmptyState
+      title={title ?? t('common.couldNotLoadThis')}
+      message={message ?? t('common.checkYourConnection')}
+      actionTitle={t('common.tryAgain')}
+      onAction={onRetry}
+    />
+  );
 }
 
 /** Loading placeholders shaped like Frikt cards (instead of a full-screen spinner). */
 export function SkeletonCards({ count = 3 }: { count?: number }) {
+  const { t } = useTranslation();
   const opacity = useRef(new Animated.Value(0.55)).current;
   const [reduceMotion, setReduceMotion] = useState(false);
   useEffect(() => {
@@ -56,7 +66,7 @@ export function SkeletonCards({ count = 3 }: { count?: number }) {
     return () => loop.stop();
   }, [reduceMotion, opacity]);
   return (
-    <View accessibilityLabel="Loading" accessible>
+    <View accessibilityLabel={t('common.loading')} accessible>
       {Array.from({ length: count }).map((_, i) => (
         <Animated.View key={i} style={[styles.card, { opacity }]}>
           <View style={[styles.bar, { width: 72, height: 22, borderRadius: 11 }]} />

@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { colors } from '@/src/theme/colors';
 import Button from '@/src/components/ui/Button';
+import { Trans, useTranslation } from 'react-i18next';
 
 /**
  * Shown to someone using Frikt as a guest (nickname only): save the account with Apple,
@@ -19,15 +20,18 @@ export default function SaveAccountCard({
   onSignIn: () => void;
   style?: any;
 }) {
+  const { t } = useTranslation();
   return (
     <View style={[styles.card, style]} testID="save-account-card">
-      <Text style={styles.title}>Save your account</Text>
+      <Text style={styles.title}>{t('auth.saveCard.saveYourAccount')}</Text>
       <Text style={styles.body}>
-        You're using Frikt as {name || 'a guest'}. Save your account with Apple, Google or email so you never lose your frikts.
+        {t('auth.saveCard.usingAs', { name: name || t('auth.aGuest') })}
       </Text>
-      <Button title="Save Account" onPress={onSave} size="medium" style={styles.button} testID="save-account-btn" />
+      <Button title={t('auth.saveCard.saveAccount')} onPress={onSave} size="medium" style={styles.button} testID="save-account-btn" />
       <TouchableOpacity onPress={onSignIn} style={styles.link} accessibilityRole="button" testID="save-account-signin">
-        <Text style={styles.linkText}>I already have an account · <Text style={styles.linkBold}>Sign In</Text></Text>
+        <Text style={styles.linkText}>
+            <Trans i18nKey="auth.haveAccountSignIn" components={{ b: <Text style={styles.linkBold} /> }} />
+          </Text>
       </TouchableOpacity>
     </View>
   );

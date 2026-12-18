@@ -17,6 +17,10 @@ import { fonts } from '@/src/theme/colors';
 import { colors as theme } from '@/src/theme/colors';
 import { badgeIconName } from './ui/BadgeIcon';
 import { Row } from './ui/GroupedList';
+import { useTranslation } from 'react-i18next';
+import i18n, { currentLanguage, useLanguage } from '@/src/i18n';
+import { formatDate } from '@/src/i18n/dates';
+import { categoryName } from './ui/CategoryChip';
 
 const { width } = Dimensions.get('window');
 const BADGE_SIZE = (width - 80) / 4;
@@ -58,55 +62,23 @@ interface BadgeData {
 
 // Badge category definitions with exact order
 const BADGE_CATEGORIES = [
-  {
-    id: 'streaks',
-    title: 'Visit Streaks',
-    subtitle: 'Come back daily to keep your streak alive.',
-    badgeIds: ['streak_2', 'streak_7', 'streak_14', 'streak_30', 'streak_100']
-  },
-  {
-    id: 'explorer',
-    title: 'Explorer',
-    subtitle: "Tap into other people's frustrations.",
-    badgeIds: ['explorer_3', 'explorer_25', 'explorer_100']
-  },
-  {
-    id: 'relater',
-    title: 'The Relater',
-    subtitle: "Show others they're not alone.",
-    badgeIds: ['relater_1', 'relater_10', 'relater_50', 'relater_200', 'relater_500']
-  },
-  {
-    id: 'creator',
-    title: 'Friction Creator',
-    subtitle: 'Let it out. Post your frustrations.',
-    badgeIds: ['creator_1', 'creator_5', 'creator_10', 'drama_influencer', 'universal_problem']
-  },
-  {
-    id: 'commenter',
-    title: 'The Commenter',
-    subtitle: 'Join the conversation.',
-    badgeIds: ['commenter_1', 'commenter_10', 'commenter_25']
-  },
-  {
-    id: 'impact',
-    title: 'Social Impact',
-    subtitle: 'Your Frikts resonated with others.',
-    badgeIds: ['impact_5', 'impact_25', 'impact_100']
-  },
-  {
-    id: 'special',
-    title: 'Special Milestones',
-    subtitle: 'Rare achievements for dedicated Frikters.',
-    badgeIds: ['follow_5', 'og_member', 'early_frikter']
-  },
-  {
-    id: 'category_specialist',
-    title: 'Category Specialists',
-    subtitle: 'Master each frustration category.',
-    badgeIds: [] // Will be populated dynamically based on user's posts
-  }
-];
+  { id: 'streaks', titleKey: 'profile.badges.catStreaks', subtitleKey: 'profile.badges.catStreaksSub',
+    badgeIds: ['streak_2', 'streak_7', 'streak_14', 'streak_30', 'streak_100'] },
+  { id: 'explorer', titleKey: 'profile.badges.catExplorer', subtitleKey: 'profile.badges.catExplorerSub',
+    badgeIds: ['explorer_3', 'explorer_25', 'explorer_100'] },
+  { id: 'relater', titleKey: 'profile.badges.catRelater', subtitleKey: 'profile.badges.catRelaterSub',
+    badgeIds: ['relater_1', 'relater_10', 'relater_50', 'relater_200', 'relater_500'] },
+  { id: 'creator', titleKey: 'profile.badges.catCreator', subtitleKey: 'profile.badges.catCreatorSub',
+    badgeIds: ['creator_1', 'creator_5', 'creator_10', 'drama_influencer', 'universal_problem'] },
+  { id: 'commenter', titleKey: 'profile.badges.catCommenter', subtitleKey: 'profile.badges.catCommenterSub',
+    badgeIds: ['commenter_1', 'commenter_10', 'commenter_25'] },
+  { id: 'impact', titleKey: 'profile.badges.catImpact', subtitleKey: 'profile.badges.catImpactSub',
+    badgeIds: ['impact_5', 'impact_25', 'impact_100'] },
+  { id: 'special', titleKey: 'profile.badges.catSpecial', subtitleKey: 'profile.badges.catSpecialSub',
+    badgeIds: ['follow_5', 'og_member', 'early_frikter'] },
+  { id: 'category_specialist', titleKey: 'profile.badges.catSpecialist', subtitleKey: 'profile.badges.catSpecialistSub',
+    badgeIds: [] as string[] }, // Will be populated dynamically based on user's posts
+] as const;
 
 // All category badge IDs
 const CATEGORY_BADGE_IDS = [
@@ -124,71 +96,47 @@ const CATEGORY_BADGE_IDS = [
 // Hidden badges that should only appear when unlocked
 const HIDDEN_UNTIL_UNLOCKED = ['drama_influencer', 'universal_problem'];
 
-// Badge requirements/reasons mapping
-const badgeRequirements: Record<string, { howToGet: string; whyGot: string }> = {
-  // Streak badges
-  'streak_2': { howToGet: 'Visit the app 2 days in a row', whyGot: 'You visited the app 2 days in a row' },
-  'streak_7': { howToGet: 'Visit the app 7 days in a row', whyGot: 'You visited the app 7 days in a row' },
-  'streak_14': { howToGet: 'Visit the app 14 days in a row', whyGot: 'You visited the app 14 days in a row' },
-  'streak_30': { howToGet: 'Visit the app 30 days in a row', whyGot: 'You visited the app 30 days in a row' },
-  'streak_100': { howToGet: 'Visit the app 100 days in a row', whyGot: 'You visited the app 100 days in a row' },
-  
-  // Explorer badges
-  'explorer_3': { howToGet: 'Open 3 different Frikts', whyGot: 'You opened 3 different Frikts' },
-  'explorer_25': { howToGet: 'Open 25 different Frikts', whyGot: 'You explored 25 different Frikts' },
-  'explorer_100': { howToGet: 'Open 100 different Frikts', whyGot: 'You explored 100 different Frikts' },
-  
-  // Relater badges
-  'relater_1': { howToGet: 'Relate to your first Frikt', whyGot: 'You related to your first Frikt' },
-  'relater_10': { howToGet: 'Relate to 10 Frikts', whyGot: 'You related to 10 Frikts' },
-  'relater_50': { howToGet: 'Relate to 50 Frikts', whyGot: 'You related to 50 Frikts' },
-  'relater_200': { howToGet: 'Relate to 200 Frikts', whyGot: 'You related to 200 Frikts' },
-  'relater_500': { howToGet: 'Relate to 500 Frikts', whyGot: 'You related to 500 Frikts' },
-  
-  // Creator badges
-  'creator_1': { howToGet: 'Post your first Frikt', whyGot: 'You posted your first Frikt' },
-  'creator_5': { howToGet: 'Post 5 Frikts', whyGot: 'You posted 5 Frikts' },
-  'creator_10': { howToGet: 'Post 10 Frikts', whyGot: 'You posted 10 Frikts' },
-  'drama_influencer': { howToGet: 'Get 20 relates on a single Frikt', whyGot: 'One of your Frikts got 20 relates' },
-  'universal_problem': { howToGet: 'Get 50 relates on a single Frikt', whyGot: 'One of your Frikts got 50 relates' },
-  
-  // Commenter badges
-  'commenter_1': { howToGet: 'Post your first comment', whyGot: 'You posted your first comment' },
-  'commenter_10': { howToGet: 'Post 10 comments', whyGot: 'You posted 10 comments' },
-  'commenter_25': { howToGet: 'Post 25 comments', whyGot: 'You posted 25 comments' },
-  
-  // Social badges
-  'follow_5': { howToGet: 'Follow 5 users', whyGot: 'You followed 5 users' },
-  
-  // Social impact badges
-  'impact_5': { howToGet: 'Receive 5 relates on your Frikts', whyGot: 'Your Frikts received 5 relates' },
-  'impact_25': { howToGet: 'Receive 25 relates on your Frikts', whyGot: 'Your Frikts received 25 relates' },
-  'impact_100': { howToGet: 'Receive 100 relates on your Frikts', whyGot: 'Your Frikts received 100 relates' },
-  
-  // Special badges
-  'og_member': { howToGet: 'Be an original member of FRIKT', whyGot: 'You were one of the first FRIKT users' },
-  'early_frikter': { howToGet: 'Join FRIKT early', whyGot: 'You joined FRIKT in its early days' },
-  
-  // Category badges
-  'category_money_apprentice': { howToGet: 'Post 1 Frikt about Money', whyGot: 'You posted your first Frikt about Money' },
-  'category_money_master': { howToGet: 'Post 5 Frikts about Money', whyGot: 'You posted 5 Frikts about Money' },
-  'category_work_apprentice': { howToGet: 'Post 1 Frikt about Work', whyGot: 'You posted your first Frikt about Work' },
-  'category_work_master': { howToGet: 'Post 5 Frikts about Work', whyGot: 'You posted 5 Frikts about Work' },
-  'category_health_apprentice': { howToGet: 'Post 1 Frikt about Health', whyGot: 'You posted your first Frikt about Health' },
-  'category_health_master': { howToGet: 'Post 5 Frikts about Health', whyGot: 'You posted 5 Frikts about Health' },
-  'category_home_apprentice': { howToGet: 'Post 1 Frikt about Home', whyGot: 'You posted your first Frikt about Home' },
-  'category_home_master': { howToGet: 'Post 5 Frikts about Home', whyGot: 'You posted 5 Frikts about Home' },
-  'category_tech_apprentice': { howToGet: 'Post 1 Frikt about Tech', whyGot: 'You posted your first Frikt about Tech' },
-  'category_tech_master': { howToGet: 'Post 5 Frikts about Tech', whyGot: 'You posted 5 Frikts about Tech' },
-  'category_school_apprentice': { howToGet: 'Post 1 Frikt about School', whyGot: 'You posted your first Frikt about School' },
-  'category_school_master': { howToGet: 'Post 5 Frikts about School', whyGot: 'You posted 5 Frikts about School' },
-  'category_relationships_apprentice': { howToGet: 'Post 1 Frikt about Relationships', whyGot: 'You posted your first Frikt about Relationships' },
-  'category_relationships_master': { howToGet: 'Post 5 Frikts about Relationships', whyGot: 'You posted 5 Frikts about Relationships' },
-  'category_travel_apprentice': { howToGet: 'Post 1 Frikt about Travel', whyGot: 'You posted your first Frikt about Travel' },
-  'category_travel_master': { howToGet: 'Post 5 Frikts about Travel', whyGot: 'You posted 5 Frikts about Travel' },
-  'category_services_apprentice': { howToGet: 'Post 1 Frikt about Services', whyGot: 'You posted your first Frikt about Services' },
-  'category_services_master': { howToGet: 'Post 5 Frikts about Services', whyGot: 'You posted 5 Frikts about Services' },
-};
+// How to get a badge / why you got it, written from the badge's id (streak_7, relater_50,
+// category_money_master...) so each language has a handful of sentences, not one per badge
+function badgeCopy(badgeId: string): { how: string; why: string } | null {
+  const count = parseInt(badgeId.split('_').pop() || '', 10);
+  const t = i18n.t.bind(i18n);
+  if (badgeId.startsWith('streak_')) return { how: t('profile.badges.req.streakHow', { count }), why: t('profile.badges.req.streakWhy', { count }) };
+  if (badgeId.startsWith('explorer_')) {
+    return { how: t('profile.badges.req.explorerHow', { count }), why: count <= 3 ? t('profile.badges.req.explorerWhyOpened', { count }) : t('profile.badges.req.explorerWhyExplored', { count }) };
+  }
+  if (badgeId.startsWith('relater_')) {
+    return count === 1
+      ? { how: t('profile.badges.req.relaterFirstHow'), why: t('profile.badges.req.relaterFirstWhy') }
+      : { how: t('profile.badges.req.relaterHow', { count }), why: t('profile.badges.req.relaterWhy', { count }) };
+  }
+  if (badgeId.startsWith('creator_')) {
+    return count === 1
+      ? { how: t('profile.badges.req.creatorFirstHow'), why: t('profile.badges.req.creatorFirstWhy') }
+      : { how: t('profile.badges.req.creatorHow', { count }), why: t('profile.badges.req.creatorWhy', { count }) };
+  }
+  if (badgeId === 'drama_influencer') return { how: t('profile.badges.req.viralHow', { count: 20 }), why: t('profile.badges.req.viralWhy', { count: 20 }) };
+  if (badgeId === 'universal_problem') return { how: t('profile.badges.req.viralHow', { count: 50 }), why: t('profile.badges.req.viralWhy', { count: 50 }) };
+  if (badgeId.startsWith('commenter_')) {
+    return count === 1
+      ? { how: t('profile.badges.req.commenterFirstHow'), why: t('profile.badges.req.commenterFirstWhy') }
+      : { how: t('profile.badges.req.commenterHow', { count }), why: t('profile.badges.req.commenterWhy', { count }) };
+  }
+  if (badgeId === 'follow_5') return { how: t('profile.badges.req.followHow', { count: 5 }), why: t('profile.badges.req.followWhy', { count: 5 }) };
+  if (badgeId.startsWith('impact_')) return { how: t('profile.badges.req.impactHow', { count }), why: t('profile.badges.req.impactWhy', { count }) };
+  if (badgeId === 'og_member') return { how: t('profile.badges.req.ogHow'), why: t('profile.badges.req.ogWhy') };
+  if (badgeId === 'early_frikter') return { how: t('profile.badges.req.earlyHow'), why: t('profile.badges.req.earlyWhy') };
+  const category = /^category_([a-z]+)_(apprentice|master)$/.exec(badgeId);
+  if (category) {
+    const name = categoryName(category[1]);
+    // Spanish writes the category in lower case inside the sentence ("sobre dinero")
+    const params = { category: currentLanguage() === 'es' ? name.toLowerCase() : name };
+    return category[2] === 'apprentice'
+      ? { how: t('profile.badges.req.apprenticeHow', params), why: t('profile.badges.req.apprenticeWhy', params) }
+      : { how: t('profile.badges.req.masterHow', params), why: t('profile.badges.req.masterWhy', params) };
+  }
+  return null;
+}
 
 // Get requirement text for a badge
 function getBadgeText(badge: Badge | null): { title: string; text: string } {
@@ -196,23 +144,24 @@ function getBadgeText(badge: Badge | null): { title: string; text: string } {
     return { title: '', text: '' };
   }
   
-  const req = badgeRequirements[badge.badge_id];
+  const req = badgeCopy(badge.badge_id);
   
   if (badge.unlocked) {
     return {
-      title: 'You earned this because:',
-      text: req?.whyGot || badge.description || 'You completed the required action'
+      title: i18n.t('profile.badges.youEarnedThisBecause'),
+      text: req?.why || badge.description || i18n.t('profile.badges.youCompletedTheRequiredAction')
     };
   } else {
     return {
-      title: 'How to unlock:',
-      text: req?.howToGet || badge.requirement || 'Complete the required action'
+      title: i18n.t('profile.badges.howToUnlock'),
+      text: req?.how || badge.requirement || i18n.t('profile.badges.completeTheRequiredAction')
     };
   }
 }
 
 // Badge Component
 function BadgeItem({ badge, onPress }: { badge: Badge; onPress: () => void }) {
+  const { t } = useTranslation();
   if (!badge) return null;
   
   const isUnlocked = badge.unlocked === true;
@@ -243,7 +192,7 @@ function BadgeItem({ badge, onPress }: { badge: Badge; onPress: () => void }) {
         styles.badgeLabel,
         !isUnlocked && styles.badgeLabelLocked
       ]} numberOfLines={2}>
-        {badge.name || 'Badge'}
+        {badge.name || t('profile.badges.badge')}
       </Text>
       
       {/* Progress bar for locked badges */}
@@ -263,6 +212,7 @@ function BadgeItem({ badge, onPress }: { badge: Badge; onPress: () => void }) {
 
 // Badge Detail Content
 function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => void }) {
+  const { t } = useTranslation();
   if (!badge) return null;
   
   const isUnlocked = badge.unlocked === true;
@@ -285,7 +235,7 @@ function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => v
         )}
       </View>
       
-      <Text style={styles.detailTitle}>{badge.name || 'Badge'}</Text>
+      <Text style={styles.detailTitle}>{badge.name || t('profile.badges.badge')}</Text>
       
       <View style={styles.requirementBox}>
         <Text style={[
@@ -301,7 +251,7 @@ function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => v
 
       {isUnlocked && badge.unlocked_at && (
         <Text style={styles.detailDate}>
-          Earned on {parseUTCDate(badge.unlocked_at).toLocaleDateString()}
+          {t('profile.badges.earnedOn', { date: formatDate(parseUTCDate(badge.unlocked_at)) })}
         </Text>
       )}
 
@@ -311,13 +261,13 @@ function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => v
             <View style={[styles.progressFill, { width: `${progressPercent}%` }]} />
           </View>
           <Text style={styles.progressText}>
-            Progress: {progress.current} / {progress.target}
+            {t('profile.badges.progress', { current: progress.current, target: progress.target })}
           </Text>
         </View>
       )}
 
       <TouchableOpacity style={styles.detailCloseButton} onPress={onClose}>
-        <Text style={styles.detailCloseText}>Got it</Text>
+        <Text style={styles.detailCloseText}>{t('profile.badges.gotIt')}</Text>
       </TouchableOpacity>
     </View>
   );
@@ -325,12 +275,13 @@ function BadgeDetailContent({ badge, onClose }: { badge: Badge; onClose: () => v
 
 // Summary Header with progress
 function SummaryHeader({ totalUnlocked, totalPossible }: { totalUnlocked: number; totalPossible: number }) {
+  const { t } = useTranslation();
   const progressPercent = totalPossible > 0 ? (totalUnlocked / totalPossible) * 100 : 0;
   
   return (
     <View style={styles.summaryContainer}>
       <Text style={styles.summaryText}>
-        {totalUnlocked} / {totalPossible} badges earned
+        {t('profile.badges.earnedCount', { earned: totalUnlocked, total: totalPossible })}
       </Text>
       <View style={styles.summaryProgressBar}>
         <View style={[styles.summaryProgressFill, { width: `${progressPercent}%` }]} />
@@ -380,6 +331,7 @@ function BadgesModal({
   onClose: () => void; 
   badgeData: BadgeData | null;
 }) {
+  const { t } = useTranslation();
   const [selectedBadge, setSelectedBadge] = useState<Badge | null>(null);
 
   if (!badgeData) return null;
@@ -396,7 +348,7 @@ function BadgesModal({
   });
 
   // Get badges for a category, filtering out hidden ones if not unlocked
-  const getBadgesForCategory = (badgeIds: string[]): Badge[] => {
+  const getBadgesForCategory = (badgeIds: readonly string[]): Badge[] => {
     return badgeIds
       .map(id => allBadgesMap[id])
       .filter(badge => {
@@ -443,7 +395,7 @@ function BadgesModal({
           <TouchableOpacity style={styles.backButton} onPress={onClose}>
             <Ionicons name="chevron-back" size={24} color={colors.textPrimary} />
           </TouchableOpacity>
-          <Text style={styles.modalTitle}>Badges</Text>
+          <Text style={styles.modalTitle}>{t('profile.badges.badges')}</Text>
           <View style={styles.backButton} />
         </View>
 
@@ -464,8 +416,8 @@ function BadgesModal({
             return (
               <CategorySection
                 key={category.id}
-                title={category.title}
-                subtitle={category.subtitle}
+                title={t(category.titleKey)}
+                subtitle={t(category.subtitleKey)}
                 badges={badges}
                 onBadgePress={setSelectedBadge}
               />
@@ -503,6 +455,8 @@ function BadgesModal({
 // Main Export - Button for Profile
 // `refreshKey` changes when the screen comes back into view: the badge count is re-read quietly
 export function BadgeSection({ refreshKey = 0 }: { refreshKey?: number }) {
+  const { t } = useTranslation();
+  const { language } = useLanguage(); // badge names and descriptions come from the server in this language
   const [badgeData, setBadgeData] = useState<BadgeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -527,10 +481,10 @@ export function BadgeSection({ refreshKey = 0 }: { refreshKey?: number }) {
 
     loadBadges();
     return () => { mounted = false; };
-  }, [refreshKey]);
+  }, [refreshKey, language]);
 
   if (loading || error || !badgeData) {
-    return <Row title="Badges" icon="ribbon" iconBg="#B25000" value={loading ? '…' : ''} testID="badges-row" />;
+    return <Row title={t('profile.badges.badges')} icon="ribbon" iconBg="#B25000" value={loading ? '…' : ''} testID="badges-row" />;
   }
 
   const totalUnlocked = badgeData.total_unlocked || 0;
@@ -540,7 +494,7 @@ export function BadgeSection({ refreshKey = 0 }: { refreshKey?: number }) {
   return (
     <>
       <Row
-        title="Badges"
+        title={t('profile.badges.badges')}
         icon="ribbon"
         iconBg="#B25000"
         value={`${totalUnlocked} of ${totalPossible}`}

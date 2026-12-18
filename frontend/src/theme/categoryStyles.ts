@@ -1,4 +1,5 @@
 import { chipColors } from './tokens';
+import { categoryName } from '@/src/components/ui/CategoryChip';
 
 /**
  * Category Styles - Single source of truth for category colors
@@ -14,10 +15,9 @@ export interface CategoryStyle {
   iconColor: string;    // Icon tint color
 }
 
-export const categoryStyles: Record<string, CategoryStyle> = {
+export const categoryStyles: Record<string, Omit<CategoryStyle, 'name'>> = {
   money: {
     id: 'money',
-    name: 'Money',
     icon: 'cash-outline',
     color: '#059669',      // Emerald
     bgColor: '#D1FAE5',    // Emerald soft
@@ -25,7 +25,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   work: {
     id: 'work',
-    name: 'Work',
     icon: 'briefcase-outline',
     color: '#2563EB',      // Blue
     bgColor: '#DBEAFE',    // Blue soft
@@ -33,7 +32,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   health: {
     id: 'health',
-    name: 'Health',
     icon: 'heart-outline',
     color: '#DC2626',      // Red
     bgColor: '#FEE2E2',    // Red soft
@@ -41,7 +39,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   home: {
     id: 'home',
-    name: 'Home',
     icon: 'home-outline',
     color: '#D97706',      // Amber
     bgColor: '#FEF3C7',    // Amber soft
@@ -49,7 +46,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   tech: {
     id: 'tech',
-    name: 'Tech',
     icon: 'hardware-chip-outline',
     color: '#7C3AED',      // Purple
     bgColor: '#EDE9FE',    // Purple soft
@@ -57,7 +53,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   school: {
     id: 'school',
-    name: 'School',
     icon: 'school-outline',
     color: '#DB2777',      // Pink
     bgColor: '#FCE7F3',    // Pink soft
@@ -65,7 +60,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   relationships: {
     id: 'relationships',
-    name: 'Relationships',
     icon: 'people-outline',
     color: '#EA580C',      // Orange
     bgColor: '#FFEDD5',    // Orange soft
@@ -73,7 +67,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   travel: {
     id: 'travel',
-    name: 'Travel/Transport',
     icon: 'car-outline',
     color: '#0891B2',      // Cyan
     bgColor: '#CFFAFE',    // Cyan soft
@@ -81,7 +74,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   services: {
     id: 'services',
-    name: 'Services',
     icon: 'construct-outline',
     color: '#65A30D',      // Lime
     bgColor: '#ECFCCB',    // Lime soft
@@ -89,7 +81,6 @@ export const categoryStyles: Record<string, CategoryStyle> = {
   },
   other: {
     id: 'other',
-    name: 'Other',
     icon: 'ellipsis-horizontal-outline',
     color: '#6B7280',      // Gray
     bgColor: '#F3F4F6',    // Gray soft
@@ -104,12 +95,12 @@ export function getCategoryStyle(categoryId: string): CategoryStyle {
   const base = categoryStyles[categoryId] || categoryStyles.other;
   // Colors come from the design guide's four chip groups (light/dark, all ≥ 5:1)
   const c = chipColors(categoryId);
-  return { ...base, color: c.text, bgColor: c.bg, iconColor: c.text };
+  return { ...base, name: categoryName(base.id), color: c.text, bgColor: c.bg, iconColor: c.text };
 }
 
 /**
  * Get all categories as array (useful for lists)
  */
 export function getAllCategories(): CategoryStyle[] {
-  return Object.values(categoryStyles).filter(c => c.id !== 'other');
+  return Object.values(categoryStyles).filter(c => c.id !== 'other').map((c) => getCategoryStyle(c.id));
 }

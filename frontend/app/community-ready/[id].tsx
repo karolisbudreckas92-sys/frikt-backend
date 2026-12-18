@@ -14,6 +14,8 @@ import { api } from '@/src/services/api';
 import { maybeAskForPush } from '@/src/services/notifications';
 import { exampleFrikts } from '@/src/services/communityExamples';
 import { showActionSheet } from '@/src/components/ui/ActionSheet';
+import { Trans, useTranslation } from 'react-i18next';
+import { normalizeLanguage } from '@/src/i18n';
 
 const CORAL = colors.coral;
 // A community that opens with a couple of frikts in it feels alive; an empty one doesn't
@@ -22,6 +24,7 @@ const FIRST_FRIKTS = 2;
 
 /** Shown right after creating a community: the link and QR, ready to share. */
 export default function CommunityReady() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [community, setCommunity] = useState<any>(null);
@@ -31,7 +34,7 @@ export default function CommunityReady() {
   // Re-read when coming back from writing a frikt, so the progress is up to date
   useFocusEffect(
     useCallback(() => {
-      api.getCommunity(id!).then(setCommunity).catch(() => showToast('Could not load the community', true));
+      api.getCommunity(id!).then(setCommunity).catch(() => showToast(t('community.ready.couldNotLoadTheCommunity'), true));
     }, [id])
   );
 
@@ -62,16 +65,16 @@ export default function CommunityReady() {
     }
     showActionSheet(
       [
-        { label: 'Add Frikts First', onPress: () => writeFrikt() },
+        { label: t('community.ready.addFriktsFirst'), onPress: () => writeFrikt() },
         {
-          label: 'Share Anyway',
+          label: t('community.ready.shareAnyway'),
           onPress: () => {
             shareAnyway.current = true;
             action();
           },
         },
       ],
-      'Nobody has posted yet. People who open the link will see an empty community.'
+      t('community.ready.nobodyHasPostedYetPeople')
     );
   };
 
@@ -79,12 +82,12 @@ export default function CommunityReady() {
 
   const doCopyLink = async () => {
     await Clipboard.setStringAsync(url);
-    showToast('Link copied');
+    showToast(t('community.ready.linkCopied'));
   };
 
   const doShareLink = async () => {
     try {
-      await Share.share({ message: `Tell us what's bothering you, anonymously: ${url}`, url });
+      await Share.share({ message: t('community.ready.shareMessage', { url, lng: normalizeLanguage(community?.language) || undefined }), url });
     } catch {}
   };
 
@@ -101,10 +104,10 @@ export default function CommunityReady() {
         file.create();
         file.write(base64, { encoding: 'base64' });
         if (await Sharing.isAvailableAsync()) {
-          await Sharing.shareAsync(file.uri, { dialogTitle: 'Share QR', mimeType: 'image/png' });
+          await Sharing.shareAsync(file.uri, { dialogTitle: t('common.shareQr'), mimeType: 'image/png' });
         }
       } catch {
-        showToast('Could not share the QR', true);
+        showToast(t('community.ready.couldNotShareTheQr'), true);
       }
     });
   };
@@ -123,11 +126,11 @@ export default function CommunityReady() {
         <View style={styles.check}>
           <Ionicons name="checkmark" size={28} color={colors.onButton} />
         </View>
-        <Text style={styles.title}>Your community is ready!</Text>
+        <Text style={styles.title}>{t('community.ready.yourCommunityIsReady')}</Text>
         <Text style={styles.subtitle}>
           {needsFrikts
-            ? 'Add a couple of Frikts first, then share the link or the QR.'
-            : `Share the link or the QR. People can post${isBox ? ' — only you will read it' : ''}, no app or account needed.`}
+            ? t('community.ready.addACoupleOfFrikts')
+            : isBox ? t('community.ready.shareHelpBox') : t('community.ready.shareHelp')}
         </Text>
 
         {!isBox ? (
@@ -135,24 +138,24 @@ export default function CommunityReady() {
             {needsFrikts ? (
               <>
                 <View style={styles.stepHead}>
-                  <Text style={styles.stepTitle}>First, add {FIRST_FRIKTS} Frikts</Text>
-                  <View style={styles.dots} accessible accessibilityLabel={`${Math.min(frikts, FIRST_FRIKTS)} of ${FIRST_FRIKTS} added`}>
+                  <Text style={styles.stepTitle}>{t('community.ready.firstAdd', { count: FIRST_FRIKTS })}</Text>
+                  <View style={styles.dots} accessible accessibilityLabel={t('community.ready.addedOf', { done: Math.min(frikts, FIRST_FRIKTS), total: FIRST_FRIKTS })}>
                     {Array.from({ length: FIRST_FRIKTS }).map((_, i) => (
                       <View key={i} style={[styles.dot, i < frikts && styles.dotOn]} />
                     ))}
                   </View>
                 </View>
                 <Text style={styles.stepBody}>
-                  Nobody wants to be first in an empty room. Post what bugs your group, so the first people who open the link have something to relate to.
+                  {t('community.ready.nobodyWantsToBeFirst')}
                 </Text>
-                <Text style={styles.stepLabel}>Tap one to start</Text>
-                {exampleFrikts(community.name, community.description).map((ex) => (
+                <Text style={styles.stepLabel}>{t('community.ready.tapOneToStart')}</Text>
+                {exampleFrikts(community.name, community.description, normalizeLanguage(community.language)).map((ex) => (
                   <TouchableOpacity
                     key={ex}
                     style={styles.example}
                     onPress={() => writeFrikt(ex)}
                     accessibilityRole="button"
-                    accessibilityLabel={`Start with: ${ex}`}
+                    accessibilityLabel={t('post.wizard.startWith', { text: ex })}
                   >
                     <Text style={styles.exampleText} numberOfLines={2}>{ex}</Text>
                     <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
@@ -160,14 +163,14 @@ export default function CommunityReady() {
                 ))}
                 <TouchableOpacity style={styles.stepBtn} onPress={() => writeFrikt()} accessibilityRole="button" testID="ready-write-frikt">
                   <Ionicons name="create-outline" size={18} color={colors.onButton} />
-                  <Text style={styles.primaryBtnText}>Write a Frikt</Text>
+                  <Text style={styles.primaryBtnText}>{t('community.ready.writeAFrikt')}</Text>
                 </TouchableOpacity>
               </>
             ) : (
               <View style={styles.stepDone}>
                 <Ionicons name="checkmark-circle" size={22} color={colors.green} />
                 <Text style={styles.stepDoneText}>
-                  {frikts} {frikts === 1 ? 'Frikt' : 'Frikts'} in your community. New visitors will find something to relate to.
+                  {t('community.ready.friktsInCommunity', { count: frikts })}
                 </Text>
               </View>
             )}
@@ -178,35 +181,35 @@ export default function CommunityReady() {
           <QRCode value={url} size={200} backgroundColor="#fff" color="#111" getRef={(c: any) => (qrRef.current = c)} />
           <Text style={styles.url} selectable>{url.replace('https://', '')}</Text>
           {community.requires_code && community.access_code ? (
-            <Text style={styles.code}>Access code: <Text style={styles.codeValue}>{community.access_code}</Text></Text>
+            <Text style={styles.code}><Trans i18nKey="community.ready.accessCode" values={{ code: community.access_code }} components={{ b: <Text style={styles.codeValue} /> }} /></Text>
           ) : null}
         </View>
 
         <View style={styles.actions}>
           <TouchableOpacity style={needsFrikts ? styles.quietBtn : styles.primaryBtn} onPress={shareLink} data-testid="ready-share-link">
             <Ionicons name="share-outline" size={18} color={needsFrikts ? colors.label : colors.onButton} />
-            <Text style={needsFrikts ? styles.secondaryBtnText : styles.primaryBtnText}>Share Link</Text>
+            <Text style={needsFrikts ? styles.secondaryBtnText : styles.primaryBtnText}>{t('community.ready.shareLink')}</Text>
           </TouchableOpacity>
           <View style={styles.row}>
             <TouchableOpacity style={styles.secondaryBtn} onPress={copyLink} data-testid="ready-copy-link">
               <Ionicons name="copy-outline" size={18} color={colors.label} />
-              <Text style={styles.secondaryBtnText}>Copy Link</Text>
+              <Text style={styles.secondaryBtnText}>{t('community.ready.copyLink')}</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.secondaryBtn} onPress={shareQR} data-testid="ready-share-qr">
               <Ionicons name="qr-code-outline" size={18} color={colors.label} />
-              <Text style={styles.secondaryBtnText}>Save QR</Text>
+              <Text style={styles.secondaryBtnText}>{t('community.ready.saveQr')}</Text>
             </TouchableOpacity>
           </View>
         </View>
 
         <TouchableOpacity onPress={() => router.push(`/community-invite/${community.id}`)} style={styles.linkBtn} data-testid="ready-invite-card">
-          <Text style={styles.linkBtnText}>Make an Invite Card</Text>
+          <Text style={styles.linkBtnText}>{t('community.ready.makeAnInviteCard')}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace(`/community/${community.id}`)} style={styles.linkBtn} data-testid="ready-open">
-          <Text style={styles.linkBtnText}>Open Community</Text>
+          <Text style={styles.linkBtnText}>{t('community.ready.openCommunity')}</Text>
         </TouchableOpacity>
         <TouchableOpacity onPress={() => router.replace(`/community-edit/${community.id}`)} style={styles.linkBtn} data-testid="ready-manage">
-          <Text style={[styles.linkBtnText, { color: colors.secondary }]}>Settings</Text>
+          <Text style={[styles.linkBtnText, { color: colors.secondary }]}>{t('community.ready.settings')}</Text>
         </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>

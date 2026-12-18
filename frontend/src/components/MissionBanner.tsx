@@ -3,6 +3,8 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { colors } from '../theme/colors';
 import { api } from '../services/api';
+import { useTranslation } from 'react-i18next';
+import { useLanguage } from '@/src/i18n';
 
 type Mission = { id: string; theme: string; prompt: string; posted_today?: number };
 
@@ -11,13 +13,15 @@ type Mission = { id: string; theme: string; prompt: string; posted_today?: numbe
  * and "N posted today" is the real count (shown only when there is one).
  */
 export default function MissionBanner({ onPost }: { onPost?: () => void }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const [mission, setMission] = useState<Mission | null>(null);
+  const { language } = useLanguage(); // the theme comes from the server in this language
 
   useFocusEffect(
     useCallback(() => {
       api.getMission().then(setMission).catch(() => {});
-    }, [])
+    }, [language])
   );
 
   if (!mission) return null;
@@ -25,7 +29,7 @@ export default function MissionBanner({ onPost }: { onPost?: () => void }) {
 
   return (
     <View style={styles.card} accessibilityRole="summary">
-      <Text style={styles.label}>Today's theme · ends tonight</Text>
+      <Text style={styles.label}>{t('home.mission.todaysThemeEndsTonight')}</Text>
       <Text style={styles.question}>{mission.prompt}</Text>
       <View style={styles.row}>
         <TouchableOpacity
@@ -34,9 +38,9 @@ export default function MissionBanner({ onPost }: { onPost?: () => void }) {
           accessibilityRole="button"
           testID="theme-post-btn"
         >
-          <Text style={styles.buttonText}>Post in This Theme</Text>
+          <Text style={styles.buttonText}>{t('home.mission.postInThisTheme')}</Text>
         </TouchableOpacity>
-        {count > 0 ? <Text style={styles.count}>{count} posted today</Text> : null}
+        {count > 0 ? <Text style={styles.count}>{t('home.mission.postedToday', { count })}</Text> : null}
       </View>
     </View>
   );

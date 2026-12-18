@@ -3,6 +3,7 @@ import { StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors } from '@/src/theme/colors';
 import { GlassButton } from './Glass';
+import { useTranslation } from 'react-i18next';
 
 /**
  * Header for pushed screens and sheets: glass back (or close) circle on the left, optional
@@ -23,13 +24,14 @@ export default function ScreenHeader({
   hideBack?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const back = onBack || (() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/home')));
   return (
     <View style={[styles.bar, style]}>
       <View style={styles.side}>
         {hideBack ? null : (
-          <GlassButton icon={close ? 'close' : 'chevron-back'} label={close ? 'Close' : 'Back'} onPress={back} testID="header-back" />
+          <GlassButton icon={close ? 'close' : 'chevron-back'} label={close ? t('common.close') : t('common.back')} onPress={back} testID="header-back" />
         )}
       </View>
       {title ? (

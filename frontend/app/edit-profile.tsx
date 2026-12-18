@@ -24,8 +24,10 @@ import { useAuth } from '@/src/context/AuthContext';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
+import { useTranslation } from 'react-i18next';
 
 export default function EditProfile() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user, refreshUser } = useAuth();
   
@@ -75,7 +77,7 @@ export default function EditProfile() {
     const permissionResult = await ImagePicker.requestMediaLibraryPermissionsAsync();
     
     if (!permissionResult.granted) {
-      Alert.alert('Permission needed', 'Please allow access to your photo library to upload a profile photo.');
+      Alert.alert(t('profile.edit.permissionNeeded'), t('profile.edit.pleaseAllowAccessToYour'));
       return;
     }
 
@@ -99,7 +101,7 @@ export default function EditProfile() {
       setAvatarUrl(response.url);
     } catch (error) {
       console.error('Upload error:', error);
-      showToast('Failed to upload photo', true);
+      showToast(t('profile.edit.failedToUploadPhoto'), true);
     } finally {
       setIsUploading(false);
     }
@@ -107,7 +109,7 @@ export default function EditProfile() {
 
   const handleSave = async () => {
     if (!isNameValid) {
-      showToast('Name must be 2-20 characters and contain at least one letter or number.', true);
+      showToast(t('profile.edit.nameMustBe220'), true);
       return;
     }
 
@@ -124,20 +126,20 @@ export default function EditProfile() {
       await refreshUser();
       
       // Show success toast
-      showToast('Profile updated');
+      showToast(t('profile.edit.profileUpdated'));
       
       // Navigate back immediately
       router.back();
     } catch (error: any) {
       // Check for 409 Conflict (name taken)
       if (error?.response?.status === 409) {
-        setNameError('Name already taken. Try another.');
-        showToast('Name already taken. Try another.', true);
+        setNameError(t('profile.edit.nameAlreadyTakenTryAnother'));
+        showToast(t('profile.edit.nameAlreadyTakenTryAnother'), true);
       } else if (error?.response?.status === 400 && error?.response?.data?.detail) {
         // Surface backend validation errors (e.g. profanity filter, length, format)
         showToast(error.response.data.detail, true);
       } else {
-        showToast("Couldn't save. Try again.", true);
+        showToast(t('profile.edit.couldntSaveTryAgain'), true);
       }
     } finally {
       setIsLoading(false);
@@ -149,9 +151,9 @@ export default function EditProfile() {
   };
 
   const getSaveButtonText = () => {
-    if (isLoading) return 'Saving…';
-    if (isUploading) return 'Uploading…';
-    return 'Save';
+    if (isLoading) return t('profile.edit.saving');
+    if (isUploading) return t('profile.edit.uploading');
+    return t('common.save');
   };
 
   return (
@@ -161,7 +163,7 @@ export default function EditProfile() {
         style={styles.keyboardView}
       >
         <ScreenHeader
-          title="Edit Profile"
+          title={t('profile.edit.editProfile')}
           close
           right={
             <GlassTextButton
@@ -198,7 +200,7 @@ export default function EditProfile() {
             </TouchableOpacity>
             <TouchableOpacity onPress={pickImage} disabled={isUploading}>
               <Text style={styles.changePhotoText}>
-                {avatarUrl ? 'Change Photo' : 'Add Photo'}
+                {avatarUrl ? t('profile.edit.changePhoto') : t('profile.edit.addPhoto')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -207,7 +209,7 @@ export default function EditProfile() {
           <View style={styles.form}>
             {/* Name Field */}
             <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>Name or Nickname</Text>
+              <Text style={styles.fieldLabel}>{t('profile.edit.nameOrNickname')}</Text>
               <TextInput
                 style={[styles.input, ((!isNameValid && displayName.length > 0) || nameError) && styles.inputError]}
                 value={displayName}
@@ -215,7 +217,7 @@ export default function EditProfile() {
                   setDisplayName(text);
                   setNameError(null); // Clear error when typing
                 }}
-                placeholder="Pick a name people will recognize"
+                placeholder={t('profile.edit.pickANamePeopleWill')}
                 placeholderTextColor={colors.secondary}
                 maxLength={20}
                 autoCapitalize="words"
@@ -227,22 +229,22 @@ export default function EditProfile() {
                 <Text style={styles.errorText}>{nameError}</Text>
               )}
               {!nameError && !isNameValid && displayName.length > 0 && (
-                <Text style={styles.errorText}>2-20 characters, must include letters or numbers</Text>
+                <Text style={styles.errorText}>{t('profile.edit.220CharactersMustInclude')}</Text>
               )}
               <View style={styles.fieldFooter}>
-                <Text style={styles.helperText}>Must be unique</Text>
+                <Text style={styles.helperText}>{t('profile.edit.mustBeUnique')}</Text>
                 <Text style={styles.charCount}>{displayName.length}/20</Text>
               </View>
             </View>
 
             {/* Bio Field */}
             <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>Bio (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('profile.edit.bioOptional')}</Text>
               <TextInput
                 style={[styles.input, styles.bioInput]}
                 value={bio}
                 onChangeText={setBio}
-                placeholder="Tell others about yourself"
+                placeholder={t('profile.edit.tellOthersAboutYourself')}
                 placeholderTextColor={colors.secondary}
                 maxLength={80}
                 multiline={false}
@@ -255,12 +257,12 @@ export default function EditProfile() {
 
             {/* City Field */}
             <View style={styles.fieldContainer}>
-              <Text style={styles.fieldLabel}>City (optional)</Text>
+              <Text style={styles.fieldLabel}>{t('profile.edit.cityOptional')}</Text>
               <TextInput
                 style={styles.input}
                 value={city}
                 onChangeText={setCity}
-                placeholder="Your city"
+                placeholder={t('profile.edit.yourCity')}
                 placeholderTextColor={colors.secondary}
                 maxLength={50}
                 autoComplete="off"
@@ -272,15 +274,15 @@ export default function EditProfile() {
             {/* Show City Toggle */}
             <View style={styles.toggleContainer}>
               <View style={styles.toggleInfo}>
-                <Text style={styles.toggleLabel}>Show my city on my profile</Text>
-                <Text style={styles.toggleDescription}>Let others see where you're from</Text>
+                <Text style={styles.toggleLabel}>{t('profile.edit.showMyCityOnMy')}</Text>
+                <Text style={styles.toggleDescription}>{t('profile.edit.letOthersSeeWhereYoure')}</Text>
               </View>
               <Switch
                 value={showCity}
                 onValueChange={setShowCity}
                 trackColor={{ false: colors.fill, true: colors.button }}
                 thumbColor="#FFFFFF"
-                accessibilityLabel="Show my city on my profile"
+                accessibilityLabel={t('profile.edit.showMyCityOnMy')}
               />
             </View>
           </View>

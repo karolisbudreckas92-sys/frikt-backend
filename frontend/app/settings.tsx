@@ -8,23 +8,27 @@ import { useAuth } from '@/src/context/AuthContext';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { Group, Row, SectionHeader } from '@/src/components/ui/GroupedList';
 import { confirmDeleteAccount, confirmSignOut } from '@/src/services/account';
+import { useTranslation } from 'react-i18next';
+import { LANGUAGE_NAMES, useLanguage } from '@/src/i18n';
 
 /** Settings (gear on Profile): account, legal, then Sign Out and Delete Account on their own. */
 export default function Settings() {
+  const { t } = useTranslation();
+  const { language } = useLanguage();
   const router = useRouter();
   const { logout, isGuest } = useAuth();
   const version = Constants.expoConfig?.version;
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Settings" />
+      <ScreenHeader title={t('settings.settings')} />
       <ScrollView contentContainerStyle={styles.scroll}>
         {isGuest ? (
           <>
-            <SectionHeader title="Your Account" />
+            <SectionHeader title={t('settings.yourAccount')} />
             <Group>
               <Row
-                title="Save Your Account"
-                subtitle="Keep your frikts with Apple, Google or email"
+                title={t('settings.saveYourAccount')}
+                subtitle={t('settings.keepYourFriktsWithApple')}
                 icon="person-add"
                 iconBg="#D70015"
                 onPress={() => router.push('/(auth)/register')}
@@ -34,28 +38,29 @@ export default function Settings() {
           </>
         ) : null}
 
-        <SectionHeader title="Account" />
+        <SectionHeader title={t('settings.account')} />
         <Group>
-          <Row title="Edit Profile" icon="person" iconBg="#0A66D1" onPress={() => router.push('/edit-profile')} />
-          {!isGuest ? <Row title="Change Password" icon="key" iconBg="#6C6C70" onPress={() => router.push('/change-password')} /> : null}
-          <Row title="Notification Settings" icon="notifications" iconBg="#D70015" onPress={() => router.push('/notification-settings')} />
-          <Row title="Blocked Users" icon="ban" iconBg="#6C6C70" onPress={() => router.push('/blocked-users')} />
+          <Row title={t('settings.editProfile')} icon="person" iconBg="#0A66D1" onPress={() => router.push('/edit-profile')} />
+          {!isGuest ? <Row title={t('settings.changePassword')} icon="key" iconBg="#6C6C70" onPress={() => router.push('/change-password')} /> : null}
+          <Row title={t('settings.notificationSettings')} icon="notifications" iconBg="#D70015" onPress={() => router.push('/notification-settings')} />
+          <Row title={t('language.title')} value={LANGUAGE_NAMES[language]} icon="language" iconBg="#0A66D1" onPress={() => router.push('/language')} testID="settings-language" />
+          <Row title={t('settings.blockedUsers')} icon="ban" iconBg="#6C6C70" onPress={() => router.push('/blocked-users')} />
         </Group>
 
-        <SectionHeader title="About" />
+        <SectionHeader title={t('settings.about')} />
         <Group>
-          <Row title="Send Feedback" icon="chatbubble-ellipses" iconBg="#7D3BBE" onPress={() => router.push('/feedback')} />
-          <Row title="Privacy Policy" icon="shield-checkmark" iconBg="#248A3D" onPress={() => router.push('/privacy-policy')} />
-          <Row title="Terms of Service" icon="document-text" iconBg="#6C6C70" onPress={() => router.push('/terms')} />
+          <Row title={t('settings.sendFeedback')} icon="chatbubble-ellipses" iconBg="#7D3BBE" onPress={() => router.push('/feedback')} />
+          <Row title={t('settings.privacyPolicy')} icon="shield-checkmark" iconBg="#248A3D" onPress={() => router.push('/privacy-policy')} />
+          <Row title={t('settings.termsOfService')} icon="document-text" iconBg="#6C6C70" onPress={() => router.push('/terms')} />
         </Group>
 
         {!isGuest ? (
           <Group style={styles.destructiveGroup}>
-            <Row title="Sign Out" destructive chevron={false} onPress={() => confirmSignOut(logout, router)} testID="sign-out" />
+            <Row title={t('settings.signOut')} destructive chevron={false} onPress={() => confirmSignOut(logout, router)} testID="sign-out" />
           </Group>
         ) : null}
         <Group style={styles.destructiveGroup}>
-          <Row title="Delete Account" destructive chevron={false} onPress={() => confirmDeleteAccount(logout, router)} testID="delete-account" />
+          <Row title={t('settings.deleteAccount')} destructive chevron={false} onPress={() => confirmDeleteAccount(logout, router)} testID="delete-account" />
         </Group>
 
         {version ? <Text style={styles.version}>Frikt {version}</Text> : null}

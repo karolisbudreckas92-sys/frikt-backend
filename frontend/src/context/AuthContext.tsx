@@ -5,6 +5,7 @@ import { Platform } from 'react-native';
 import { api } from '../services/api';
 import { unregisterDevicePushToken } from '../services/notifications';
 import { showToast } from '../services/toast';
+import i18n, { normalizeLanguage, setAppLanguage } from '../i18n';
 import * as Sentry from '@sentry/react-native';
 
 // Helper functions for secure token storage
@@ -65,6 +66,14 @@ interface User {
   followed_categories: string[];
   // Using the app without an account (nickname only): `email` is a placeholder then
   is_guest?: boolean;
+  // Language of the account ("en" | "es"): the app follows it
+  language?: string;
+}
+
+// The language of the account is the source of truth: when we learn it, the app shows it
+function followAccountLanguage(account?: { language?: string } | null) {
+  const language = normalizeLanguage(account?.language);
+  if (language) setAppLanguage(language);
 }
 
 interface AuthContextType {
@@ -109,8 +118,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (storedToken && storedUser) {
         // Open the app right away with the cached session. The server check below runs in
         // the background so a slow or waking-up server never blocks the first screen.
+        const cachedUser = JSON.parse(storedUser);
         setToken(storedToken);
-        setUser(JSON.parse(storedUser));
+        setUser(cachedUser);
+        followAccountLanguage(cachedUser);
         api.setToken(storedToken);
         setIsLoading(false);
         verifyStoredSession();
@@ -126,6 +137,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const response = await api.getMe(8000);
       setUser(response);
+      followAccountLanguage(response);
       await AsyncStorage.setItem('auth_user', JSON.stringify(response));
       // Renew the session so active users are never logged out after 30 days
       api.refreshToken()
@@ -154,11 +166,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     api.setToken(access_token);
     setToken(access_token);
     setUser(userData);
+    followAccountLanguage(userData);
     Sentry.setUser({ id: userData.id, username: userData.displayName || userData.name });
     // Someone who used the app as a guest and then signed in: what they did came along
     const m = response.merged_from_guest;
     const n = (m?.frikts || 0) + (m?.comments || 0) + (m?.relates || 0);
-    if (n > 0) showToast('Your activity came with you');
+    if (n > 0) showToast(i18n.t('auth.activityCameWithYou'));
   };
 
   const login = async (email: string, password: string) => {
@@ -189,6 +202,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         const response = await api.getMe();
         setUser(response);
+        followAccountLanguage(response);
         // User data is non-sensitive, keep in AsyncStorage
         await AsyncStorage.setItem('auth_user', JSON.stringify(response));
       } catch (error) {

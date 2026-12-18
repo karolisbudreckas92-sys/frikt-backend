@@ -31,26 +31,21 @@ import { showActionSheet, SheetOption } from '@/src/components/ui/ActionSheet';
 import { tapHaptic } from '@/src/services/haptics';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import Toast from 'react-native-root-toast';
+import { Trans, useTranslation } from 'react-i18next';
+import { REPORT_REASONS, frequencyKey } from '@/src/i18n/labels';
 
 const COMMENT_CHIPS = [
-  'I relate because...',
-  'One thing I tried...',
-  'Have you tried...?',
-];
-
-const REPORT_REASONS = [
-  { id: 'spam', label: 'Spam' },
-  { id: 'harassment', label: 'Harassment' },
-  { id: 'hate', label: 'Hate speech' },
-  { id: 'sexual', label: 'Sexual content' },
-  { id: 'other', label: 'Other' },
-];
+  'frikt.detail.chipIRelate',
+  'frikt.detail.chipOneThingITried',
+  'frikt.detail.chipHaveYouTried',
+] as const;
 
 
 // Must match the server's minimum (CommentCreate.content min_length)
 const MIN_COMMENT_LENGTH = 2; // short replies like "Same!" are welcome
 
 export default function ProblemDetail() {
+  const { t } = useTranslation();
   const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
   const router = useRouter();
   const { user, isAdmin, isGuest } = useAuth();
@@ -156,7 +151,7 @@ export default function ProblemDetail() {
         user_has_related: wasRelated, 
         relates_count: problem.relates_count 
       });
-      showToast('Failed to update', true);
+      showToast(t('frikt.detail.failedToUpdate'), true);
     }
   };
 
@@ -170,14 +165,14 @@ export default function ProblemDetail() {
     try {
       if (wasSaved) {
         await api.unsaveProblem(problem.id);
-        showToast('Removed from saved');
+        showToast(t('frikt.detail.removedFromSaved'));
       } else {
         await api.saveProblem(problem.id);
-        showToast('Saved');
+        showToast(t('frikt.detail.saved'));
       }
     } catch (error) {
       setProblem({ ...problem, user_has_saved: wasSaved });
-      showToast('Failed to save', true);
+      showToast(t('frikt.detail.failedToSave'), true);
     }
   };
 
@@ -191,14 +186,14 @@ export default function ProblemDetail() {
     try {
       if (wasFollowing) {
         await api.unfollowProblem(problem.id);
-        showToast('Unfollowed');
+        showToast(t('frikt.detail.unfollowed'));
       } else {
         await api.followProblem(problem.id);
-        showToast("Following. We'll tell you about updates.");
+        showToast(t('frikt.detail.followingWellTellYouAbout'));
       }
     } catch (error) {
       setProblem({ ...problem, user_is_following: wasFollowing });
-      showToast('Failed to update', true);
+      showToast(t('frikt.detail.failedToUpdate'), true);
     }
   };
 
@@ -213,7 +208,7 @@ export default function ProblemDetail() {
         : '';
     try {
       await Share.share({
-        message: url ? `"${problem.title}" Does this bug you too? ${url}` : `"${problem.title}" Does this bug you too?`,
+        message: url ? t('frikt.card.shareText', { title: problem.title, url }) : t('frikt.detail.shareTextNoLink', { title: problem.title }),
       });
     } catch (error) {
       console.error('Error sharing:', error);
@@ -246,9 +241,9 @@ export default function ProblemDetail() {
       setShowReportModal(false);
       setReportTarget(null);
       setSelectedReason('');
-      showToast('Report sent. Thanks!');
+      showToast(t('frikt.detail.reportSentThanks'));
     } catch (error: any) {
-      const message = error.response?.data?.detail || 'Failed to report';
+      const message = error.response?.data?.detail || t('frikt.detail.failedToReport');
       showToast(message, true);
     } finally {
       setIsReporting(false);
@@ -263,31 +258,31 @@ export default function ProblemDetail() {
     const remove = async (blockAuthor: boolean) => {
       try {
         await api.ownerRemoveFrikt(problem.community_id, problem.id, blockAuthor);
-        showToast(blockAuthor ? 'Frikt and author removed' : 'Frikt removed');
+        showToast(blockAuthor ? t('frikt.detail.friktAndAuthorRemoved') : t('frikt.detail.friktRemoved'));
         router.back();
       } catch (error: any) {
-        showToast(error?.response?.data?.detail || 'Could not remove it', true);
+        showToast(error?.response?.data?.detail || t('frikt.detail.couldNotRemoveIt'), true);
       }
     };
     Alert.alert(
-      'Remove from your community',
-      'It will be hidden for everyone. You can also remove the author so they can\'t post here again.',
+      t('frikt.detail.removeFromYourCommunity'),
+      t('frikt.detail.itWillBeHiddenFor'),
       [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove frikt', style: 'destructive', onPress: () => remove(false) },
-        { text: 'Remove frikt and author', style: 'destructive', onPress: () => remove(true) },
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('frikt.detail.removeFrikt'), style: 'destructive', onPress: () => remove(false) },
+        { text: t('frikt.detail.removeFriktAndAuthor'), style: 'destructive', onPress: () => remove(true) },
       ]
     );
   };
 
   const handleDeleteProblem = () => {
     Alert.alert(
-      'Delete Frikt',
-      'Are you sure you want to delete this frikt? This cannot be undone.',
+      t('frikt.detail.deleteFrikt'),
+      t('frikt.detail.areYouSureYouWant'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             try {
@@ -296,10 +291,10 @@ export default function ProblemDetail() {
               } else {
                 await api.deleteProblem(problem.id);
               }
-              showToast('Frikt deleted');
+              showToast(t('frikt.detail.friktDeleted'));
               router.back();
             } catch (error) {
-              showToast('Failed to delete frikt', true);
+              showToast(t('frikt.detail.failedToDeleteFrikt'), true);
             }
           },
         },
@@ -309,7 +304,7 @@ export default function ProblemDetail() {
 
   const handleAddComment = async () => {
     if (!commentText.trim() || commentText.trim().length < MIN_COMMENT_LENGTH) {
-      showToast(`Comment must be at least ${MIN_COMMENT_LENGTH} characters`, true);
+      showToast(t('frikt.detail.commentMinLength', { min: MIN_COMMENT_LENGTH }), true);
       return;
     }
     
@@ -344,7 +339,7 @@ export default function ProblemDetail() {
       
       setCommentText('');
       setProblem({ ...problem, comments_count: problem.comments_count + 1 });
-      showToast(replyingTo ? 'Reply added' : 'Comment added');
+      showToast(replyingTo ? t('frikt.detail.replyAdded') : t('frikt.detail.commentAdded'));
       
       // Show celebration if badges were awarded
       if (response.newly_awarded_badges && response.newly_awarded_badges.length > 0) {
@@ -355,7 +350,7 @@ export default function ProblemDetail() {
       if (error?.response?.status === 400 && detail) {
         showToast(detail, true);
       } else {
-        showToast('Failed to add comment', true);
+        showToast(t('frikt.detail.failedToAddComment'), true);
       }
     } finally {
       setIsSubmitting(false);
@@ -417,7 +412,7 @@ export default function ProblemDetail() {
 
   const handleSaveEdit = async (commentId: string) => {
     if (editedContent.trim().length < MIN_COMMENT_LENGTH) {
-      showToast(`Comment must be at least ${MIN_COMMENT_LENGTH} characters`, true);
+      showToast(t('frikt.detail.commentMinLength', { min: MIN_COMMENT_LENGTH }), true);
       return;
     }
 
@@ -429,13 +424,13 @@ export default function ProblemDetail() {
       })));
       setEditingCommentId(null);
       setEditedContent('');
-      Toast.show('Comment updated', { duration: Toast.durations.SHORT });
+      Toast.show(t('frikt.detail.commentUpdated'), { duration: Toast.durations.SHORT });
     } catch (error: any) {
       const detail = error?.response?.data?.detail;
       if (error?.response?.status === 400 && detail) {
         showToast(detail, true);
       } else {
-        showToast("Couldn't update comment. Try again.", true);
+        showToast(t('frikt.detail.couldntUpdateCommentTryAgain'), true);
       }
     }
   };
@@ -444,18 +439,18 @@ export default function ProblemDetail() {
     setCommentMenuId(null);
     
     if (Platform.OS === 'web') {
-      const confirmed = window.confirm('Delete this comment?');
+      const confirmed = window.confirm(t('frikt.detail.deleteThisComment'));
       if (confirmed) {
         performDeleteComment(commentId);
       }
     } else {
       Alert.alert(
-        'Delete Comment',
-        'Are you sure you want to delete this comment?',
+        t('frikt.detail.deleteComment'),
+        t('frikt.detail.areYouSureYouWant2'),
         [
-          { text: 'Cancel', style: 'cancel' },
+          { text: t('common.cancel'), style: 'cancel' },
           {
-            text: 'Delete',
+            text: t('common.delete'),
             style: 'destructive',
             onPress: () => performDeleteComment(commentId),
           },
@@ -486,9 +481,9 @@ export default function ProblemDetail() {
           setProblem({ ...problem, comments_count: Math.max(0, problem.comments_count - 1) });
         }
       }
-      Toast.show('Comment deleted', { duration: Toast.durations.SHORT });
+      Toast.show(t('frikt.detail.commentDeleted'), { duration: Toast.durations.SHORT });
     } catch (error) {
-      showToast("Couldn't delete comment. Try again.", true);
+      showToast(t('frikt.detail.couldntDeleteCommentTryAgain'), true);
     }
   };
 
@@ -506,9 +501,9 @@ export default function ProblemDetail() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScreenHeader />
         <EmptyState
-          title="Couldn't load this Frikt"
-          message="Check your connection and try again."
-          actionTitle="Try Again"
+          title={t('frikt.detail.couldntLoadThisFrikt')}
+          message={t('frikt.detail.checkYourConnectionAndTry')}
+          actionTitle={t('common.tryAgain')}
           onAction={() => {
             setIsLoading(true);
             loadData();
@@ -523,9 +518,9 @@ export default function ProblemDetail() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <ScreenHeader />
         <EmptyState
-          title="This frikt isn't here anymore"
-          message="It may have been deleted."
-          actionTitle="Go Back"
+          title={t('frikt.detail.thisFriktIsntHereAnymore')}
+          message={t('frikt.detail.itMayHaveBeenDeleted')}
+          actionTitle={t('common.goBack')}
           onAction={() => router.back()}
         />
       </SafeAreaView>
@@ -533,29 +528,28 @@ export default function ProblemDetail() {
   }
 
   const timeAgo = formatTimeAgo(problem.created_at);
-  const FREQ: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', rare: 'Rarely' };
-  // Zeros aren't shown: "0 Relates, 0 Comments" on a new frikt says nothing
+    // Zeros aren't shown: "0 Relates, 0 Comments" on a new frikt says nothing
   const stats = [
-    ...(problem.relates_count > 0 ? [{ value: String(problem.relates_count), label: problem.relates_count === 1 ? 'Relate' : 'Relates' }] : []),
-    ...(problem.comments_count > 0 ? [{ value: String(problem.comments_count), label: problem.comments_count === 1 ? 'Comment' : 'Comments' }] : []),
-    ...(problem.frequency ? [{ value: FREQ[problem.frequency] || problem.frequency, label: 'How often' }] : []),
-    ...(problem.pain_level ? [{ value: `${problem.pain_level}/5`, label: 'Pain' }] : []),
+    ...(problem.relates_count > 0 ? [{ value: String(problem.relates_count), label: t('frikt.detail.statRelates', { count: problem.relates_count }) }] : []),
+    ...(problem.comments_count > 0 ? [{ value: String(problem.comments_count), label: t('frikt.detail.statComments', { count: problem.comments_count }) }] : []),
+    ...(problem.frequency ? [{ value: frequencyKey(problem.frequency) ? t(frequencyKey(problem.frequency)!) : problem.frequency, label: t('frikt.detail.howOften') }] : []),
+    ...(problem.pain_level ? [{ value: `${problem.pain_level}/5`, label: t('frikt.detail.pain') }] : []),
   ];
 
   const openMore = () => {
     const options: SheetOption[] = [];
     if (user) {
-      options.push({ label: problem.user_is_following ? 'Stop Following' : 'Follow Updates', onPress: handleFollow });
+      options.push({ label: problem.user_is_following ? t('frikt.detail.stopFollowing') : t('frikt.detail.followUpdates'), onPress: handleFollow });
     }
     if (isOwner || isAdmin) {
-      options.push({ label: 'Edit Frikt', onPress: handleEdit });
-      options.push({ label: 'Delete Frikt', destructive: true, onPress: handleDeleteProblem });
+      options.push({ label: t('frikt.detail.editFrikt'), onPress: handleEdit });
+      options.push({ label: t('frikt.detail.deleteFrikt'), destructive: true, onPress: handleDeleteProblem });
     }
     if (isCommunityOwner && !isOwner && !isAdmin) {
-      options.push({ label: 'Remove from Community', destructive: true, onPress: handleCommunityRemove });
+      options.push({ label: t('frikt.detail.removeFromCommunity'), destructive: true, onPress: handleCommunityRemove });
     }
     if (!isOwner && !isAdmin && !isCommunityOwner) {
-      options.push({ label: 'Report', destructive: true, onPress: handleReportFrikt });
+      options.push({ label: t('common.report'), destructive: true, onPress: handleReportFrikt });
     }
     showActionSheet(options);
   };
@@ -570,8 +564,8 @@ export default function ProblemDetail() {
           right={
             <GlassIconGroup
               items={[
-                ...(problem.is_local && !problem.community_slug ? [] : [{ icon: 'share-outline' as const, label: 'Share', onPress: handleShare }]),
-                { icon: 'ellipsis-horizontal' as const, label: 'More', onPress: openMore, testID: 'frikt-more' },
+                ...(problem.is_local && !problem.community_slug ? [] : [{ icon: 'share-outline' as const, label: t('common.share'), onPress: handleShare }]),
+                { icon: 'ellipsis-horizontal' as const, label: t('frikt.detail.more'), onPress: openMore, testID: 'frikt-more' },
               ]}
             />
           }
@@ -582,16 +576,16 @@ export default function ProblemDetail() {
             <View style={styles.postedCard} testID="just-posted-card">
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                 <Ionicons name="checkmark-circle" size={22} color={colors.green} />
-                <Text style={styles.postedTitle}>Posted</Text>
+                <Text style={styles.postedTitle}>{t('frikt.detail.posted')}</Text>
               </View>
-              <Text style={styles.postedText}>Ask your friends if it bugs them too. The more people relate, the higher it goes.</Text>
-              <Button title="Share" icon="share-outline" onPress={handleShare} size="medium" style={{ marginTop: 12 }} testID="just-posted-share" />
+              <Text style={styles.postedText}>{t('frikt.detail.askYourFriendsIfIt')}</Text>
+              <Button title={t('common.share')} icon="share-outline" onPress={handleShare} size="medium" style={{ marginTop: 12 }} testID="just-posted-share" />
               {isGuest ? (
                 <View style={styles.postedSave} testID="just-posted-save-card">
                   <Text style={styles.postedText}>
-                    You posted as {user?.displayName}. Save your account so you never lose your frikts.
+                    {t('frikt.detail.postedAsSave', { name: user?.displayName })}
                   </Text>
-                  <Button title="Save Account" variant="secondary" size="medium" onPress={() => router.push('/(auth)/register')} style={{ marginTop: 10, alignSelf: 'flex-start' }} testID="just-posted-save" />
+                  <Button title={t('frikt.detail.saveAccount')} variant="secondary" size="medium" onPress={() => router.push('/(auth)/register')} style={{ marginTop: 10, alignSelf: 'flex-start' }} testID="just-posted-save" />
                 </View>
               ) : null}
             </View>
@@ -601,28 +595,33 @@ export default function ProblemDetail() {
           <View style={styles.metaRow}>
             <CategoryChip categoryId={problem.category_id} name={problem.category_name} />
             <Text style={styles.metaText} numberOfLines={2}>
-              Posted by{' '}
-              <Text
-                style={styles.metaLink}
-                onPress={() => router.push(`/user/${problem.user_id}`)}
-                accessibilityRole="link"
-              >
-                {problem.user_name || 'Anonymous'}
-              </Text>
+              <Trans
+                i18nKey="frikt.detail.postedBy"
+                values={{ name: problem.user_name || t('frikt.detail.anonymous') }}
+                components={{
+                  author: (
+                    <Text
+                      style={styles.metaLink}
+                      onPress={() => router.push(`/user/${problem.user_id}`)}
+                      accessibilityRole="link"
+                    />
+                  ),
+                }}
+              />
               {' · '}{timeAgo}
             </Text>
           </View>
           {problem.is_local && problem.community_name ? (
-            <Text style={styles.communityLine}>In {problem.community_name}</Text>
+            <Text style={styles.communityLine}>{t('frikt.detail.inCommunity', { name: problem.community_name })}</Text>
           ) : null}
 
           <Text style={styles.title} accessibilityRole="header">{problem.title}</Text>
           {problem.when_happens ? <Text style={styles.body}>{problem.when_happens}</Text> : null}
           {problem.who_affected ? (
-            <Text style={styles.body}><Text style={styles.bodyLabel}>Who it affects: </Text>{problem.who_affected}</Text>
+            <Text style={styles.body}><Text style={styles.bodyLabel}>{t('frikt.detail.whoItAffects')} </Text>{problem.who_affected}</Text>
           ) : null}
           {problem.what_tried ? (
-            <Text style={styles.body}><Text style={styles.bodyLabel}>What they've tried: </Text>{problem.what_tried}</Text>
+            <Text style={styles.body}><Text style={styles.bodyLabel}>{t('frikt.detail.whatTheyveTried')} </Text>{problem.what_tried}</Text>
           ) : null}
 
           {/* Signal summary: only what this frikt has */}
@@ -642,7 +641,7 @@ export default function ProblemDetail() {
           {!isOwner ? (
           <View style={styles.primaryRow}>
             <Button
-              title={problem.user_has_related ? 'You Relate' : 'I Relate'}
+              title={problem.user_has_related ? t('frikt.detail.youRelate') : t('frikt.detail.iRelate')}
               icon={problem.user_has_related ? 'heart' : 'heart'}
               variant={problem.user_has_related ? 'tinted' : 'primary'}
               onPress={() => {
@@ -650,7 +649,7 @@ export default function ProblemDetail() {
                 handleRelate();
               }}
               style={{ flex: 1 }}
-              accessibilityLabel={problem.user_has_related ? 'You relate. Tap to undo' : 'I relate'}
+              accessibilityLabel={problem.user_has_related ? t('frikt.detail.youRelateTapToUndo') : t('frikt.detail.iRelate2')}
               testID="relate-button"
             />
             <TouchableOpacity
@@ -660,7 +659,7 @@ export default function ProblemDetail() {
                 handleSave();
               }}
               accessibilityRole="button"
-              accessibilityLabel={problem.user_has_saved ? 'Saved. Tap to remove' : 'Save'}
+              accessibilityLabel={problem.user_has_saved ? t('frikt.detail.savedTapToRemove') : t('common.save')}
               accessibilityState={{ selected: !!problem.user_has_saved }}
               testID="save-button"
             >
@@ -671,11 +670,11 @@ export default function ProblemDetail() {
 
           {/* Comments */}
           <View style={styles.commentsSection}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">Comments</Text>
+            <Text style={styles.sectionTitle} accessibilityRole="header">{t('frikt.detail.comments')}</Text>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -20 }} contentContainerStyle={styles.chipRow} keyboardShouldPersistTaps="handled">
-              {COMMENT_CHIPS.map((chip) => (
-                <TouchableOpacity key={chip} style={styles.chip} onPress={() => insertChip(chip)} accessibilityRole="button">
-                  <Text style={styles.chipText}>{chip}</Text>
+              {COMMENT_CHIPS.map((chipKey) => (
+                <TouchableOpacity key={chipKey} style={styles.chip} onPress={() => insertChip(t(chipKey))} accessibilityRole="button">
+                  <Text style={styles.chipText}>{t(chipKey)}</Text>
                 </TouchableOpacity>
               ))}
             </ScrollView>
@@ -683,8 +682,8 @@ export default function ProblemDetail() {
             {/* Comments List */}
             {comments.length === 0 ? (
               <View style={styles.noComments}>
-                <Text style={styles.noCommentsText}>No comments yet</Text>
-                <Text style={styles.noCommentsHint}>Be the first to share your thoughts.</Text>
+                <Text style={styles.noCommentsText}>{t('frikt.detail.noCommentsYet')}</Text>
+                <Text style={styles.noCommentsHint}>{t('frikt.detail.beTheFirstToShare')}</Text>
               </View>
             ) : (
               <View style={styles.commentsCard}>
@@ -705,7 +704,7 @@ export default function ProblemDetail() {
                         <Text style={styles.commentAuthor}>{comment.user_name}</Text>
                         {problem.is_local && comment.is_community_member === false && comment.content !== '[deleted]' && (
                           <View style={{ backgroundColor: colors.border, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                            <Text style={{ fontSize: 11, color: colors.textMuted }}>visitor</Text>
+                            <Text style={{ fontSize: 11, color: colors.textMuted }}>{t('frikt.detail.visitor')}</Text>
                           </View>
                         )}
                       </View>
@@ -735,7 +734,7 @@ export default function ProblemDetail() {
                               data-testid={`edit-comment-${comment.id}`}
                             >
                               <Ionicons name="pencil-outline" size={16} color={colors.textSecondary} />
-                              <Text style={styles.commentMenuText}>Edit</Text>
+                              <Text style={styles.commentMenuText}>{t('common.edit')}</Text>
                             </TouchableOpacity>
                             )}
                             <TouchableOpacity
@@ -744,7 +743,7 @@ export default function ProblemDetail() {
                               data-testid={`delete-comment-${comment.id}`}
                             >
                               <Ionicons name="trash-outline" size={16} color={colors.error} />
-                              <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{comment.user_id === user.id ? 'Delete' : 'Remove'}</Text>
+                              <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{comment.user_id === user.id ? t('common.delete') : t('common.remove')}</Text>
                             </TouchableOpacity>
                           </View>
                         )}
@@ -770,13 +769,13 @@ export default function ProblemDetail() {
                             setEditedContent('');
                           }}
                         >
-                          <Text style={styles.editCancelText}>Cancel</Text>
+                          <Text style={styles.editCancelText}>{t('common.cancel')}</Text>
                         </TouchableOpacity>
                         <TouchableOpacity
                           style={styles.editSaveButton}
                           onPress={() => handleSaveEdit(comment.id)}
                         >
-                          <Text style={styles.editSaveText}>Save</Text>
+                          <Text style={styles.editSaveText}>{t('common.save')}</Text>
                         </TouchableOpacity>
                       </View>
                     </View>
@@ -804,7 +803,7 @@ export default function ProblemDetail() {
                         styles.helpfulText,
                         comment.user_marked_helpful && styles.helpfulTextActive
                       ]}>
-                        Helpful{comment.helpful_count ? ` · ${comment.helpful_count}` : ''}
+                        {t('frikt.detail.helpful')}{comment.helpful_count ? ` · ${comment.helpful_count}` : ''}
                       </Text>
                     </TouchableOpacity>
                     
@@ -816,7 +815,7 @@ export default function ProblemDetail() {
                         data-testid={`reply-btn-${comment.id}`}
                       >
                         <Ionicons name="arrow-undo-outline" size={16} color={colors.textMuted} />
-                        <Text style={styles.replyButtonText}>Reply</Text>
+                        <Text style={styles.replyButtonText}>{t('frikt.detail.reply')}</Text>
                       </TouchableOpacity>
                     )}
                   </View>
@@ -831,7 +830,7 @@ export default function ProblemDetail() {
                           onPress={() => toggleReplies(comment.id)}
                         >
                           <Text style={styles.viewRepliesText}>
-                            View {comment.replies.length} replies
+                            {t('frikt.detail.viewReplies', { count: comment.replies.length })}
                           </Text>
                           <Ionicons name="chevron-down" size={16} color={colors.coral} />
                         </TouchableOpacity>
@@ -854,7 +853,7 @@ export default function ProblemDetail() {
                                 <Text style={styles.replyAuthor}>{reply.user_name}</Text>
                                 {problem.is_local && reply.is_community_member === false && reply.content !== '[deleted]' && (
                                   <View style={{ backgroundColor: colors.border, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
-                                    <Text style={{ fontSize: 11, color: colors.textMuted }}>visitor</Text>
+                                    <Text style={{ fontSize: 11, color: colors.textMuted }}>{t('frikt.detail.visitor')}</Text>
                                   </View>
                                 )}
                                 {reply.reply_to_user_name && (
@@ -886,7 +885,7 @@ export default function ProblemDetail() {
                                       onPress={() => handleEditComment(reply)}
                                     >
                                       <Ionicons name="pencil-outline" size={14} color={colors.textSecondary} />
-                                      <Text style={styles.commentMenuText}>Edit</Text>
+                                      <Text style={styles.commentMenuText}>{t('common.edit')}</Text>
                                     </TouchableOpacity>
                                     )}
                                     <TouchableOpacity
@@ -894,7 +893,7 @@ export default function ProblemDetail() {
                                       onPress={() => handleDeleteComment(reply.id)}
                                     >
                                       <Ionicons name="trash-outline" size={14} color={colors.error} />
-                                      <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{reply.user_id === user.id ? 'Delete' : 'Remove'}</Text>
+                                      <Text style={[styles.commentMenuText, styles.commentMenuTextDanger]}>{reply.user_id === user.id ? t('common.delete') : t('common.remove')}</Text>
                                     </TouchableOpacity>
                                   </View>
                                 )}
@@ -920,13 +919,13 @@ export default function ProblemDetail() {
                                     setEditedContent('');
                                   }}
                                 >
-                                  <Text style={styles.editCancelText}>Cancel</Text>
+                                  <Text style={styles.editCancelText}>{t('common.cancel')}</Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
                                   style={styles.editSaveButton}
                                   onPress={() => handleSaveEdit(reply.id)}
                                 >
-                                  <Text style={styles.editSaveText}>Save</Text>
+                                  <Text style={styles.editSaveText}>{t('common.save')}</Text>
                                 </TouchableOpacity>
                               </View>
                             </View>
@@ -965,7 +964,7 @@ export default function ProblemDetail() {
                                 onPress={() => handleReply(reply)}
                               >
                                 <Ionicons name="arrow-undo-outline" size={14} color={colors.textMuted} />
-                                <Text style={[styles.replyButtonText, styles.replyButtonTextSmall]}>Reply</Text>
+                                <Text style={[styles.replyButtonText, styles.replyButtonTextSmall]}>{t('frikt.detail.reply')}</Text>
                               </TouchableOpacity>
                             )}
                           </View>
@@ -978,7 +977,7 @@ export default function ProblemDetail() {
                           style={styles.viewRepliesButton}
                           onPress={() => toggleReplies(comment.id)}
                         >
-                          <Text style={styles.viewRepliesText}>Hide replies</Text>
+                          <Text style={styles.viewRepliesText}>{t('frikt.detail.hideReplies')}</Text>
                           <Ionicons name="chevron-up" size={16} color={colors.coral} />
                         </TouchableOpacity>
                       )}
@@ -995,8 +994,8 @@ export default function ProblemDetail() {
         <View style={styles.composerWrap}>
           {replyingTo && (
             <View style={styles.replyIndicator}>
-              <Text style={styles.replyIndicatorText} numberOfLines={1}>Replying to {replyingTo.userName}</Text>
-              <TouchableOpacity onPress={cancelReply} accessibilityRole="button" accessibilityLabel="Cancel reply" hitSlop={10}>
+              <Text style={styles.replyIndicatorText} numberOfLines={1}>{t('frikt.detail.replyingTo', { name: replyingTo.userName })}</Text>
+              <TouchableOpacity onPress={cancelReply} accessibilityRole="button" accessibilityLabel={t('frikt.detail.cancelReply')} hitSlop={10}>
                 <Ionicons name="close-circle" size={20} color={colors.secondary} />
               </TouchableOpacity>
             </View>
@@ -1006,13 +1005,13 @@ export default function ProblemDetail() {
               <View style={{ flex: 1, justifyContent: 'center' }}>
               <TextInput
                 style={styles.commentInput}
-                placeholder={replyingTo ? `Reply to ${replyingTo.userName}` : 'Add a comment'}
+                placeholder={replyingTo ? t('frikt.detail.replyTo', { name: replyingTo.userName }) : t('frikt.detail.addAComment')}
                 placeholderTextColor={colors.secondary}
                 value={commentText}
                 onChangeText={setCommentText}
                 multiline
                 maxLength={500}
-                accessibilityLabel={replyingTo ? `Reply to ${replyingTo.userName}` : 'Add a comment'}
+                accessibilityLabel={replyingTo ? t('frikt.detail.replyTo', { name: replyingTo.userName }) : t('frikt.detail.addAComment')}
                 testID="comment-input"
               />
               </View>
@@ -1022,7 +1021,7 @@ export default function ProblemDetail() {
               onPress={handleAddComment}
               disabled={!commentText.trim() || isSubmitting}
               accessibilityRole="button"
-              accessibilityLabel="Send comment"
+              accessibilityLabel={t('frikt.detail.sendComment')}
               testID="comment-send"
             >
               {isSubmitting ? (
@@ -1045,13 +1044,13 @@ export default function ProblemDetail() {
         <View style={styles.reportOverlay}>
           <View style={styles.reportContainer}>
             <View style={styles.reportHeader}>
-              <Text style={styles.reportTitle}>Report</Text>
+              <Text style={styles.reportTitle}>{t('common.report')}</Text>
               <TouchableOpacity onPress={() => setShowReportModal(false)}>
                 <Ionicons name="close" size={24} color={colors.text} />
               </TouchableOpacity>
             </View>
             <Text style={styles.reportSubtitle}>
-              Why are you reporting this {reportTarget?.type === 'frikt' ? 'post' : 'comment'}?
+              {reportTarget?.type === 'frikt' ? t('frikt.detail.whyReportingPost') : t('frikt.detail.whyReportingComment')}
             </Text>
             
             {REPORT_REASONS.map((reason) => (
@@ -1067,7 +1066,7 @@ export default function ProblemDetail() {
                   styles.reportReasonText,
                   selectedReason === reason.id && styles.reportReasonTextSelected
                 ]}>
-                  {reason.label}
+                  {t(reason.labelKey)}
                 </Text>
                 {selectedReason === reason.id && (
                   <Ionicons name="checkmark" size={20} color={colors.coral} />
@@ -1083,7 +1082,7 @@ export default function ProblemDetail() {
               {isReporting ? (
                 <ActivityIndicator color={colors.onButton} />
               ) : (
-                <Text style={styles.reportSubmitText}>Submit</Text>
+                <Text style={styles.reportSubmitText}>{t('frikt.detail.submit')}</Text>
               )}
             </TouchableOpacity>
           </View>

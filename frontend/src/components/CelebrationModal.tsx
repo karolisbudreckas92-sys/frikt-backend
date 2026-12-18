@@ -7,6 +7,7 @@ import { useAuth } from '@/src/context/AuthContext';
 import { colors as theme } from '@/src/theme/colors';
 import { Ionicons } from '@expo/vector-icons';
 import { badgeIconName } from './ui/BadgeIcon';
+import { useTranslation } from 'react-i18next';
 
 const { width: screenWidth } = Dimensions.get('window');
 
@@ -60,6 +61,7 @@ export function CelebrationModal({
   onDismiss,
   onViewAllBadges,
 }: CelebrationModalProps) {
+  const { t } = useTranslation();
   const scaleAnim = useRef(new Animated.Value(0)).current;
   const confettiRef = useRef<any>(null);
   const shareCardRef = useRef<View>(null);
@@ -94,7 +96,7 @@ export function CelebrationModal({
 
     try {
       if (Platform.OS === 'web') {
-        Alert.alert('Sharing', 'Image sharing is available on mobile.');
+        Alert.alert(t('profile.celebration.sharing'), t('profile.celebration.imageSharingIsAvailableOn'));
         return;
       }
 
@@ -108,18 +110,18 @@ export function CelebrationModal({
 
       const isAvailable = await Sharing.isAvailableAsync();
       if (!isAvailable) {
-        Alert.alert('Sharing not available', 'Cannot open share sheet on this device.');
+        Alert.alert(t('profile.celebration.sharingNotAvailable'), t('profile.celebration.cannotOpenShareSheetOn'));
         return;
       }
 
       await Sharing.shareAsync(uri, {
         mimeType: 'image/png',
-        dialogTitle: `I just unlocked ${badge.name} on FRIKT`,
+        dialogTitle: t('profile.celebration.shareTitle', { name: badge.name }),
         UTI: 'public.png',
       });
     } catch (err) {
       console.warn('Badge share failed', err);
-      Alert.alert('Could not share', 'Please try again.');
+      Alert.alert(t('profile.celebration.couldNotShare'), t('profile.celebration.pleaseTryAgain'));
     } finally {
       setIsSharing(false);
     }
@@ -164,7 +166,7 @@ export function CelebrationModal({
           </View>
 
           {/* Title */}
-          <Text style={styles.congratsText}>Badge Unlocked!</Text>
+          <Text style={styles.congratsText}>{t('profile.celebration.badgeUnlocked')}</Text>
           <Text style={styles.badgeName}>{badge.name}</Text>
 
           {/* Description */}
@@ -174,7 +176,7 @@ export function CelebrationModal({
           {additionalBadgesCount > 0 && (
             <View style={styles.additionalBadges}>
               <Text style={styles.additionalBadgesText}>
-                +{additionalBadgesCount} more badge{additionalBadgesCount > 1 ? 's' : ''} to view
+                {t('profile.celebration.moreBadges', { count: additionalBadgesCount })}
               </Text>
             </View>
           )}
@@ -186,7 +188,7 @@ export function CelebrationModal({
             data-testid="celebration-dismiss-btn"
           >
             <Text style={styles.dismissText}>
-              {additionalBadgesCount > 0 ? 'Next' : 'Nice!'}
+              {additionalBadgesCount > 0 ? t('common.next') : t('profile.celebration.nice')}
             </Text>
           </TouchableOpacity>
 
@@ -198,7 +200,7 @@ export function CelebrationModal({
             data-testid="celebration-share-btn"
           >
             <Text style={styles.shareButtonText}>
-              {isSharing ? 'Preparing…' : 'Share My Badge'}
+              {isSharing ? t('profile.celebration.preparing') : t('profile.celebration.shareMyBadge')}
             </Text>
           </TouchableOpacity>
         </Animated.View>
@@ -224,7 +226,7 @@ export function CelebrationModal({
               {usernameHandle}
             </Text>
           )}
-          <Text style={styles.shareFooter}>frikt.com</Text>
+          <Text style={styles.shareFooter}>{t('profile.celebration.friktCom')}</Text>
         </View>
       </View>
     </Modal>

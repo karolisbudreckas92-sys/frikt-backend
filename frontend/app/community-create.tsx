@@ -19,6 +19,9 @@ import { showToast } from '@/src/services/toast';
 import { api } from '@/src/services/api';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
+import { useTranslation } from 'react-i18next';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES, useLanguage, type Language } from '@/src/i18n';
 
 const CORAL = colors.coral;
 
@@ -40,6 +43,7 @@ const normalizeSlug = (s: string) =>
     .slice(0, 40).replace(/-+$/g, '');
 
 export default function CommunityCreate() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -50,6 +54,8 @@ export default function CommunityCreate() {
   const [visibility, setVisibility] = useState<Visibility>('unlisted');
   const [readMode, setReadMode] = useState<ReadMode>('everyone');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const { language: appLanguage } = useLanguage();
+  const [communityLanguage, setCommunityLanguage] = useState<Language>(appLanguage);
   const [accessCode, setAccessCode] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -95,6 +101,7 @@ export default function CommunityCreate() {
         description: description.trim() || undefined,
         visibility,
         read_mode: readMode,
+        language: communityLanguage,
       };
       if (slugTouched) payload.slug = normalizeSlug(slug);
       if (visibility === 'private' && accessCode.trim()) {
@@ -106,7 +113,7 @@ export default function CommunityCreate() {
       // Straight to the "ready to share" screen (link + QR)
       router.replace(`/community-ready/${result.id}`);
     } catch (err: any) {
-      showToast(errorText(err, "Couldn't create community. Try again."), true);
+      showToast(errorText(err, t('community.create.couldntCreate')), true);
     } finally {
       setIsSubmitting(false);
     }
@@ -156,16 +163,16 @@ export default function CommunityCreate() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title="Create Community" close />
+      <ScreenHeader title={t('community.create.createCommunity')} close />
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Text style={styles.bigLabel}>What's your community called?</Text>
+          <Text style={styles.bigLabel}>{t('community.create.whatsYourCommunityCalled')}</Text>
           <TextInput
             style={[styles.input, styles.bigInput]}
             value={name}
             onChangeText={setName}
-            placeholder="e.g. Bondi Gym Members"
+            placeholder={t('community.create.eGBondiGymMembers')}
             placeholderTextColor={colors.secondary}
             maxLength={60}
             autoFocus
@@ -175,7 +182,7 @@ export default function CommunityCreate() {
           />
           {name.trim().length > 0 && (
             <Text style={styles.linkPreview} numberOfLines={1}>
-              frikt.com/<Text style={styles.linkPreviewSlug}>{(slugTouched ? slug : normalizeSlug(name)) || 'your-community'}</Text>
+              frikt.com/<Text style={styles.linkPreviewSlug}>{(slugTouched ? slug : normalizeSlug(name)) || t('community.create.slugExample')}</Text>
             </Text>
           )}
 
@@ -183,49 +190,58 @@ export default function CommunityCreate() {
           <TouchableOpacity style={styles.summaryRow} onPress={() => setShowAdvanced(!showAdvanced)} activeOpacity={0.7} data-testid="advanced-toggle">
             <Ionicons name={visibility === 'private' ? 'lock-closed-outline' : visibility === 'unlisted' ? 'link-outline' : 'globe-outline'} size={16} color={colors.textMuted} />
             <Text style={styles.summaryText} numberOfLines={1}>
-              {visibility === 'public' ? 'Public' : visibility === 'unlisted' ? 'Only with the link' : 'Private'}
+              {visibility === 'public' ? t('community.create.public') : visibility === 'unlisted' ? t('community.create.onlyWithTheLink') : t('community.create.private')}
               {' · '}
-              {readMode === 'owner' ? 'Only you read the frikts' : 'Everyone reads the frikts'}
+              {readMode === 'owner' ? t('community.create.onlyYouReadTheFrikts') : t('community.create.everyoneReadsTheFrikts')}
             </Text>
-            <Text style={styles.summaryAction}>{showAdvanced ? 'Hide options' : 'Advanced options'}</Text>
+            <Text style={styles.summaryAction}>{showAdvanced ? t('community.create.hideOptions') : t('community.create.advancedOptions')}</Text>
             <Ionicons name={showAdvanced ? 'chevron-up' : 'chevron-down'} size={16} color={CORAL} />
           </TouchableOpacity>
 
           {showAdvanced && (
             <View style={styles.advanced}>
-              <Text style={styles.label}>Who can read the frikts?</Text>
-              {renderReadModeOption('everyone', 'Everyone', 'People see each other\'s frikts and can Relate.')}
-              {renderReadModeOption('owner', 'Only me (suggestion box)', 'People post, but only you read them.')}
+              <Text style={styles.label}>{t('community.create.whoCanReadTheFrikts')}</Text>
+              {renderReadModeOption('everyone', t('community.readMode.everyone'), t('community.readMode.everyoneDesc'))}
+              {renderReadModeOption('owner', t('community.readMode.owner'), t('community.readMode.ownerDesc'))}
 
-              <Text style={styles.label}>Who can open it?</Text>
-              {renderVisibilityOption('unlisted', 'Only with the link', 'Not listed anywhere. Anyone with the link or QR can open it.')}
-              {renderVisibilityOption('public', 'Public', 'Also appears in Explore and search, so anyone on Frikt can find it.')}
-              {renderVisibilityOption('private', 'Private', 'Not listed. Needs an access code.')}
+              <Text style={styles.label}>{t('community.create.whoCanOpenIt')}</Text>
+              {renderVisibilityOption('unlisted', t('community.create.visUnlisted'), t('community.create.visUnlistedDesc'))}
+              {renderVisibilityOption('public', t('community.create.public'), t('community.create.visPublicDesc'))}
+              {renderVisibilityOption('private', t('community.create.private'), t('community.create.visPrivateDesc'))}
 
               {visibility === 'private' && (
                 <>
-                  <Text style={styles.label}>Access code</Text>
+                  <Text style={styles.label}>{t('community.create.accessCode')}</Text>
                   <TextInput
                     style={styles.input}
                     value={accessCode}
                     onChangeText={(t) => setAccessCode(t.toUpperCase().replace(/[^A-Z0-9_]/g, ''))}
-                    placeholder="Leave empty to generate one automatically"
+                    placeholder={t('community.create.leaveEmptyToGenerateOne')}
                     placeholderTextColor={colors.secondary}
                     autoCapitalize="characters"
                     autoCorrect={false}
                     maxLength={32}
                     data-testid="access-code-input"
                   />
-                  <Text style={styles.hint}>6–32 characters · A–Z, 0–9, _</Text>
+                  <Text style={styles.hint}>{t('community.create.632CharactersAZ')}</Text>
                 </>
               )}
 
-              <Text style={styles.label}>Description (optional)</Text>
+              <Text style={styles.label}>{t('community.languageField.label')}</Text>
+              <SegmentedControl
+                options={SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))}
+                value={communityLanguage}
+                onChange={(v) => v && setCommunityLanguage(v)}
+                testIDPrefix="community-language"
+              />
+              <Text style={styles.hint}>{t('community.languageField.hint')}</Text>
+
+              <Text style={styles.label}>{t('community.create.descriptionOptional')}</Text>
               <TextInput
                 style={[styles.input, styles.textarea]}
                 value={description}
                 onChangeText={setDescription}
-                placeholder="What is this community about?"
+                placeholder={t('community.create.whatIsThisCommunityAbout')}
                 placeholderTextColor={colors.secondary}
                 maxLength={280}
                 multiline
@@ -233,14 +249,14 @@ export default function CommunityCreate() {
               />
               <Text style={styles.hint}>{description.length}/280</Text>
 
-              <Text style={styles.label}>Link</Text>
+              <Text style={styles.label}>{t('community.create.link')}</Text>
               <View style={styles.slugRow}>
-                <Text style={styles.slugPrefix}>frikt.com/</Text>
+                <Text style={styles.slugPrefix}>{t('community.create.friktCom')}</Text>
                 <TextInput
                   style={styles.slugInput}
                   value={slugTouched ? slug : normalizeSlug(name)}
                   onChangeText={(t) => { setSlug(normalizeSlug(t)); setSlugTouched(true); }}
-                  placeholder="your-community"
+                  placeholder={t('community.create.slugExample')}
                   placeholderTextColor={colors.secondary}
                   autoCapitalize="none"
                   autoCorrect={false}
@@ -250,25 +266,25 @@ export default function CommunityCreate() {
                 {slugTouched && (slugStatus.checking ? (
                   <ActivityIndicator size="small" color={CORAL} />
                 ) : slugStatus.available === true ? (
-                  <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel="Available" />
+                  <Ionicons name="checkmark-circle" size={20} color={colors.green} accessibilityLabel={t('community.create.available')} />
                 ) : slugStatus.available === false ? (
-                  <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel="Not available" />
+                  <Ionicons name="close-circle" size={20} color={colors.destructive} accessibilityLabel={t('community.create.notAvailable')} />
                 ) : null)}
               </View>
               {slugTouched && slugStatus.available === false && slugStatus.reason ? (
                 <Text style={[styles.hint, { color: colors.destructive }]}>{slugStatus.reason}</Text>
               ) : (
                 <Text style={styles.hint}>
-                  {slugTouched ? '3–40 characters · letters, numbers, hyphens' : 'Made from the name. If it\'s taken we add a number.'}
+                  {slugTouched ? t('community.create.340CharactersLettersNumbers') : t('community.create.madeFromTheNameIf')}
                 </Text>
               )}
 
-              <Text style={styles.label}>Contact email (optional)</Text>
+              <Text style={styles.label}>{t('community.create.contactEmailOptional')}</Text>
               <TextInput
                 style={styles.input}
                 value={ownerEmail}
                 onChangeText={setOwnerEmail}
-                placeholder="Defaults to your account email"
+                placeholder={t('community.create.defaultsToYourAccountEmail')}
                 placeholderTextColor={colors.secondary}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -287,7 +303,7 @@ export default function CommunityCreate() {
             {isSubmitting ? (
               <ActivityIndicator color={colors.onButton} />
             ) : (
-              <Text style={styles.submitBtnText}>Create Community</Text>
+              <Text style={styles.submitBtnText}>{t('community.create.createCommunity')}</Text>
             )}
           </TouchableOpacity>
         </ScrollView>

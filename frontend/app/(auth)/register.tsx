@@ -21,11 +21,16 @@ import WordMark from '@/src/components/ui/WordMark';
 import { routeAfterSignIn } from '@/src/services/browse';
 import { friendlyError, isValidEmail } from '@/src/services/errors';
 import { useGoHome } from '@/src/hooks/useGoHome';
+import SegmentedControl from '@/src/components/ui/SegmentedControl';
+import { LANGUAGE_NAMES, SUPPORTED_LANGUAGES, useLanguage } from '@/src/i18n';
+import { useTranslation } from 'react-i18next';
 
 export default function Register() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { register, isGuest, user } = useAuth();
   const goHome = useGoHome();
+  const { language, setLanguage } = useLanguage();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -35,19 +40,19 @@ export default function Register() {
 
   const handleRegister = async () => {
     if (!email.trim() || !password.trim()) {
-      setError('Enter your email and a password.');
+      setError(t('auth.register.enterYourEmailAndA'));
       return;
     }
     if (!isValidEmail(email)) {
-      setError('Check your email address.');
+      setError(t('auth.register.checkYourEmailAddress'));
       return;
     }
     if (password.length < 6) {
-      setError('Use at least 6 characters for your password.');
+      setError(t('auth.register.useAtLeast6Characters'));
       return;
     }
     if (!acceptedTerms) {
-      setError('Accept the Terms & Conditions to continue.');
+      setError(t('auth.register.acceptTheTermsConditionsTo'));
       return;
     }
     setError('');
@@ -59,7 +64,7 @@ export default function Register() {
       if (next === '/onboarding') router.replace('/onboarding');
       else goHome();
     } catch (error: any) {
-      setError(friendlyError(error, "Couldn't create your account. Try again."));
+      setError(friendlyError(error, t('auth.register.couldntCreateAccount')));
     } finally {
       setIsLoading(false);
     }
@@ -79,14 +84,27 @@ export default function Register() {
         >
           <View style={styles.header}>
             <WordMark size={44} />
-            <Text style={styles.tagline}>Share frictions. Find patterns.</Text>
+            <Text style={styles.tagline}>{t('auth.register.shareFrictionsFindPatterns')}</Text>
           </View>
 
           <View style={styles.form}>
-            <Text style={styles.title}>{isGuest ? 'Save your account' : 'Create account'}</Text>
+            <Text style={styles.title}>{isGuest ? t('auth.register.saveYourAccount') : t('auth.register.createAccount')}</Text>
             <Text style={styles.subtitle}>
-              {isGuest ? "Keep your nickname and everything you've posted." : 'Anonymous by default. No name needed.'}
+              {isGuest ? t('auth.register.keepYourNicknameAndEverything') : t('auth.register.anonymousByDefaultNoName')}
             </Text>
+
+            {/* Chosen before anything else: the screen changes language as soon as it is tapped, and
+                the account (and its notifications and emails) are created in it */}
+            <View style={styles.languageRow} testID="register-language">
+              {/* i18n-ignore: both languages on purpose */}
+              <Text style={styles.languageLabel}>Language / Idioma</Text>
+              <SegmentedControl
+                options={SUPPORTED_LANGUAGES.map((code) => ({ value: code, label: LANGUAGE_NAMES[code] }))}
+                value={language}
+                onChange={(v) => v && setLanguage(v)}
+                testIDPrefix="register-language"
+              />
+            </View>
 
             <SocialSignInButtons
               mode="register"
@@ -101,7 +119,7 @@ export default function Register() {
             <View style={styles.group}>
               <TextInput
                 style={styles.input}
-                placeholder="Email"
+                placeholder={t('auth.register.email')}
                 placeholderTextColor={colors.secondary}
                 value={email}
                 onChangeText={(t) => { setEmail(t); if (error) setError(''); }}
@@ -110,14 +128,14 @@ export default function Register() {
                 autoCorrect={false}
                 autoComplete="email"
                 textContentType="emailAddress"
-                accessibilityLabel="Email"
+                accessibilityLabel={t('auth.register.email')}
                 data-testid="register-email"
               />
               <View style={styles.separator} />
               <View style={styles.passwordRow}>
                 <TextInput
                   style={[styles.input, { flex: 1 }]}
-                  placeholder="Password"
+                  placeholder={t('auth.register.password')}
                   placeholderTextColor={colors.secondary}
                   value={password}
                   onChangeText={(t) => { setPassword(t); if (error) setError(''); }}
@@ -128,14 +146,14 @@ export default function Register() {
                   textContentType="newPassword"
                   returnKeyType="go"
                   onSubmitEditing={handleRegister}
-                  accessibilityLabel="Password"
+                  accessibilityLabel={t('auth.register.password')}
                   data-testid="register-password"
                 />
                 <TouchableOpacity
                   onPress={() => setShowPassword(!showPassword)}
                   style={styles.eyeButton}
                   accessibilityRole="button"
-                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  accessibilityLabel={showPassword ? t('auth.register.hidePassword') : t('auth.register.showPassword')}
                 >
                   <Ionicons name={showPassword ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.secondary} />
                 </TouchableOpacity>
@@ -148,23 +166,23 @@ export default function Register() {
                 onPress={() => setAcceptedTerms(!acceptedTerms)}
                 activeOpacity={0.7}
                 accessibilityRole="checkbox"
-                accessibilityLabel="I accept the Terms & Conditions"
+                accessibilityLabel={t('auth.register.iAcceptTheTermsConditions')}
                 accessibilityState={{ checked: acceptedTerms }}
                 data-testid="terms-checkbox"
               >
                 <View style={[styles.checkbox, acceptedTerms && styles.checkboxChecked]}>
                   {acceptedTerms && <Ionicons name="checkmark" size={14} color={colors.onButton} />}
                 </View>
-                <Text style={styles.termsText}>I accept the Terms & Conditions</Text>
+                <Text style={styles.termsText}>{t('auth.register.iAcceptTheTermsConditions')}</Text>
               </TouchableOpacity>
               <TouchableOpacity
                 onPress={() => router.push('/terms')}
                 style={styles.termsRead}
                 accessibilityRole="link"
-                accessibilityLabel="Read the Terms & Conditions"
+                accessibilityLabel={t('auth.register.readTheTermsConditions')}
                 data-testid="terms-read"
               >
-                <Text style={styles.termsLink}>Read</Text>
+                <Text style={styles.termsLink}>{t('auth.register.read')}</Text>
               </TouchableOpacity>
             </View>
 
@@ -184,22 +202,22 @@ export default function Register() {
                 <ActivityIndicator color={colors.onButton} />
               ) : (
                 <Text style={[styles.buttonText, (!isFormValid || isLoading) && styles.buttonTextDisabled]}>
-                  Create Account
+                  {t('common.createAccount')}
                 </Text>
               )}
             </TouchableOpacity>
 
             <Text style={styles.nicknameHint}>
               {isGuest
-                ? `You stay ${user?.displayName || 'the same nickname'}. You can change it anytime in your profile.`
-                : 'You\'ll get a nickname like "Willow482". You can change it anytime in your profile.'}
+                ? (user?.displayName ? t('auth.register.youStayNickname', { name: user.displayName }) : t('auth.register.youKeepNickname'))
+                : t('auth.register.youllGetANicknameLike')}
             </Text>
 
             <View style={styles.footer}>
-              <Text style={styles.footerText}>Already have an account? </Text>
+              <Text style={styles.footerText}>{t('auth.register.alreadyHaveAnAccount')} </Text>
               <Link href="/(auth)/login" asChild>
                 <TouchableOpacity accessibilityRole="button" hitSlop={{ top: 12, bottom: 12 }}>
-                  <Text style={styles.footerLink}>Sign In</Text>
+                  <Text style={styles.footerLink}>{t('common.signIn')}</Text>
                 </TouchableOpacity>
               </Link>
             </View>
@@ -211,6 +229,8 @@ export default function Register() {
 }
 
 const styles = StyleSheet.create({
+  languageRow: { marginBottom: 16 },
+  languageLabel: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: colors.secondary, marginBottom: 6 },
   container: { flex: 1, backgroundColor: colors.bg },
   keyboardView: { flex: 1 },
   scrollContent: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16, paddingVertical: 24 },

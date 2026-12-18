@@ -18,6 +18,7 @@ import { GlassTextButton } from '@/src/components/ui/Glass';
 import { useAuth } from '@/src/context/AuthContext';
 import { markIntroSeen, setBrowsing } from '@/src/services/browse';
 import { useGoHome } from '@/src/hooks/useGoHome';
+import { Trans, useTranslation } from 'react-i18next';
 
 const { width } = Dimensions.get('window');
 const CORAL = colors.coral;
@@ -26,25 +27,13 @@ const DARK = colors.label;
 const MUTED = colors.secondary;
 
 const slides = [
-  {
-    icon: 'megaphone-outline' as const,
-    title: "What's bothering you today?",
-    body: 'Say it in one sentence. Anonymous by default. It takes 30 seconds.',
-  },
-  {
-    icon: 'people-outline' as const,
-    title: 'See who feels it too',
-    body: 'People tap Relate when they feel the same. The frustrations most people relate to rise to the top.',
-  },
-  {
-    icon: 'home-outline' as const,
-    title: 'Your own communities',
-    body: 'Join your building, gym or group with a link or code, or create one in a minute and see what your people keep repeating.',
-    isLast: true,
-  },
+  { icon: 'megaphone-outline' as const, titleKey: 'onboarding.slide1Title' as const, bodyKey: 'onboarding.slide1Body' as const },
+  { icon: 'people-outline' as const, titleKey: 'onboarding.slide2Title' as const, bodyKey: 'onboarding.slide2Body' as const },
+  { icon: 'home-outline' as const, titleKey: 'onboarding.slide3Title' as const, bodyKey: 'onboarding.slide3Body' as const, isLast: true },
 ];
 
 export default function Onboarding() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
   const goHome = useGoHome();
@@ -82,9 +71,9 @@ export default function Onboarding() {
     <View style={[styles.slide, pageHeight ? { height: pageHeight } : null]}>
       <Ionicons name={item.icon} size={56} color={CORAL} style={{ marginBottom: 28 }} />
       <Text style={styles.title} accessibilityRole="header">
-        {item.title}
+        {t(item.titleKey)}
       </Text>
-      <Text style={styles.body}>{item.body}</Text>
+      <Text style={styles.body}>{t(item.bodyKey)}</Text>
     </View>
   );
 
@@ -93,7 +82,7 @@ export default function Onboarding() {
   return (
     <SafeAreaView style={styles.container}>
       <View style={styles.topBar}>
-        {!isLast ? <GlassTextButton title="Skip" onPress={completeOnboarding} testID="onboarding-skip-btn" /> : null}
+        {!isLast ? <GlassTextButton title={t('common.skip')} onPress={completeOnboarding} testID="onboarding-skip-btn" /> : null}
       </View>
 
       <View style={{ flex: 1 }} onLayout={(e) => setPageHeight(e.nativeEvent.layout.height)}>
@@ -117,13 +106,13 @@ export default function Onboarding() {
       </View>
 
       <View style={styles.bottom}>
-        <View style={styles.dots} accessibilityLabel={`Page ${currentIndex + 1} of ${slides.length}`} accessible>
+        <View style={styles.dots} accessibilityLabel={t('onboarding.pageOf', { current: currentIndex + 1, total: slides.length })} accessible>
           {slides.map((_, i) => (
             <View key={i} style={[styles.dot, i === currentIndex ? styles.dotActive : styles.dotInactive]} />
           ))}
         </View>
         <Button
-          title={isLast ? 'Get Started' : 'Continue'}
+          title={isLast ? t('onboarding.getStarted') : t('common.continue')}
           onPress={isLast ? completeOnboarding : goNext}
           testID={isLast ? 'onboarding-get-started-btn' : `onboarding-next-btn-${currentIndex}`}
           style={{ alignSelf: 'stretch' }}
@@ -136,7 +125,7 @@ export default function Onboarding() {
             testID="onboarding-sign-in-btn"
           >
             <Text style={styles.signInText}>
-              I already have an account · <Text style={styles.signInTextBold}>Sign In</Text>
+              <Trans i18nKey="auth.haveAccountSignIn" components={{ b: <Text style={styles.signInTextBold} /> }} />
             </Text>
           </TouchableOpacity>
         ) : null}

@@ -7,17 +7,18 @@ import type { Tabs } from 'expo-router';
 import { colors } from '@/src/theme/colors';
 import { GlassSurface } from './Glass';
 import { tapHaptic } from '@/src/services/haptics';
+import { useTranslation } from 'react-i18next';
 
 /**
  * iOS 26 style floating tab bar: a glass capsule with Home, Categories, Post and Profile,
  * and Search as its own glass circle on the right. Post opens the New Frikt sheet.
  * Tab presses still go through each screen's listeners (sign-in gate for visitors).
  */
-const ITEMS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
-  { name: 'home', label: 'Home', icon: 'home-outline', iconOn: 'home' },
-  { name: 'categories', label: 'Categories', icon: 'grid-outline', iconOn: 'grid' },
-  { name: 'post', label: 'Post', icon: 'add-circle-outline', iconOn: 'add-circle' },
-  { name: 'profile', label: 'Profile', icon: 'person-outline', iconOn: 'person' },
+const ITEMS: { name: string; labelKey: 'tabs.home' | 'tabs.categories' | 'tabs.post' | 'tabs.profile'; icon: keyof typeof Ionicons.glyphMap; iconOn: keyof typeof Ionicons.glyphMap }[] = [
+  { name: 'home', labelKey: 'tabs.home', icon: 'home-outline', iconOn: 'home' },
+  { name: 'categories', labelKey: 'tabs.categories', icon: 'grid-outline', iconOn: 'grid' },
+  { name: 'post', labelKey: 'tabs.post', icon: 'add-circle-outline', iconOn: 'add-circle' },
+  { name: 'profile', labelKey: 'tabs.profile', icon: 'person-outline', iconOn: 'person' },
 ];
 
 export const TAB_BAR_HEIGHT = 62;
@@ -30,6 +31,7 @@ export const TAB_BAR_HEIGHT = 62;
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
 export default function FloatingTabBar({ state, navigation }: TabBarProps) {
+  const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const bottom = Math.max(insets.bottom - 10, 14);
@@ -60,12 +62,12 @@ export default function FloatingTabBar({ state, navigation }: TabBarProps) {
               onPress={() => press(it.name)}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
-              accessibilityLabel={it.label}
+              accessibilityLabel={t(it.labelKey)}
               testID={`tab-${it.name}`}
             >
               <Ionicons name={selected ? it.iconOn : it.icon} size={25} color={selected ? colors.coral : colors.label} />
               <Text style={[styles.label, selected && styles.labelSelected]} numberOfLines={1} allowFontScaling={false}>
-                {it.label}
+                {t(it.labelKey)}
               </Text>
             </TouchableOpacity>
           );
@@ -75,7 +77,7 @@ export default function FloatingTabBar({ state, navigation }: TabBarProps) {
         onPress={() => press('search')}
         accessibilityRole="tab"
         accessibilityState={{ selected: current === 'search' }}
-        accessibilityLabel="Search"
+        accessibilityLabel={t('common.search')}
         testID="tab-search"
       >
         <GlassSurface radius={TAB_BAR_HEIGHT / 2} style={[styles.search, current === 'search' && { backgroundColor: colors.tint }]}>

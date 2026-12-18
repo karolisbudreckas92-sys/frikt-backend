@@ -19,6 +19,8 @@ import { parseUTCDate } from '@/src/utils/formatTimeAgo';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { EmptyState } from '@/src/components/ui/States';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
+import { formatDate } from '@/src/i18n/dates';
 
 interface BlockedUser {
   id: string;
@@ -29,6 +31,7 @@ interface BlockedUser {
 }
 
 export default function BlockedUsers() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -56,16 +59,16 @@ export default function BlockedUsers() {
     };
 
     if (Platform.OS === 'web') {
-      if (window.confirm(`Unblock @${userName}?`)) {
+      if (window.confirm(t('profile.blocked.unblockUser', { name: userName }))) {
         confirmUnblock();
       }
     } else {
       Alert.alert(
-        `Unblock @${userName}?`,
-        'Their content will become visible again.',
+        t('profile.blocked.unblockUser', { name: userName }),
+        t('profile.blocked.theirContentWillBecomeVisible'),
         [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Unblock', onPress: confirmUnblock },
+          { text: t('common.cancel'), style: 'cancel' },
+          { text: t('common.unblock'), onPress: confirmUnblock },
         ]
       );
     }
@@ -76,10 +79,10 @@ export default function BlockedUsers() {
       await api.unblockUser(blockedUserId);
       setBlockedUsers(prev => prev.filter(u => u.blocked_user_id !== blockedUserId));
       
-      showToast('Unblocked');
+      showToast(t('profile.blocked.unblocked'));
     } catch (error) {
       console.error('Error unblocking user:', error);
-      showToast("Couldn't unblock. Check your connection and try again.", true);
+      showToast(t('profile.blocked.couldntUnblockCheckYourConnection'), true);
     } finally {
       setUnblockingId(null);
     }
@@ -98,9 +101,9 @@ export default function BlockedUsers() {
           </View>
         )}
         <View style={styles.nameContainer}>
-          <Text style={styles.userName}>{item.blocked_user_name || 'Unknown User'}</Text>
+          <Text style={styles.userName}>{item.blocked_user_name || t('profile.blocked.unknownUser')}</Text>
           <Text style={styles.blockedDate}>
-            Blocked {parseUTCDate(item.created_at).toLocaleDateString()}
+            {t('profile.blocked.blockedOn', { date: formatDate(parseUTCDate(item.created_at)) })}
           </Text>
         </View>
       </View>
@@ -109,12 +112,12 @@ export default function BlockedUsers() {
         onPress={() => handleUnblock(item.blocked_user_id, item.blocked_user_name)}
         disabled={unblockingId === item.blocked_user_id}
         accessibilityRole="button"
-        accessibilityLabel={`Unblock ${item.blocked_user_name || 'user'}`}
+        accessibilityLabel={t('profile.blocked.unblockLabel', { name: item.blocked_user_name || t('profile.blocked.unknownUser') })}
       >
         {unblockingId === item.blocked_user_id ? (
           <ActivityIndicator size="small" color={colors.coral} />
         ) : (
-          <Text style={styles.unblockText}>Unblock</Text>
+          <Text style={styles.unblockText}>{t('common.unblock')}</Text>
         )}
       </TouchableOpacity>
     </View>
@@ -123,7 +126,7 @@ export default function BlockedUsers() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-        <ScreenHeader title="Blocked Users" />
+        <ScreenHeader title={t('profile.blocked.blockedUsers')} />
         <View style={styles.loadingContainer}>
           <ActivityIndicator color={colors.coral} />
         </View>
@@ -133,9 +136,9 @@ export default function BlockedUsers() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top', 'bottom']}>
-      <ScreenHeader title="Blocked Users" />
+      <ScreenHeader title={t('profile.blocked.blockedUsers')} />
       {blockedUsers.length === 0 ? (
-        <EmptyState title="No blocked users" message="People you block show up here. You can unblock them anytime." />
+        <EmptyState title={t('profile.blocked.noBlockedUsers')} message={t('profile.blocked.peopleYouBlockShowUp')} />
       ) : (
         <FlatList
           data={blockedUsers}

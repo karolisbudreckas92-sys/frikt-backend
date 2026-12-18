@@ -19,8 +19,10 @@ import Constants from 'expo-constants';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 export default function FeedbackScreen() {
+  const { t } = useTranslation();
   const router = useRouter();
   const [message, setMessage] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -37,11 +39,11 @@ export default function FeedbackScreen() {
         appVersion,
       });
       
-      showToast('Thanks! Feedback sent.');
+      showToast(t('settings.feedback.thanksFeedbackSent'));
       router.back();
     } catch (error) {
       console.error('Feedback error:', error);
-      showToast("Couldn't send it. Check your connection and try again.", true);
+      showToast(t('settings.feedback.couldntSendItCheckYour'), true);
       setIsSubmitting(false);
     }
   };
@@ -54,11 +56,11 @@ export default function FeedbackScreen() {
       >
         {/* Header */}
         <ScreenHeader
-          title="Send Feedback"
+          title={t('settings.feedback.sendFeedback')}
           close
           right={
             <GlassTextButton
-              title={isSubmitting ? 'Sending…' : 'Send'}
+              title={isSubmitting ? t('settings.feedback.sending') : t('common.send')}
               primary
               onPress={handleSubmit}
               disabled={!message.trim() || isSubmitting}
@@ -71,9 +73,9 @@ export default function FeedbackScreen() {
         <View style={styles.content}>
           <TextInput
             style={styles.input}
-            placeholder="What's annoying, confusing or missing?"
+            placeholder={t('settings.feedback.whatsAnnoyingConfusingOrMissing')}
             placeholderTextColor={colors.secondary}
-            accessibilityLabel="Your feedback"
+            accessibilityLabel={t('settings.feedback.yourFeedback')}
             value={message}
             onChangeText={setMessage}
             multiline
@@ -82,7 +84,7 @@ export default function FeedbackScreen() {
             autoFocus
           />
           
-          <Text style={styles.helperText}>Short is fine. We read every message.</Text>
+          <Text style={styles.helperText}>{t('settings.feedback.shortIsFineWeRead')}</Text>
 
         </View>
       </KeyboardAvoidingView>

@@ -1,3 +1,4 @@
+import i18n from '@/src/i18n';
 /**
  * Turns whatever the server (or the network) answered into a sentence a person can act on.
  * FastAPI answers {detail: "text"} for our own errors and {detail: [{loc, msg, type}]} when
@@ -15,25 +16,25 @@ export function friendlyError(err: any, fallback: string): string {
   // No answer at all: offline, DNS, or the server took too long
   if (!res) {
     if (err?.code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))) {
-      return 'Frikt is taking too long to answer. Try again in a moment.';
+      return i18n.t('errors.timeout');
     }
-    return "Can't reach Frikt. Check your connection and try again.";
+    return i18n.t('errors.offline');
   }
 
   const status: number = res.status;
   const detail = res.data?.detail;
 
-  if (status === 429) return 'Too many attempts. Wait a minute and try again.';
+  if (status === 429) return i18n.t('errors.tooManyAttempts');
 
   // Field validation: say which field is wrong
   if (Array.isArray(detail)) {
     const fields = detail.map((d: any) => (Array.isArray(d?.loc) ? d.loc.join('.') : ''));
-    if (fields.some((f: string) => /email/i.test(f))) return 'Check your email address.';
-    if (fields.some((f: string) => /password/i.test(f))) return 'Check your password. Use at least 6 characters.';
-    return 'Check what you typed and try again.';
+    if (fields.some((f: string) => /email/i.test(f))) return i18n.t('errors.checkEmail');
+    if (fields.some((f: string) => /password/i.test(f))) return i18n.t('errors.checkPassword');
+    return i18n.t('errors.checkWhatYouTyped');
   }
 
   if (typeof detail === 'string' && detail.trim()) return detail;
-  if (status >= 500) return 'Frikt had a problem on our side. Try again in a moment.';
+  if (status >= 500) return i18n.t('errors.serverProblem');
   return fallback;
 }

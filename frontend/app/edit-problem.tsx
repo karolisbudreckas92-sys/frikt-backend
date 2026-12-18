@@ -22,30 +22,25 @@ import { useAuth } from '@/src/context/AuthContext';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { GlassTextButton } from '@/src/components/ui/Glass';
+import { useTranslation } from 'react-i18next';
+import { categoryName } from '@/src/components/ui/CategoryChip';
 
 const CATEGORIES = [
-  { id: 'money', name: 'Money' },
-  { id: 'work', name: 'Work' },
-  { id: 'health', name: 'Health' },
-  { id: 'home', name: 'Home' },
-  { id: 'tech', name: 'Tech' },
-  { id: 'school', name: 'School' },
-  { id: 'relationships', name: 'Relationships' },
-  { id: 'travel', name: 'Travel' },
-  { id: 'services', name: 'Services' },
-  { id: 'other', name: 'Other' },
+  { id: 'money' }, { id: 'work' }, { id: 'health' }, { id: 'home' }, { id: 'tech' },
+  { id: 'school' }, { id: 'relationships' }, { id: 'travel' }, { id: 'services' }, { id: 'other' },
 ];
 
 const FREQUENCY_OPTIONS = [
-  { value: 'daily', label: 'Daily' },
-  { value: 'weekly', label: 'Weekly' },
-  { value: 'monthly', label: 'Monthly' },
-  { value: 'rare', label: 'Rare' },
-];
+  { value: 'daily', labelKey: 'frequency.daily' },
+  { value: 'weekly', labelKey: 'frequency.weekly' },
+  { value: 'monthly', labelKey: 'frequency.monthly' },
+  { value: 'rare', labelKey: 'frequency.rareShort' },
+] as const;
 
 const SEVERITY_LEVELS = [1, 2, 3, 4, 5];
 
 export default function EditProblem() {
+  const { t } = useTranslation();
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { user, isAdmin } = useAuth();
@@ -101,7 +96,7 @@ export default function EditProblem() {
       // (no longer needed - always visible in edit mode)
     } catch (error) {
       console.error('Error loading problem:', error);
-      showToast('Failed to load problem', true);
+      showToast(t('post.edit.failedToLoadProblem'), true);
       router.back();
     } finally {
       setIsLoading(false);
@@ -115,7 +110,7 @@ export default function EditProblem() {
     if (!isValid) return;
     
     if (isLocal && !myCommunity && !isAdmin) {
-      showToast('Join a community first to post locally', true);
+      showToast(t('post.edit.joinACommunityFirstTo'), true);
       return;
     }
     
@@ -133,11 +128,11 @@ export default function EditProblem() {
         community_id: isLocal && myCommunity ? myCommunity.id : null,
       });
       
-      showToast('Frikt updated');
+      showToast(t('post.edit.friktUpdated'));
       router.back();
     } catch (error: any) {
       console.error('Error updating:', error);
-      showToast('Failed to update. Try again.', true);
+      showToast(t('post.edit.failedToUpdateTryAgain'), true);
     } finally {
       setIsSaving(false);
     }
@@ -148,22 +143,22 @@ export default function EditProblem() {
 
   const handleDelete = () => {
     Alert.alert(
-      'Delete this Frikt?',
-      "This can't be undone.",
+      t('post.edit.deleteThisFrikt'),
+      t('post.edit.thisCantBeUndone'),
       [
-        { text: 'Cancel', style: 'cancel' },
+        { text: t('common.cancel'), style: 'cancel' },
         {
-          text: 'Delete',
+          text: t('common.delete'),
           style: 'destructive',
           onPress: async () => {
             setIsDeleting(true);
             try {
               await api.deleteProblem(id!);
-              showToast('Frikt deleted');
+              showToast(t('post.edit.friktDeleted'));
               router.replace('/(tabs)/home');
             } catch (error: any) {
               console.error('Error deleting:', error);
-              showToast('Failed to delete. Try again.', true);
+              showToast(t('post.edit.failedToDeleteTryAgain'), true);
             } finally {
               setIsDeleting(false);
             }
@@ -190,11 +185,11 @@ export default function EditProblem() {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScreenHeader
-          title="Edit Frikt"
+          title={t('post.edit.editFrikt')}
           close
           right={
             <GlassTextButton
-              title={isSaving ? 'Saving…' : 'Save'}
+              title={isSaving ? t('post.edit.saving') : t('common.save')}
               primary
               onPress={handleSave}
               disabled={!isValid || isSaving}
@@ -206,12 +201,12 @@ export default function EditProblem() {
         <ScrollView style={styles.content} keyboardShouldPersistTaps="handled">
           {/* Main Text */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Frikt</Text>
+            <Text style={styles.sectionTitle}>{t('post.edit.frikt')}</Text>
             <TextInput
               style={styles.mainInput}
               value={title}
               onChangeText={setTitle}
-              placeholder="What's the problem?"
+              placeholder={t('post.edit.whatsTheProblem')}
               placeholderTextColor={colors.secondary}
               multiline
               maxLength={500}
@@ -226,7 +221,7 @@ export default function EditProblem() {
 
           {/* Category */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Category</Text>
+            <Text style={styles.sectionTitle}>{t('post.edit.category')}</Text>
             <View style={styles.chipGrid}>
               {CATEGORIES.map((cat) => (
                 <TouchableOpacity
@@ -235,7 +230,7 @@ export default function EditProblem() {
                   onPress={() => setCategoryId(cat.id)}
                 >
                   <Text style={[styles.chipText, categoryId === cat.id && styles.chipTextActive]}>
-                    {cat.name}
+                    {categoryName(cat.id)}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -244,7 +239,7 @@ export default function EditProblem() {
 
           {/* Frequency */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>How Often (optional)</Text>
+            <Text style={styles.sectionTitle}>{t('post.edit.howOftenOptional')}</Text>
             <View style={styles.chipRow}>
               {FREQUENCY_OPTIONS.map((opt) => (
                 <TouchableOpacity
@@ -253,7 +248,7 @@ export default function EditProblem() {
                   onPress={() => setFrequency(frequency === opt.value ? null : opt.value)}
                 >
                   <Text style={[styles.chipText, frequency === opt.value && styles.chipTextActive]}>
-                    {opt.label}
+                    {t(opt.labelKey)}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -262,7 +257,7 @@ export default function EditProblem() {
 
           {/* Severity */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>How Much It Bugs You (optional)</Text>
+            <Text style={styles.sectionTitle}>{t('post.edit.howMuchItBugsYou')}</Text>
             <View style={styles.severityRow}>
               {SEVERITY_LEVELS.map((level) => (
                 <TouchableOpacity
@@ -277,28 +272,28 @@ export default function EditProblem() {
               ))}
             </View>
             <View style={styles.severityLabels}>
-              <Text style={styles.severityLabel}>Mild</Text>
-              <Text style={styles.severityLabel}>Severe</Text>
+              <Text style={styles.severityLabel}>{t('post.edit.mild')}</Text>
+              <Text style={styles.severityLabel}>{t('post.edit.severe')}</Text>
             </View>
           </View>
 
           {/* Local Toggle */}
           {(myCommunity || isAdmin) && (
             <View style={styles.section} data-testid="local-toggle-section">
-              <Text style={styles.sectionTitle}>Visibility</Text>
+              <Text style={styles.sectionTitle}>{t('post.edit.visibility')}</Text>
               <View style={styles.localToggleRow}>
                 <View style={styles.localToggleInfo}>
                   <Ionicons name="location" size={20} color={isLocal ? colors.coral : colors.secondary} />
                   <View style={styles.localToggleText}>
                     <Text style={styles.localToggleLabel}>
-                      {isLocal ? 'Local' : 'Global'}
+                      {isLocal ? t('post.edit.local') : t('post.edit.global')}
                     </Text>
                     <Text style={styles.localToggleHint}>
                       {isLocal 
                         ? (isAdmin && problem?.user_id !== user?.id
-                            ? "Will appear in the creator's community"
-                            : `Visible in ${myCommunity?.name || 'your community'}`)
-                        : 'Visible to everyone'}
+                            ? t('post.edit.willAppearInTheCreators')
+                            : t('post.edit.visibleIn', { name: myCommunity?.name || t('post.edit.yourCommunity') }))
+                        : t('post.edit.visibleToEveryone')}
                     </Text>
                   </View>
                 </View>
@@ -315,16 +310,16 @@ export default function EditProblem() {
 
           {/* Details Section - Always visible in edit mode */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Details (optional)</Text>
-            <Text style={styles.detailHint}>Helps others relate faster</Text>
+            <Text style={styles.sectionTitle}>{t('post.edit.detailsOptional')}</Text>
+            <Text style={styles.detailHint}>{t('post.edit.helpsOthersRelateFaster')}</Text>
 
             <View style={styles.detailField}>
-              <Text style={styles.detailLabel}>When does this happen?</Text>
+              <Text style={styles.detailLabel}>{t('post.edit.whenDoesThisHappen')}</Text>
               <TextInput
                 style={styles.detailInput}
                 value={whenHappens}
                 onChangeText={setWhenHappens}
-                placeholder="Describe the situation..."
+                placeholder={t('post.edit.describeTheSituation')}
                 placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
@@ -332,12 +327,12 @@ export default function EditProblem() {
             </View>
 
             <View style={styles.detailField}>
-              <Text style={styles.detailLabel}>Who does it affect?</Text>
+              <Text style={styles.detailLabel}>{t('post.edit.whoDoesItAffect')}</Text>
               <TextInput
                 style={styles.detailInput}
                 value={whoAffected}
                 onChangeText={setWhoAffected}
-                placeholder="Who else experiences this?"
+                placeholder={t('post.edit.whoElseExperiencesThis')}
                 placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
@@ -345,12 +340,12 @@ export default function EditProblem() {
             </View>
 
             <View style={styles.detailField}>
-              <Text style={styles.detailLabel}>What have you tried?</Text>
+              <Text style={styles.detailLabel}>{t('post.edit.whatHaveYouTried')}</Text>
               <TextInput
                 style={styles.detailInput}
                 value={whatTried}
                 onChangeText={setWhatTried}
-                placeholder="Any solutions you've attempted?"
+                placeholder={t('post.edit.anySolutionsYouveAttempted')}
                 placeholderTextColor={colors.secondary}
                 multiline
                 maxLength={500}
@@ -370,7 +365,7 @@ export default function EditProblem() {
               ) : (
                 <>
                   <Ionicons name="trash-outline" size={20} color={colors.error} />
-                  <Text style={styles.deleteButtonText}>Delete this Frikt</Text>
+                  <Text style={styles.deleteButtonText}>{t('post.edit.deleteThisFrikt2')}</Text>
                 </>
               )}
             </TouchableOpacity>

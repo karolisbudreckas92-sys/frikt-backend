@@ -19,10 +19,12 @@ import { useAuth } from '@/src/context/AuthContext';
 import Toast from 'react-native-root-toast';
 import ScreenHeader from '@/src/components/ui/ScreenHeader';
 import { showToast } from '@/src/services/toast';
+import { useTranslation } from 'react-i18next';
 
 const CORAL = colors.coral;
 
 export default function RequestCommunity() {
+  const { t } = useTranslation();
   const router = useRouter();
   const { user } = useAuth();
   const [email, setEmail] = useState(user && !user.is_guest ? user.email : '');
@@ -38,7 +40,7 @@ export default function RequestCommunity() {
       await api.requestCommunity(email.trim(), communityName.trim(), description.trim() || undefined);
       setSubmitted(true);
     } catch (error: any) {
-      showToast(error.response?.data?.detail || "Couldn't send the request. Check your connection and try again.", true);
+      showToast(error.response?.data?.detail || t('community.request.couldntSendTheRequestCheck'), true);
     } finally {
       setIsSubmitting(false);
     }
@@ -48,12 +50,12 @@ export default function RequestCommunity() {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.successContainer} data-testid="request-success">
-          <Text style={styles.successTitle}>Request sent</Text>
+          <Text style={styles.successTitle}>{t('community.request.requestSent')}</Text>
           <Text style={styles.successText}>
-            We'll review your request and get back to you via email within a few days.
+            {t('community.request.wellReviewYourRequestAnd')}
           </Text>
           <TouchableOpacity style={styles.doneButton} onPress={() => router.back()}>
-            <Text style={styles.doneButtonText}>Done</Text>
+            <Text style={styles.doneButtonText}>{t('common.done')}</Text>
           </TouchableOpacity>
         </View>
       </SafeAreaView>
@@ -63,15 +65,15 @@ export default function RequestCommunity() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScreenHeader title="Request a Community" />
+        <ScreenHeader title={t('community.request.requestACommunity')} />
 
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.title}>Want a local community?</Text>
+          <Text style={styles.title}>{t('community.request.wantALocalCommunity')}</Text>
           <Text style={styles.subtitle}>
-            Tell us about the community you'd like and we'll set it up for you.
+            {t('community.request.tellUsAboutTheCommunity')}
           </Text>
 
-          <Text style={styles.label}>Your Email</Text>
+          <Text style={styles.label}>{t('community.request.yourEmail')}</Text>
           <TextInput
             style={styles.input}
             placeholder="you@example.com"
@@ -85,20 +87,20 @@ export default function RequestCommunity() {
             data-testid="request-email-input"
           />
 
-          <Text style={styles.label}>Community Name</Text>
+          <Text style={styles.label}>{t('community.request.communityName')}</Text>
           <TextInput
             style={styles.input}
-            placeholder="e.g., Melbourne CBD, Sydney Inner West"
+            placeholder={t('community.request.eGMelbourneCbdSydney')}
             placeholderTextColor={colors.secondary}
             value={communityName}
             onChangeText={setCommunityName}
             data-testid="request-name-input"
           />
 
-          <Text style={styles.label}>Why this community? (Optional)</Text>
+          <Text style={styles.label}>{t('community.request.whyThisCommunityOptional')}</Text>
           <TextInput
             style={[styles.input, styles.textArea]}
-            placeholder="Tell us a bit about who would join and why..."
+            placeholder={t('community.request.tellUsABitAbout')}
             placeholderTextColor={colors.secondary}
             value={description}
             onChangeText={setDescription}
@@ -116,7 +118,7 @@ export default function RequestCommunity() {
             {isSubmitting ? (
               <ActivityIndicator color={colors.onButton} size="small" />
             ) : (
-              <Text style={[styles.submitButtonText, (!email.trim() || !communityName.trim()) && styles.submitButtonTextDisabled]}>Submit Request</Text>
+              <Text style={[styles.submitButtonText, (!email.trim() || !communityName.trim()) && styles.submitButtonTextDisabled]}>{t('community.request.submitRequest')}</Text>
             )}
           </TouchableOpacity>
         </ScrollView>
