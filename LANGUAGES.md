@@ -12,6 +12,11 @@ written, never translated.**
    everything else English).
 3. Changing it (Settings → Language, or the picker on the sign-up screen) updates the app at once.
 
+On the website (frikt.com) a visitor sees: the language picked with the `EN` / `ES` button in the
+header (saved in the browser), else the language of the community they are looking at, else the
+browser's (Spanish browsers get Spanish, everything else English). The website sends the language
+it shows in `Accept-Language` too, and a guest created from the website keeps it.
+
 The app sends the language it is showing in the `Accept-Language` header of every request, so the
 server answers error messages, badges, categories and the daily theme in that language. Push
 notifications and emails are written in the language of **the person who receives them**.
@@ -25,6 +30,7 @@ notifications and emails are written in the language of **the person who receive
 | API errors, badges, categories, daily themes | `backend/i18n_content.py` |
 | Spanish blocked words (moderation) | `backend/moderation/blocked_words_es.txt` |
 | iOS permission texts (camera, photos) | `frontend/locales/en.json` and `es.json` |
+| Website texts (frikt.com) | `src/i18n/en.json` and `es.json` in the website repository (`signal-foundry-landing`); see its `LANGUAGES.md` |
 
 All of them are plain text: to change a Spanish sentence, edit it there.
 
@@ -66,3 +72,4 @@ All of them are plain text: to change a Spanish sentence, edit it there.
    `SUPPORTED_LANGUAGES` / `LANGUAGE_NAMES` and `resources` in `frontend/src/i18n/index.ts`, and to
    `locales` / `supportedLocales` in `frontend/app.json`.
 3. Run `npm run check:i18n`.
+4. Website: see `LANGUAGES.md` in the website repository (`signal-foundry-landing`).
