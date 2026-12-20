@@ -173,7 +173,7 @@ export default function CommunityDashboard() {
                   <Text style={styles.statLabel}>{t('community.dashboard.frikts')}</Text>
                 </View>
                 <View style={styles.statCard}>
-                  <Text style={styles.statValue}>{data?.total_relates ?? 0}</Text>
+                  <Text style={styles.statValue}>{data?.period_relates ?? data?.total_relates ?? 0}</Text>
                   <Text style={styles.statLabel}>{t('community.dashboard.relates')}</Text>
                 </View>
                 <View style={styles.statCard}>

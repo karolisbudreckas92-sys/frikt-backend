@@ -7197,6 +7197,7 @@ async def community_dashboard(community_id: str, days: int = 90, limit: int = 50
         "total_relates": total_relates,
         "period_days": days,
         "period_frikts": len(in_period),
+        "period_relates": sum(1 for r in relates if r.get("created_at") and r["created_at"] >= since),
         "participants": len(participants),
         "this_week": {"frikts": count_between(all_frikts, week_ago, now + timedelta(seconds=1)),
                       "relates": count_between(relates, week_ago, now + timedelta(seconds=1))},
