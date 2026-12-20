@@ -634,7 +634,14 @@
       "letJoinAgain": "Permitir que {{name}} vuelva a unirse",
       "membersTab": "Miembros ({{count}})",
       "removedTab": "Quitados ({{count}})",
-      "canJoinAgain": "{{name}} puede volver a unirse"
+      "canJoinAgain": "{{name}} puede volver a unirse",
+      "requestsTab": "Solicitudes ({{count}})",
+      "approve": "Aprobar",
+      "decline": "Rechazar",
+      "approved": "{{name}} ya puede entrar",
+      "declined": "Solicitud rechazada",
+      "noRequests": "Sin solicitudes",
+      "noRequestsHint": "Cuando alguien pida entrar, lo verás aquí."
     },
     "ready": {
       "couldNotLoadTheCommunity": "No se pudo cargar la comunidad",
@@ -699,6 +706,21 @@
     "languageField": {
       "label": "Idioma de la comunidad",
       "hint": "Se muestra como EN o ES en Explorar y su página se abre en este idioma. No limita quién puede unirse ni qué escribe cada persona."
+    },
+    "privacy": {
+      "listInExplore": "Mostrar en Explorar",
+      "listInExploreHint": "Cualquiera verá el nombre y la descripción; solo entra quien tenga el código.",
+      "showCreator": "Mostrar quién creó la comunidad",
+      "showCreatorHint": "Desactivado: tu nombre queda oculto. Sigues recibiendo las solicitudes de acceso."
+    },
+    "access": {
+      "requestAccess": "Pedir acceso",
+      "sendRequest": "Enviar solicitud",
+      "messagePlaceholder": "Saluda (opcional)",
+      "requestSent": "Solicitud enviada",
+      "requestFailed": "No se pudo enviar la solicitud. Inténtalo de nuevo.",
+      "requestPending": "Solicitud enviada. Quien creó la comunidad te avisará.",
+      "createdBy": "Creada por {{name}}"
     }
   },
   "claim": {
@@ -852,7 +874,12 @@
     "privacyPolicy": "Política de privacidad",
     "termsOfService": "Términos del servicio",
     "signOut": "Cerrar sesión",
-    "deleteAccount": "Eliminar cuenta"
+    "deleteAccount": "Eliminar cuenta",
+    "appearance": "Apariencia",
+    "appearanceAuto": "Automático",
+    "appearanceLight": "Claro",
+    "appearanceDark": "Oscuro",
+    "appearanceApplies": "Cierra y vuelve a abrir FRIKT para aplicarlo."
   },
   "notifications": {
     "couldntRefreshCheckYourConnection": "No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.",

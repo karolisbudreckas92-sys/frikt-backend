@@ -634,7 +634,14 @@
       "letJoinAgain": "Let {{name}} join again",
       "membersTab": "Members ({{count}})",
       "removedTab": "Removed ({{count}})",
-      "canJoinAgain": "{{name}} can join again"
+      "canJoinAgain": "{{name}} can join again",
+      "requestsTab": "Requests ({{count}})",
+      "approve": "Approve",
+      "decline": "Decline",
+      "approved": "{{name}} can join now",
+      "declined": "Request declined",
+      "noRequests": "No requests",
+      "noRequestsHint": "When someone asks to join, you will see it here."
     },
     "ready": {
       "couldNotLoadTheCommunity": "Could not load the community",
@@ -699,6 +706,21 @@
     "languageField": {
       "label": "Community language",
       "hint": "Shown as EN or ES in Explore, and its page opens in this language. It doesn't limit who can join or what they write."
+    },
+    "privacy": {
+      "listInExplore": "Show in Explore",
+      "listInExploreHint": "Anyone will see the name and description; only people with the code get in.",
+      "showCreator": "Show who created the community",
+      "showCreatorHint": "Off: your name stays hidden. You still get access requests."
+    },
+    "access": {
+      "requestAccess": "Request access",
+      "sendRequest": "Send request",
+      "messagePlaceholder": "Say hi (optional)",
+      "requestSent": "Request sent",
+      "requestFailed": "Couldn't send the request. Try again.",
+      "requestPending": "Request sent. The owner will let you know.",
+      "createdBy": "Created by {{name}}"
     }
   },
   "claim": {
@@ -852,7 +874,12 @@
     "privacyPolicy": "Privacy Policy",
     "termsOfService": "Terms of Service",
     "signOut": "Sign Out",
-    "deleteAccount": "Delete Account"
+    "deleteAccount": "Delete Account",
+    "appearance": "Appearance",
+    "appearanceAuto": "Automatic",
+    "appearanceLight": "Light",
+    "appearanceDark": "Dark",
+    "appearanceApplies": "Close and reopen FRIKT to apply it."
   },
   "notifications": {
     "couldntRefreshCheckYourConnection": "Couldn't refresh. Check your connection and try again.",

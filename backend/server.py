@@ -821,6 +821,11 @@ class Community(BaseModel):
     # Language the community mostly uses ("en" | "es"): a small EN/ES label and the order in Explore.
     # It does not limit who can join or what they write.
     language: str = i18n.DEFAULT_LANGUAGE
+    # Private communities only: shown in Explore and search (name and description are visible
+    # to everyone, the frikts only with the code or after the owner approves a request)
+    listed: bool = False
+    # Show "created by <name>" on the community. Off: nobody sees who made it.
+    show_owner: bool = False
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -6398,7 +6403,22 @@ def public_community(community: Optional[dict]) -> Optional[dict]:
     result["read_mode"] = community.get("read_mode") or "everyone"
     # Communities created before languages existed are English
     result["language"] = i18n.normalize_language(community.get("language"))
+    result["listed"] = community_is_listed(community)
+    result["show_owner"] = bool(community.get("show_owner"))
+    if not result["show_owner"]:
+        # Nobody sees who made it: not the name, and not the id either
+        result.pop("owner_user_id", None)
+        result.pop("owner_name", None)
     return result
+
+
+def community_is_listed(community: dict) -> bool:
+    """Appears in Explore and search: public ones, and private ones whose owner chose to list them."""
+    visibility = community.get("visibility") or "private"
+    return visibility == "public" or (visibility == "private" and bool(community.get("listed")))
+
+
+LISTED_QUERY = {"$or": [{"visibility": "public"}, {"visibility": "private", "listed": True}]}
 
 
 def community_language_clause(language: str) -> dict:
@@ -6526,6 +6546,9 @@ async def community_stats(community: dict) -> dict:
     community["frikt_count"] = await db.problems.count_documents(
         {"community_id": community["id"], "is_local": True, "status": "active"}
     )
+    if community.get("show_owner") and community.get("owner_user_id"):
+        owner = await db.users.find_one({"id": community["owner_user_id"]}, {"_id": 0, "displayName": 1, "name": 1})
+        community["owner_name"] = (owner or {}).get("displayName") or (owner or {}).get("name")
     return community
 
 
@@ -6595,6 +6618,7 @@ async def list_communities(search: Optional[str] = None, language: Optional[Lang
     ] if user else []
     query = {"$or": [
         {"visibility": "public"},
+        {"visibility": "private", "listed": True},
         {"id": {"$in": accessed_ids}},
         *([{"owner_user_id": user["id"]}] if user else []),
     ]}
@@ -6624,6 +6648,8 @@ class CommunityCreate(BaseModel):
     access_code: Optional[str] = Field(None, max_length=32)  # private only; generated if empty
     owner_email: Optional[EmailStr] = None  # contact email; defaults to the account email
     language: Optional[Language] = None  # defaults to the owner's language
+    listed: Optional[bool] = None  # private only: appear in Explore
+    show_owner: Optional[bool] = None  # show who created it
 
 
 class CommunityUpdate(BaseModel):
@@ -6636,6 +6662,8 @@ class CommunityUpdate(BaseModel):
     access_code: Optional[str] = Field(None, max_length=32)
     owner_email: Optional[EmailStr] = None
     language: Optional[Language] = None
+    listed: Optional[bool] = None
+    show_owner: Optional[bool] = None
 
 
 class CommunityAccessRequest(BaseModel):
@@ -6721,10 +6749,10 @@ async def owned_communities(user: dict = Depends(require_auth)):
 @api_router.get("/communities/explore")
 async def explore_communities(search: Optional[str] = None, limit: int = 30, skip: int = 0,
                               language: Optional[Language] = None, user: dict = Depends(get_current_user)):
-    """Public communities only (unlisted and private never appear here). ?language=es keeps only
+    """Public communities and private ones that chose to be listed (unlisted never appear here). ?language=es keeps only
     that language; without it, everything is listed with the language of the person asking first."""
     limit = max(1, min(limit, 50))
-    query = {"visibility": "public"}
+    query = dict(LISTED_QUERY)
     if search and search.strip():
         query["$or"] = [
             {"name": {"$regex": safe_regex(search), "$options": "i"}},
@@ -6846,6 +6874,8 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         read_mode=read_mode,
         prompt=prompt,
         language=i18n.normalize_language(data.language or user.get("language")),
+        listed=bool(data.listed) and visibility == "private",
+        show_owner=bool(data.show_owner),
     )
     doc = community.dict()
     try:
@@ -6924,6 +6954,12 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
         if read_mode not in READ_MODES:
             raise HTTPException(status_code=400, detail="Who can read must be everyone or owner")
         updates["read_mode"] = read_mode
+    if data.listed is not None:
+        updates["listed"] = bool(data.listed)
+    if data.show_owner is not None:
+        updates["show_owner"] = bool(data.show_owner)
+    if new_visibility != "private":
+        updates["listed"] = False  # only private communities use it (public ones always appear)
     if data.owner_email is not None:
         updates["owner_email"] = data.owner_email.lower().strip()
         updates["moderator_email"] = updates["owner_email"]
@@ -7195,6 +7231,7 @@ async def get_community(community_id: str, user: dict = Depends(get_current_user
     
     community["has_access"] = await user_has_community_access(user, community)
     community["is_owner"] = is_community_owner(user, community)
+    await community_stats(community)
     if user:
         membership = await db.community_members.find_one({"user_id": user["id"], "community_id": community_id})
         community["is_member"] = membership is not None
@@ -7227,35 +7264,82 @@ async def create_community_request(data: CommunityRequestCreate, user: dict = De
     return {"success": True, "message": "Request submitted. We'll review it soon."}
 
 @api_router.post("/communities/{community_id}/request-join")
-async def request_join_community(community_id: str, data: CommunityJoinRequestCreate, user: dict = Depends(require_auth)):
-    """Request to join an existing community."""
+@limiter.limit("20/hour")
+async def request_join_community(request: Request, community_id: str, data: CommunityJoinRequestCreate, user: dict = Depends(require_auth)):
+    """Ask the owner of a private community for access. The owner gets a notification and
+    approves or declines it (GET/POST /communities/{id}/access-requests)."""
     community = await db.communities.find_one({"id": community_id})
     if not community:
         raise HTTPException(status_code=404, detail="Community not found")
-    
-    # Check if already a member
-    existing_membership = await db.community_members.find_one({"user_id": user["id"], "community_id": community_id})
-    if existing_membership:
+    if not community_requires_code(community):
+        raise HTTPException(status_code=400, detail="This community doesn't need a request")
+    if is_blocked_from_community(user, community):
+        raise HTTPException(status_code=403, detail="You were removed from this community")
+    if await db.community_members.find_one({"user_id": user["id"], "community_id": community_id}):
         raise HTTPException(status_code=400, detail="You are already a member of this community")
-    
-    # Check for existing pending request
-    existing_request = await db.community_join_requests.find_one({
-        "user_id": user["id"],
-        "community_id": community_id,
-        "status": "pending",
-        "expires_at": {"$gte": datetime.utcnow()}
-    })
-    if existing_request:
+    if await db.community_join_requests.find_one({
+        "user_id": user["id"], "community_id": community_id, "status": "pending", "expires_at": {"$gte": datetime.utcnow()}
+    }):
         raise HTTPException(status_code=400, detail="You already have a pending request for this community")
-    
-    join_request = CommunityJoinRequest(
-        user_id=user["id"],
-        user_email=user["email"],
-        community_id=community_id,
-        message=data.message
-    )
+    message = (data.message or "").strip()[:300] or None
+    if message:
+        check_profanity(message)
+    join_request = CommunityJoinRequest(user_id=user["id"], user_email=user.get("email") or "", community_id=community_id, message=message)
+    join_request.expires_at = datetime.utcnow() + timedelta(days=30)
     await db.community_join_requests.insert_one(join_request.dict())
+    owner_id = community.get("owner_user_id")
+    if owner_id:
+        lang = await user_language(owner_id)
+        who = public_name(user)
+        text = i18n.t("notif.access_request.message", lang, name=who, community=community["name"])
+        await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": owner_id, "type": "access_request",
+                                           "message": text, "community_id": community_id, "is_read": False, "created_at": datetime.utcnow()})
+        settings = await db.notification_settings.find_one({"user_id": owner_id}) or {}
+        if settings.get("push_notifications") is not False:
+            await send_notification_to_user(owner_id, i18n.t("notif.access_request.title", lang, community=community["name"]), text,
+                                            {"type": "access_request", "communityId": community_id})
     return {"success": True, "message": "Join request submitted"}
+
+
+@api_router.get("/communities/{community_id}/access-requests")
+async def owner_list_access_requests(community_id: str, user: dict = Depends(require_auth)):
+    """People waiting for the owner to let them into a private community."""
+    await get_owned_community_or_403(community_id, user)
+    pending = await db.community_join_requests.find(
+        {"community_id": community_id, "status": "pending", "expires_at": {"$gte": datetime.utcnow()}}, {"_id": 0}
+    ).sort("created_at", -1).to_list(200)
+    users = {u["id"]: u async for u in db.users.find({"id": {"$in": [r["user_id"] for r in pending]}},
+                                                      {"_id": 0, "id": 1, "displayName": 1, "name": 1, "avatarUrl": 1})}
+    return [{"id": r["id"], "user_id": r["user_id"], "message": r.get("message"), "created_at": r.get("created_at"),
+             "name": (users.get(r["user_id"]) or {}).get("displayName") or (users.get(r["user_id"]) or {}).get("name") or "Someone",
+             "avatar_url": (users.get(r["user_id"]) or {}).get("avatarUrl")} for r in pending]
+
+
+@api_router.post("/communities/{community_id}/access-requests/{request_id}/{decision}")
+async def owner_decide_access_request(community_id: str, request_id: str, decision: str, user: dict = Depends(require_auth)):
+    """Approve (the person joins) or decline a request."""
+    community = await get_owned_community_or_403(community_id, user)
+    if decision not in ("approve", "decline"):
+        raise HTTPException(status_code=404, detail="Not found")
+    req = await db.community_join_requests.find_one({"id": request_id, "community_id": community_id, "status": "pending"}, {"_id": 0})
+    if not req:
+        raise HTTPException(status_code=404, detail="Request not found")
+    if decision == "approve":
+        if req["user_id"] in (community.get("blocked_user_ids") or []):
+            raise HTTPException(status_code=400, detail="This person was removed from the community")
+        await add_community_access(req["user_id"], community_id)
+        await db.community_join_requests.update_one({"id": request_id}, {"$set": {"status": "approved", "decided_at": datetime.utcnow()}})
+        lang = await user_language(req["user_id"])
+        text = i18n.t("notif.access_approved.message", lang, community=community["name"])
+        await db.notifications.insert_one({"id": str(uuid.uuid4()), "user_id": req["user_id"], "type": "access_approved",
+                                           "message": text, "community_id": community_id, "is_read": False, "created_at": datetime.utcnow()})
+        settings = await db.notification_settings.find_one({"user_id": req["user_id"]}) or {}
+        if settings.get("push_notifications") is not False:
+            await send_notification_to_user(req["user_id"], i18n.t("notif.access_approved.title", lang, community=community["name"]), text,
+                                            {"type": "access_approved", "communityId": community_id})
+    else:
+        await db.community_join_requests.update_one({"id": request_id}, {"$set": {"status": "declined", "decided_at": datetime.utcnow()}})
+    return {"success": True, "status": "approved" if decision == "approve" else "declined"}
 
 # ===================== WEB COMMUNITY PAGES (frikt.com/<slug>) =====================
 #

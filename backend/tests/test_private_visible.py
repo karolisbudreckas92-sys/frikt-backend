@@ -1,0 +1,162 @@
+"""Private communities that appear in Explore (name and description visible, frikts only with the
+code or after the owner approves a request) and the "show who created it" switch.
+
+    pip install pytest httpx mongomock-motor
+    cd backend && python -m pytest tests/test_private_visible.py -q
+"""
+import asyncio
+import os
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+httpx = pytest.importorskip("httpx")
+pytest.importorskip("mongomock_motor")
+BACKEND = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(scope="module")
+def server():
+    os.environ.update(MONGO_URL="mongodb://mock", DB_NAME="private_visible_tests", JWT_SECRET="test-secret",
+                      ADMIN_EMAILS="admin-pv@example.com")
+    import motor.motor_asyncio
+    import mongomock_motor
+    real = motor.motor_asyncio.AsyncIOMotorClient
+    motor.motor_asyncio.AsyncIOMotorClient = mongomock_motor.AsyncMongoMockClient
+    sys.path.insert(0, str(BACKEND))
+    try:
+        import logging
+        logging.disable(logging.CRITICAL)
+        import server as srv
+    except Exception as exc:  # pragma: no cover
+        pytest.skip(f"server.py can't be imported on this machine: {exc}")
+    finally:
+        motor.motor_asyncio.AsyncIOMotorClient = real
+    srv.limiter.enabled = False
+    return srv
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def client(srv):
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=srv.app, client=("10.0.0.1", 1)), base_url="http://t")
+
+
+async def signup(c, name):
+    r = await c.post("/api/auth/register", json={"email": f"{uuid.uuid4().hex[:10]}@example.com", "password": "Passw0rd!", "displayName": name})
+    assert r.status_code == 200, r.text
+    return {"Authorization": f"Bearer {r.json()['access_token']}"}
+
+
+def slug():
+    return "pv-" + uuid.uuid4().hex[:8]
+
+
+def test_listed_private_appears_in_explore_without_secrets(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Owner1")
+            other = await signup(c, "Visitor1")
+            s_listed, s_hidden = slug(), slug()
+            a = (await c.post("/api/communities", headers=owner, json={"name": "Listed Club", "slug": s_listed, "visibility": "private",
+                  "description": "A club for runners", "listed": True})).json()
+            b = (await c.post("/api/communities", headers=owner, json={"name": "Hidden Club", "slug": s_hidden, "visibility": "private",
+                  "description": "Secret", "listed": False})).json()
+            explore = (await c.get("/api/communities/explore", headers=other)).json()
+            slugs = [x["slug"] for x in explore]
+            assert s_listed in slugs and s_hidden not in slugs
+            item = next(x for x in explore if x["slug"] == s_listed)
+            assert item["description"] == "A club for runners" and item["requires_code"] is True and item["has_access"] is False
+            assert "access_code" not in item and "active_code" not in item and "owner_email" not in item
+            assert item["listed"] is True
+            # search finds it too
+            found = (await c.get("/api/communities/explore", params={"search": "runners"}, headers=other)).json()
+            assert s_listed in [x["slug"] for x in found]
+            # the frikts stay closed to someone without the code
+            detail = (await c.get(f"/api/communities/{a['id']}", headers=other)).json()
+            assert detail["has_access"] is False
+    run(go())
+
+
+def test_listed_is_only_for_private(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Owner2")
+            r = (await c.post("/api/communities", headers=owner, json={"name": "Open Club", "slug": slug(), "visibility": "unlisted", "listed": True})).json()
+            assert r["listed"] is False
+            r2 = (await c.patch(f"/api/communities/{r['id']}", headers=owner, json={"visibility": "private", "listed": True})).json()
+            assert r2["listed"] is True
+            r3 = (await c.patch(f"/api/communities/{r['id']}", headers=owner, json={"visibility": "public"})).json()
+            assert r3["listed"] is True  # public ones always appear
+    run(go())
+
+
+def test_creator_is_hidden_unless_the_owner_chooses_to_show_it(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Maria Gym")
+            other = await signup(c, "Visitor2")
+            hid = (await c.post("/api/communities", headers=owner, json={"name": "Anon Club", "slug": slug(), "visibility": "public"})).json()
+            shown = (await c.post("/api/communities", headers=owner, json={"name": "Named Club", "slug": slug(), "visibility": "public", "show_owner": True})).json()
+            for community, expect in ((hid, False), (shown, True)):
+                d = (await c.get(f"/api/communities/{community['id']}", headers=other)).json()
+                assert d["show_owner"] is expect
+                assert ("owner_name" in d) is expect and ("owner_user_id" in d) is expect
+                if expect:
+                    assert d["owner_name"] and d["owner_name"] != "Maria Gym"  # the public handle, not the signup name
+                items = (await c.get("/api/communities/explore", headers=other)).json()
+                it = next(x for x in items if x["id"] == community["id"])
+                assert ("owner_user_id" in it) is expect
+            # the owner can switch it
+            r = (await c.patch(f"/api/communities/{hid['id']}", headers=owner, json={"show_owner": True})).json()
+            assert r["show_owner"] is True and r["is_owner"] is True
+    run(go())
+
+
+def test_access_request_flow(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Owner3")
+            asker = await signup(c, "Asker3")
+            stranger = await signup(c, "Stranger3")
+            com = (await c.post("/api/communities", headers=owner, json={"name": "Door Club", "slug": slug(), "visibility": "private", "listed": True})).json()
+            cid = com["id"]
+            # a request, once
+            r = await c.post(f"/api/communities/{cid}/request-join", headers=asker, json={"message": "Hi, I live in the building"})
+            assert r.status_code == 200
+            assert (await c.post(f"/api/communities/{cid}/request-join", headers=asker, json={})).status_code == 400
+            # the owner is told, in the bell
+            notes = (await c.get("/api/notifications", headers=owner)).json()
+            notes = notes if isinstance(notes, list) else notes.get("notifications", [])
+            assert any("Door Club" in n.get("message", "") and n.get("type") == "access_request" for n in notes)
+            # only the owner sees and decides requests
+            assert (await c.get(f"/api/communities/{cid}/access-requests", headers=stranger)).status_code == 403
+            pending = (await c.get(f"/api/communities/{cid}/access-requests", headers=owner)).json()
+            assert len(pending) == 1 and pending[0]["message"] == "Hi, I live in the building" and "email" not in str(pending[0]).lower()
+            assert (await c.post(f"/api/communities/{cid}/access-requests/{pending[0]['id']}/approve", headers=stranger)).status_code == 403
+            ok = await c.post(f"/api/communities/{cid}/access-requests/{pending[0]['id']}/approve", headers=owner)
+            assert ok.status_code == 200 and ok.json()["status"] == "approved"
+            assert (await c.get(f"/api/communities/{cid}", headers=asker)).json()["has_access"] is True
+            assert (await c.get(f"/api/communities/{cid}/access-requests", headers=owner)).json() == []
+            # a declined one does not get in
+            r2 = await c.post(f"/api/communities/{cid}/request-join", headers=stranger, json={})
+            assert r2.status_code == 200
+            pend2 = (await c.get(f"/api/communities/{cid}/access-requests", headers=owner)).json()
+            d = await c.post(f"/api/communities/{cid}/access-requests/{pend2[0]['id']}/decline", headers=owner)
+            assert d.json()["status"] == "declined"
+            assert (await c.get(f"/api/communities/{cid}", headers=stranger)).json()["has_access"] is False
+    run(go())
+
+
+def test_public_communities_need_no_request(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Owner4")
+            other = await signup(c, "Other4")
+            com = (await c.post("/api/communities", headers=owner, json={"name": "Open Door", "slug": slug(), "visibility": "public"})).json()
+            assert (await c.post(f"/api/communities/{com['id']}/request-join", headers=other, json={})).status_code == 400
+    run(go())

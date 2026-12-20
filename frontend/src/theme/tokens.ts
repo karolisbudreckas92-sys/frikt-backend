@@ -1,7 +1,7 @@
 import { Appearance, Platform } from 'react-native';
 
 /**
- * FRIKT design tokens (FRIKT_DESIGN_GUIDE.md). Light and dark follow the iPhone setting.
+ * FRIKT design tokens (FRIKT_DESIGN_GUIDE.md). Light and dark follow the iPhone setting, unless the person chose one in Settings.
  *
  * The scheme is read once when the app starts; switching appearance while the app is
  * open applies the next time it opens. To keep native pieces (alerts, keyboard, blur)
@@ -55,7 +55,34 @@ const dark: typeof light = {
   overlay: 'rgba(0,0,0,0.6)',
 };
 
+/** What the person chose in Settings: follow the iPhone ('system'), or always light / dark. */
+export type ThemePreference = 'system' | 'light' | 'dark';
+const PREF_KEY = 'frikt_theme_preference';
+
+// Read synchronously because the colors are fixed when the app starts
+export function readThemePreference(): ThemePreference {
+  try {
+    const v = Platform.OS === 'web'
+      ? (globalThis as any).localStorage?.getItem(PREF_KEY)
+      : require('expo-secure-store').getItem(PREF_KEY);
+    return v === 'light' || v === 'dark' ? v : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+/** Saved now, applied the next time the app opens. */
+export function saveThemePreference(pref: ThemePreference): void {
+  try {
+    if (Platform.OS === 'web') (globalThis as any).localStorage?.setItem(PREF_KEY, pref);
+    else require('expo-secure-store').setItem(PREF_KEY, pref);
+  } catch {}
+}
+
+export const themePreference: ThemePreference = readThemePreference();
+
 function initialScheme(): Scheme {
+  if (themePreference !== 'system') return themePreference;
   try {
     return Appearance.getColorScheme() === 'dark' ? 'dark' : 'light';
   } catch {
