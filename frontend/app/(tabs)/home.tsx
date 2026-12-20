@@ -34,6 +34,7 @@ import { Group, SectionHeader } from '@/src/components/ui/GroupedList';
 import { EmptyState, SkeletonCards } from '@/src/components/ui/States';
 import { tapHaptic } from '@/src/services/haptics';
 import { showToast } from '@/src/services/toast';
+import { syncWidgetCommunities } from '@/src/services/widgetSync';
 import { space } from '@/src/theme/tokens';
 import { useBadges } from '@/src/contexts/BadgeContext';
 import { useNotifications } from '@/src/contexts/NotificationContext';
@@ -124,6 +125,7 @@ export default function Home() {
         api.getCommunitiesExplore(undefined, 30, 0).catch(() => []),
       ]);
       setMyCommunities(Array.isArray(mine) ? mine : []);
+      syncWidgetCommunities(Array.isArray(mine) ? mine : []);
       setExploreCommunities(Array.isArray(explore) ? explore : []);
     } finally {
       setCommLoaded(true);

@@ -28,7 +28,12 @@
       "associatedDomains": [
         "applinks:frikt.com",
         "applinks:www.frikt.com"
-      ]
+      ],
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.frikt.app"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
