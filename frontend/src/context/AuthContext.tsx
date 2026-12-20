@@ -1,3 +1,4 @@
+import { syncWidgetCommunities } from '../services/widgetSync';
 import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
@@ -195,6 +196,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     Sentry.setUser(null);
+    syncWidgetCommunities(null); // the widget must not keep showing this account's communities
   };
 
   const refreshUser = async () => {

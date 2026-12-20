@@ -28,7 +28,12 @@
       "associatedDomains": [
         "applinks:frikt.com",
         "applinks:www.frikt.com"
-      ]
+      ],
+      "entitlements": {
+        "com.apple.security.application-groups": [
+          "group.com.frikt.app"
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -140,7 +145,8 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.314003661539-e7bi0uub2j0dkn23ort5mftr1l2mae1n"
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true
