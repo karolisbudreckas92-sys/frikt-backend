@@ -874,7 +874,12 @@
     "privacyPolicy": "Política de privacidad",
     "termsOfService": "Términos del servicio",
     "signOut": "Cerrar sesión",
-    "deleteAccount": "Eliminar cuenta"
+    "deleteAccount": "Eliminar cuenta",
+    "appearance": "Apariencia",
+    "appearanceAuto": "Automático",
+    "appearanceLight": "Claro",
+    "appearanceDark": "Oscuro",
+    "appearanceApplies": "Cierra y vuelve a abrir FRIKT para aplicarlo."
   },
   "notifications": {
     "couldntRefreshCheckYourConnection": "No se pudo actualizar. Revisa tu conexión e inténtalo de nuevo.",
