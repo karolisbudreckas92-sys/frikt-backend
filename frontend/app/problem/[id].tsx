@@ -15,7 +15,7 @@ import {
   Image,
   Modal,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatTimeAgo } from '@/src/utils/formatTimeAgo';
@@ -50,8 +50,7 @@ export default function ProblemDetail() {
   const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
   const router = useRouter();
   // The comment box is pinned to the bottom (position: absolute), which KeyboardAvoidingView
-  // does not move: lift it by the keyboard height ourselves.
-  const insets = useSafeAreaInsets();
+  // does not move: lift it by the full keyboard height ourselves (the keyboard height already includes the bottom safe area).
   const [keyboardHeight, setKeyboardHeight] = useState(0);
   useEffect(() => {
     const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setKeyboardHeight(e.endCoordinates.height));
@@ -1001,7 +1000,7 @@ export default function ProblemDetail() {
         </ScrollView>
 
         {/* Floating comment composer */}
-        <View style={[styles.composerWrap, keyboardHeight > 0 && { bottom: Math.max(0, keyboardHeight - insets.bottom) }]}>
+        <View style={[styles.composerWrap, keyboardHeight > 0 && { bottom: keyboardHeight }]}>
           {replyingTo && (
             <View style={styles.replyIndicator}>
               <Text style={styles.replyIndicatorText} numberOfLines={1}>{t('frikt.detail.replyingTo', { name: replyingTo.userName })}</Text>
