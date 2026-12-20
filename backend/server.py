@@ -2548,7 +2548,18 @@ async def get_problems(
                         ]
                     }
                 }},
-                {"$sort": {"hot_score": -1, "created_at": -1}},
+                # Quiet feed: the score fades with age, so a new frikt with a few relates rises
+                # above old ones with many (otherwise the same old favorites stay on top forever).
+                {"$addFields": {
+                    "fresh_score": {"$divide": [
+                        {"$add": ["$hot_score", 1]},
+                        {"$pow": [{"$add": [
+                            {"$divide": [{"$max": [0, {"$subtract": [datetime.utcnow(), "$created_at"]}]}, 86400000]},
+                            2,
+                        ]}, 1.2]},
+                    ]}
+                }},
+                {"$sort": {"fresh_score": -1, "created_at": -1}},
                 {"$skip": skip},
                 {"$limit": limit}
             ]
