@@ -909,6 +909,16 @@ class ApiService {
     return response.data;
   }
 
+  async getAccessRequests(communityId: string) {
+    const response = await this.client.get(`/communities/${communityId}/access-requests`);
+    return response.data;
+  }
+
+  async decideAccessRequest(communityId: string, requestId: string, decision: 'approve' | 'decline') {
+    const response = await this.client.post(`/communities/${communityId}/access-requests/${requestId}/${decision}`);
+    return response.data;
+  }
+
   async getLocalFeed(communityId: string, sortBy: string = 'trending', skip: number = 0) {
     const params: any = { feed: 'local', community_id: communityId, sort_by: sortBy, skip, limit: 50 };
     const response = await this.client.get('/problems', { params });

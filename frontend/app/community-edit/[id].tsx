@@ -11,6 +11,7 @@ import {
   Platform,
   Alert,
   Share,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -69,6 +70,8 @@ export default function CommunityEdit() {
   const [deleteConfirm, setDeleteConfirm] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const [accessCode, setAccessCode] = useState('');
+  const [listed, setListed] = useState(false);
+  const [showOwner, setShowOwner] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [showQR, setShowQR] = useState(false);
@@ -87,6 +90,8 @@ export default function CommunityEdit() {
       setCommunityLanguage(normalizeLanguage(data.language) || 'en');
       setPrompt(data.prompt || '');
       setAccessCode(data.access_code || '');
+      setListed(data.visibility === 'private' && !!data.listed);
+      setShowOwner(!!data.show_owner);
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
       showToast(t('community.edit.couldntLoadCommunityTryAgain'), true);
@@ -164,6 +169,8 @@ export default function CommunityEdit() {
       payload.slug = slugNorm;
     }
     if (visibility !== community.visibility) payload.visibility = visibility;
+    if (visibility === 'private' && listed !== (community.visibility === 'private' && !!community.listed)) payload.listed = listed;
+    if (showOwner !== !!community.show_owner) payload.show_owner = showOwner;
     if (readMode !== (community.read_mode || 'everyone')) payload.read_mode = readMode;
     if (communityLanguage !== (normalizeLanguage(community.language) || 'en')) payload.language = communityLanguage;
     if (prompt.trim() !== (community.prompt || '')) payload.prompt = prompt.trim();
@@ -408,8 +415,23 @@ export default function CommunityEdit() {
                 data-testid="access-code-input"
               />
               <Text style={styles.hint}>{t('community.edit.atLeast6CharactersShare')}</Text>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchTitle}>{t('community.privacy.listInExplore')}</Text>
+                      <Text style={styles.hint}>{t('community.privacy.listInExploreHint')}</Text>
+                    </View>
+                    <Switch value={listed} onValueChange={setListed} data-testid="listed-switch" />
+                  </View>
             </>
           )}
+
+          <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.switchTitle}>{t('community.privacy.showCreator')}</Text>
+                  <Text style={styles.hint}>{t('community.privacy.showCreatorHint')}</Text>
+                </View>
+                <Switch value={showOwner} onValueChange={setShowOwner} data-testid="show-owner-switch" />
+              </View>
 
           <Text style={styles.label}>{t('community.edit.contactEmail')}</Text>
           <TextInput
@@ -511,6 +533,8 @@ const styles = StyleSheet.create({
   qrShareBtnText: { color: colors.onButton, fontSize: 13, fontWeight: '600' },
 
   label: { fontSize: 15, lineHeight: 20, color: colors.label, fontWeight: '600', marginTop: 22, marginBottom: 8, marginLeft: 4 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16, backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 12 },
+  switchTitle: { fontSize: 16, fontWeight: '600', color: colors.label },
   hint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 6, marginLeft: 4 },
   input: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
   textarea: { minHeight: 96, textAlignVertical: 'top', borderRadius: 22 },

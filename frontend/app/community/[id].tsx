@@ -60,6 +60,9 @@ export default function CommunityDetail() {
   // For private communities without access
   const [codeInput, setCodeInput] = useState('');
   const [isUnlocking, setIsUnlocking] = useState(false);
+  const [askingAccess, setAskingAccess] = useState(false);
+  const [accessMessage, setAccessMessage] = useState('');
+  const [isSendingRequest, setIsSendingRequest] = useState(false);
 
   const loadCommunity = useCallback(async () => {
     try {
@@ -167,6 +170,21 @@ export default function CommunityDetail() {
     }
   };
 
+  const handleRequestAccess = async () => {
+    setIsSendingRequest(true);
+    try {
+      await api.requestJoinCommunity(id!, accessMessage.trim() || undefined);
+      setCommunity((c: any) => (c ? { ...c, has_pending_request: true } : c));
+      setAskingAccess(false);
+      setAccessMessage('');
+      showToast(t('community.access.requestSent'));
+    } catch (err: any) {
+      showToast(typeof err?.response?.data?.detail === 'string' ? err.response.data.detail : t('community.access.requestFailed'), true);
+    } finally {
+      setIsSendingRequest(false);
+    }
+  };
+
   const handlePost = () => {
     if (!community || !community.id) return;
     router.push({ pathname: '/new-frikt', params: { community_id: community.id, community_name: community.name } });
@@ -265,6 +283,8 @@ export default function CommunityDetail() {
     <View style={styles.lockedWrap} testID="locked-community-view">
       <CommunityAvatar name={community?.name} avatarUrl={community?.avatar_url} size={84} />
       <Text style={styles.communityName}>{community?.name || t('community.detail.privateCommunity')}</Text>
+      {community?.description ? <Text style={styles.lockedSubtitle}>{community.description}</Text> : null}
+      {community?.owner_name ? <Text style={styles.lockedSubtitle}>{t('community.access.createdBy', { name: community.owner_name })}</Text> : null}
       <Text style={styles.lockedSubtitle}>{t('community.detail.thisCommunityIsPrivateEnter')}</Text>
       <View style={styles.codeField}>
         <Ionicons name="lock-closed-outline" size={18} color={colors.secondary} />
@@ -283,6 +303,27 @@ export default function CommunityDetail() {
         />
       </View>
       <Button title={t('community.detail.unlock')} onPress={handleUnlock} disabled={!codeInput.trim()} loading={isUnlocking} style={styles.unlockBtn} testID="community-unlock-btn" />
+      {community?.visibility === 'private' && community?.listed ? (
+        community?.has_pending_request ? (
+          <Text style={styles.lockedSubtitle}>{t('community.access.requestPending')}</Text>
+        ) : askingAccess ? (
+          <View style={{ alignSelf: 'stretch', marginTop: 16 }}>
+            <TextInput
+              style={styles.codeInput}
+              placeholder={t('community.access.messagePlaceholder')}
+              placeholderTextColor={colors.secondary}
+              value={accessMessage}
+              onChangeText={setAccessMessage}
+              maxLength={300}
+              multiline
+              testID="community-request-message"
+            />
+            <Button title={t('community.access.sendRequest')} onPress={handleRequestAccess} loading={isSendingRequest} style={styles.unlockBtn} testID="community-request-send" />
+          </View>
+        ) : (
+          <Button title={t('community.access.requestAccess')} variant="secondary" onPress={() => setAskingAccess(true)} style={styles.unlockBtn} testID="community-request-btn" />
+        )
+      ) : null}
     </View>
   );
 

@@ -10,6 +10,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   Alert,
+  Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -57,6 +58,8 @@ export default function CommunityCreate() {
   const { language: appLanguage } = useLanguage();
   const [communityLanguage, setCommunityLanguage] = useState<Language>(appLanguage);
   const [accessCode, setAccessCode] = useState('');
+  const [listed, setListed] = useState(true);
+  const [showOwner, setShowOwner] = useState(false);
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -102,6 +105,8 @@ export default function CommunityCreate() {
         visibility,
         read_mode: readMode,
         language: communityLanguage,
+        listed: visibility === 'private' ? listed : false,
+        show_owner: showOwner,
       };
       if (slugTouched) payload.slug = normalizeSlug(slug);
       if (visibility === 'private' && accessCode.trim()) {
@@ -224,8 +229,23 @@ export default function CommunityCreate() {
                     data-testid="access-code-input"
                   />
                   <Text style={styles.hint}>{t('community.create.632CharactersAZ')}</Text>
+                  <View style={styles.switchRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.switchTitle}>{t('community.privacy.listInExplore')}</Text>
+                      <Text style={styles.hint}>{t('community.privacy.listInExploreHint')}</Text>
+                    </View>
+                    <Switch value={listed} onValueChange={setListed} data-testid="listed-switch" />
+                  </View>
                 </>
               )}
+
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.switchTitle}>{t('community.privacy.showCreator')}</Text>
+                  <Text style={styles.hint}>{t('community.privacy.showCreatorHint')}</Text>
+                </View>
+                <Switch value={showOwner} onValueChange={setShowOwner} data-testid="show-owner-switch" />
+              </View>
 
               <Text style={styles.label}>{t('community.languageField.label')}</Text>
               <SegmentedControl
@@ -330,6 +350,8 @@ const styles = StyleSheet.create({
   summaryAction: { fontSize: 15, color: colors.accentText, fontWeight: '600' },
   advanced: { marginTop: 4 },
   label: { fontSize: 15, lineHeight: 20, color: colors.label, fontWeight: '600', marginTop: 22, marginBottom: 8, marginLeft: 4 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 16, backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 12 },
+  switchTitle: { fontSize: 16, fontWeight: '600', color: colors.label },
   hint: { fontSize: 13, lineHeight: 18, color: colors.secondary, marginTop: 6, marginLeft: 4 },
   input: { backgroundColor: colors.card, borderRadius: 22, paddingHorizontal: 18, paddingVertical: 14, minHeight: 52, fontSize: 17, color: colors.label },
   textarea: { minHeight: 96, textAlignVertical: 'top', borderRadius: 22 },

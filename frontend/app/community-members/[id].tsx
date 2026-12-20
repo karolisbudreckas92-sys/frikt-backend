@@ -14,16 +14,17 @@ import { showToast } from '@/src/services/toast';
 import { useTranslation } from 'react-i18next';
 
 
-type Person = { user_id: string; name: string; avatar_url?: string | null; is_guest?: boolean; is_owner?: boolean };
+type Person = { user_id: string; name: string; avatar_url?: string | null; is_guest?: boolean; is_owner?: boolean; request_id?: string; message?: string };
 
 /** Owner-only: see who is in the community, remove people, and undo removals. */
 export default function CommunityMembers() {
   const { t } = useTranslation();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const [tab, setTab] = useState<'members' | 'removed'>('members');
+  const [tab, setTab] = useState<'members' | 'removed' | 'requests'>('members');
   const [members, setMembers] = useState<Person[]>([]);
   const [removed, setRemoved] = useState<Person[]>([]);
+  const [requests, setRequests] = useState<Person[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -33,6 +34,12 @@ export default function CommunityMembers() {
       const data = await api.getCommunityMembers(id as string);
       setMembers(data.members || []);
       setRemoved(data.removed || []);
+      try {
+        const reqs = await api.getAccessRequests(id as string);
+        setRequests((reqs.requests || reqs || []).map((r: any) => ({ user_id: r.user_id, name: r.name, avatar_url: r.avatar_url, message: r.message, request_id: r.id })));
+      } catch (e) {
+        setRequests([]);
+      }
     } catch (error: any) {
       showToast(error?.response?.data?.detail || t('community.members.couldntLoadMembersPullDown'), true);
     } finally {
@@ -82,7 +89,20 @@ export default function CommunityMembers() {
     }
   };
 
-  const data = tab === 'members' ? members : removed;
+  const decide = async (p: Person, decision: 'approve' | 'decline') => {
+    setBusyId(p.user_id);
+    try {
+      await api.decideAccessRequest(id as string, p.request_id as string, decision);
+      showToast(decision === 'approve' ? t('community.members.approved', { name: p.name }) : t('community.members.declined', { name: p.name }));
+      await load();
+    } catch (error: any) {
+      showToast(error?.response?.data?.detail || t('community.members.couldntUndoTryAgain'), true);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const data = tab === 'members' ? members : tab === 'removed' ? removed : requests;
 
   const renderItem = ({ item, index }: { item: Person; index: number }) => (
     <View style={[styles.row, index === 0 && styles.rowFirst, index === data.length - 1 && styles.rowLast]}>
@@ -95,10 +115,20 @@ export default function CommunityMembers() {
       )}
       <View style={{ flex: 1 }}>
         <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+        {tab === 'requests' && item.message ? <Text style={styles.meta} numberOfLines={3}>{item.message}</Text> : null}
         {item.is_owner ? <Text style={styles.meta}>{t('community.members.owner')}</Text> : item.is_guest ? <Text style={styles.meta}>{t('community.members.postedFromTheWeb')}</Text> : null}
       </View>
       {item.is_owner ? null : busyId === item.user_id ? (
         <ActivityIndicator color={colors.coral} />
+      ) : tab === 'requests' ? (
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TouchableOpacity style={styles.removeBtn} onPress={() => decide(item, 'decline')} accessibilityRole="button" data-testid={`decline-request-${item.user_id}`}>
+            <Text style={styles.removeText}>{t('community.members.decline')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.undoBtn} onPress={() => decide(item, 'approve')} accessibilityRole="button" data-testid={`approve-request-${item.user_id}`}>
+            <Text style={styles.undoText}>{t('community.members.approve')}</Text>
+          </TouchableOpacity>
+        </View>
       ) : tab === 'members' ? (
         <TouchableOpacity style={styles.removeBtn} onPress={() => confirmRemove(item)} accessibilityRole="button" accessibilityLabel={t('community.members.removeLabel', { name: item.name })} data-testid={`remove-member-${item.user_id}`}>
           <Text style={styles.removeText}>{t('common.remove')}</Text>
@@ -119,9 +149,10 @@ export default function CommunityMembers() {
         options={[
           { value: 'members', label: t('community.members.membersTab', { count: members.length }) },
           { value: 'removed', label: t('community.members.removedTab', { count: removed.length }) },
+          ...(requests.length > 0 || tab === 'requests' ? [{ value: 'requests', label: t('community.members.requestsTab', { count: requests.length }) }] : []),
         ]}
         value={tab}
-        onChange={(v) => v && setTab(v as 'members' | 'removed')}
+        onChange={(v) => v && setTab(v as 'members' | 'removed' | 'requests')}
         style={{ marginHorizontal: 16, marginBottom: 4 }}
       />
 
@@ -148,8 +179,8 @@ export default function CommunityMembers() {
           }
           ListEmptyComponent={
             <EmptyState
-              title={tab === 'members' ? t('community.members.noMembersYet') : t('community.members.nobodyHasBeenRemoved')}
-              message={tab === 'members' ? t('community.members.shareYourLinkToInvite') : t('community.members.peopleYouRemoveShowUp')}
+              title={tab === 'members' ? t('community.members.noMembersYet') : tab === 'requests' ? t('community.members.noRequests') : t('community.members.nobodyHasBeenRemoved')}
+              message={tab === 'members' ? t('community.members.shareYourLinkToInvite') : tab === 'requests' ? t('community.members.noRequestsHint') : t('community.members.peopleYouRemoveShowUp')}
             />
           }
         />

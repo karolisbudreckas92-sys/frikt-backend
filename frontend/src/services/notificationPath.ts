@@ -16,6 +16,8 @@ export function notificationPath(data: any): string | null {
   const problemId = clean(data.problemId);
   if (problemId) return `/problem/${problemId}`;
   const communityId = clean(data.communityId);
+  if (communityId && data.type === 'access_request') return `/community-members/${communityId}`;
+  if (communityId && data.type === 'access_approved') return `/community/${communityId}`;
   if (communityId) return `/community-dashboard/${communityId}`;
   const userId = clean(data.userId);
   if (userId && data.type === 'new_follower') return `/user/${userId}`;

@@ -84,6 +84,8 @@ export default function Notifications() {
       case 'local_new_frikt':
       case 'weekly_summary':
       case 'community_access':
+      case 'access_request':
+      case 'access_approved':
         return { name: 'people', bg: ICON_GREEN };
       case 'problem_trending':
         return { name: 'trending-up', bg: colors.button };
@@ -120,6 +122,10 @@ export default function Notifications() {
         router.push('/(tabs)/home');
       } else if (item.type === 'badge_earned') {
         router.push('/(tabs)/profile');
+      } else if (item.type === 'access_request' && item.community_id) {
+        router.push(`/community-members/${item.community_id}`);
+      } else if (item.type === 'access_approved' && item.community_id) {
+        router.push(`/community/${item.community_id}`);
       } else if (item.problem_id) {
         router.push(`/problem/${item.problem_id}`);
       }
