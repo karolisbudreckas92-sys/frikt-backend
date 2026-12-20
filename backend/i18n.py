@@ -241,6 +241,11 @@ MESSAGES = {
     "notif.local_frikt.message": {"en": "{author} posted in {community}: {title}", "es": "{author} publicó en {community}: {title}"},
     "notif.local_frikt.default_community": {"en": "your community", "es": "tu comunidad"},
 
+    "notif.access_request.title": {"en": "Access request: {community}", "es": "Solicitud de acceso: {community}"},
+    "notif.access_request.message": {"en": "{name} wants to join {community}", "es": "{name} quiere unirse a {community}"},
+    "notif.access_approved.title": {"en": "You're in: {community}", "es": "Ya estás dentro: {community}"},
+    "notif.access_approved.message": {"en": "The owner of {community} let you in", "es": "Quien gestiona {community} te ha dejado entrar"},
+
     "notif.removed.title": {"en": "Frikt removed", "es": "Frikt eliminado"},
     "notif.removed.body": {
         "en": "Your frikt \"{title}\" was removed for violating community guidelines.",

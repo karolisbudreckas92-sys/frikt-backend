@@ -91,6 +91,9 @@ ERRORS = {
         "Report not found": "Reporte no encontrado.",
         # Communities
         "Community not found": "Comunidad no encontrada.",
+        "Not found": "No encontrado.",
+        "This community doesn't need a request": "Esta comunidad no necesita solicitud.",
+        "This person was removed from the community": "Esta persona fue expulsada de la comunidad.",
         "Enter this community's access code first": "Primero introduce el código de acceso de esta comunidad.",
         "You must join a community to post locally": "Únete a una comunidad para publicar en ella.",
         "You can only post to your own community": "Solo puedes publicar en tu propia comunidad.",
