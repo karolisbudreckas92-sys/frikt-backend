@@ -654,7 +654,7 @@
       "makeAnInviteCard": "Make an Invite Card",
       "openCommunity": "Open Community",
       "settings": "Settings",
-      "shareMessage": "Tell us what's bothering you, anonymously: {{url}}",
+      "shareMessage": "Check what people are posting in {{name}}, or add yours anonymously: {{url}}",
       "shareHelp": "Share the link or the QR. People can post, no app or account needed.",
       "shareHelpBox": "Share the link or the QR. People can post — only you will read it, no app or account needed.",
       "firstAdd": "First, add {{count}} Frikts",
@@ -873,14 +873,25 @@
     "unreadPrefix": "Unread. "
   },
   "onboarding": {
-    "getStarted": "Get Started",
-    "slide1Title": "What's bothering you today?",
-    "slide1Body": "Say it in one sentence. Anonymous by default. It takes 30 seconds.",
-    "slide2Title": "See who feels it too",
-    "slide2Body": "People tap Relate when they feel the same. The frustrations most people relate to rise to the top.",
-    "slide3Title": "Your own communities",
-    "slide3Body": "Join your building, gym or group with a link or code, or create one in a minute and see what your people keep repeating.",
-    "pageOf": "Page {{current}} of {{total}}"
+    "pageOf": "Page {{current}} of {{total}}",
+    "slide1Title": "What's driving you crazy?",
+    "slide1Body": "Get it off your chest in one sentence. Anonymous, 30 seconds.",
+    "slide2Title": "You're not the only one.",
+    "slide2Body": "When it happens to others too, they tap \"Relate\" and your frikt climbs. What most people share rises to the top.",
+    "slide3Title": "Find out what bugs your people.",
+    "slide3Body": "Your gym, your building, your business or your followers. Create a community in a minute and share it with a link or QR. They don't need the app to join in.",
+    "seeWhatsBugging": "See What's Bugging People",
+    "exampleMeta": "Anonymous · now",
+    "exampleTitle": "The gym wifi never works",
+    "exampleBody": "Every time I want to play music.",
+    "exampleRelate_one": "{{count}} Relate",
+    "exampleRelate_other": "{{count}} Relate",
+    "exampleOthers": "Laura, Marco and 45 more relate",
+    "communityMembers_one": "{{count}} member",
+    "communityMembers_other": "{{count}} members",
+    "communityRow1": "The gym wifi never works",
+    "communityRow2": "Lockers broken since March",
+    "communityRow3": "Someone always hogs the only rack"
   },
   "frikt": {
     "detail": {

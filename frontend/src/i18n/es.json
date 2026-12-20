@@ -654,7 +654,7 @@
       "makeAnInviteCard": "Crear una tarjeta de invitación",
       "openCommunity": "Abrir comunidad",
       "settings": "Ajustes",
-      "shareMessage": "Cuéntanos lo que te molesta, de forma anónima: {{url}}",
+      "shareMessage": "Mira lo que publica la gente en {{name}} o cuenta lo tuyo, de forma anónima: {{url}}",
       "shareHelp": "Comparte el enlace o el QR. La gente puede publicar sin app ni cuenta.",
       "shareHelpBox": "Comparte el enlace o el QR. La gente puede publicar sin app ni cuenta, y solo tú lo leerás.",
       "firstAdd": "Primero, añade {{count}} Frikts",
@@ -873,14 +873,25 @@
     "unreadPrefix": "Sin leer. "
   },
   "onboarding": {
-    "getStarted": "Empezar",
-    "slide1Title": "¿Qué te molesta hoy?",
-    "slide1Body": "Cuéntalo en una frase. Anónimo por defecto. Son 30 segundos.",
-    "slide2Title": "Mira a quién más le pasa",
-    "slide2Body": "La gente toca «Me pasa» cuando siente lo mismo. Las frustraciones que más gente comparte suben arriba.",
-    "slide3Title": "Tus propias comunidades",
-    "slide3Body": "Únete a la comunidad de tu edificio, gimnasio o grupo con un enlace o un código, o crea la tuya en un minuto y mira qué repite tu gente.",
-    "pageOf": "Página {{current}} de {{total}}"
+    "pageOf": "Página {{current}} de {{total}}",
+    "slide1Title": "¿Qué te saca de quicio?",
+    "slide1Body": "Suéltalo en una frase. Anónimo, en 30 segundos.",
+    "slide2Title": "No eres el único.",
+    "slide2Body": "Cuando a otros les pasa lo mismo, tocan «Me pasa» y tu frikt sube. Lo que más gente comparte llega arriba.",
+    "slide3Title": "Descubre qué le molesta a tu gente.",
+    "slide3Body": "Tu gimnasio, tu edificio, tu negocio o tus seguidores. Crea una comunidad en un minuto y compártela con un enlace o un QR. Para participar no necesitan la app.",
+    "seeWhatsBugging": "Ver qué molesta hoy",
+    "exampleMeta": "Anónimo · ahora",
+    "exampleTitle": "El wifi del gimnasio nunca funciona",
+    "exampleBody": "Cada vez que quiero poner música.",
+    "exampleRelate_one": "{{count}} Me pasa",
+    "exampleRelate_other": "{{count}} Me pasa",
+    "exampleOthers": "A Laura, Marco y 45 más les pasa",
+    "communityMembers_one": "{{count}} miembro",
+    "communityMembers_other": "{{count}} miembros",
+    "communityRow1": "El wifi del gimnasio nunca funciona",
+    "communityRow2": "Las taquillas rotas desde marzo",
+    "communityRow3": "Siempre ocupan el único rack"
   },
   "frikt": {
     "detail": {

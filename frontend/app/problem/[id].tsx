@@ -6,6 +6,7 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   ActivityIndicator,
@@ -14,7 +15,7 @@ import {
   Image,
   Modal,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { formatTimeAgo } from '@/src/utils/formatTimeAgo';
@@ -48,6 +49,15 @@ export default function ProblemDetail() {
   const { t } = useTranslation();
   const { id, justPosted } = useLocalSearchParams<{ id: string; justPosted?: string }>();
   const router = useRouter();
+  // The comment box is pinned to the bottom (position: absolute), which KeyboardAvoidingView
+  // does not move: lift it by the keyboard height ourselves.
+  const insets = useSafeAreaInsets();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setKeyboardHeight(e.endCoordinates.height));
+    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardHeight(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
   const { user, isAdmin, isGuest } = useAuth();
   const { showCelebration } = useBadges();
   
@@ -991,7 +1001,7 @@ export default function ProblemDetail() {
         </ScrollView>
 
         {/* Floating comment composer */}
-        <View style={styles.composerWrap}>
+        <View style={[styles.composerWrap, keyboardHeight > 0 && { bottom: Math.max(0, keyboardHeight - insets.bottom) }]}>
           {replyingTo && (
             <View style={styles.replyIndicator}>
               <Text style={styles.replyIndicatorText} numberOfLines={1}>{t('frikt.detail.replyingTo', { name: replyingTo.userName })}</Text>

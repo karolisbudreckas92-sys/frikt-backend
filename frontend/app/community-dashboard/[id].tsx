@@ -98,7 +98,7 @@ export default function CommunityDashboard() {
               <View style={styles.emptyActions}>
                 <TouchableOpacity
                   style={styles.emptyBtn}
-                  onPress={() => Share.share({ message: t('community.ready.shareMessage', { url: data?.share_url, lng: normalizeLanguage(data?.language) || undefined }), url: data?.share_url })}
+                  onPress={() => Share.share({ message: t('community.ready.shareMessage', { name: data?.name, url: data?.share_url, lng: normalizeLanguage(data?.language) || undefined }), url: data?.share_url })}
                 >
                   <Ionicons name="share-outline" size={16} color={colors.onButton} />
                   <Text style={styles.emptyBtnText}>{t('community.dashboard.shareLink')}</Text>

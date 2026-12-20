@@ -87,7 +87,7 @@ export default function CommunityReady() {
 
   const doShareLink = async () => {
     try {
-      await Share.share({ message: t('community.ready.shareMessage', { url, lng: normalizeLanguage(community?.language) || undefined }), url });
+      await Share.share({ message: t('community.ready.shareMessage', { name: community?.name, url, lng: normalizeLanguage(community?.language) || undefined }), url });
     } catch {}
   };
 
