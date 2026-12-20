@@ -140,7 +140,8 @@
         {
           "iosUrlScheme": "com.googleusercontent.apps.314003661539-e7bi0uub2j0dkn23ort5mftr1l2mae1n"
         }
-      ]
+      ],
+      "@bacons/apple-targets"
     ],
     "experiments": {
       "typedRoutes": true
