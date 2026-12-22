@@ -174,14 +174,8 @@ export default function Home() {
     if (isLoadingMore || isLoading || isRefreshing || !hasMore || problems.length === 0) return;
     setIsLoadingMore(true);
     try {
-      let page: any[];
-      if (feed === 'new') {
-        const data = await api.getHomeFeed(PAGE_SIZE, problems.length);
-        page = Array.isArray(data.problems) ? data.problems : [];
-      } else {
-        const data = await api.getProblems(feed, undefined, undefined, problems.length);
-        page = Array.isArray(data) ? data : [];
-      }
+      const data = await api.getProblems(feed, undefined, undefined, problems.length);
+      const page: any[] = Array.isArray(data) ? data : [];
       setProblems((prev) => {
         const seen = new Set(prev.map((p) => p.id));
         return [...prev, ...page.filter((p) => !seen.has(p.id))];
