@@ -241,7 +241,8 @@
     "joinedName": "Joined {{name}}",
     "nameYouRunIt": "{{name}}, you run it",
     "joinName": "Join {{name}}",
-    "youRun": "You run it"
+    "youRun": "You run it",
+    "newest": "Newest"
   },
   "profile": {
     "profile": "Profile",

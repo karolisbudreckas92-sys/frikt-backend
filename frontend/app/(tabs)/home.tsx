@@ -91,7 +91,6 @@ export default function Home() {
   const [feed, setFeed] = useState<FeedType>('new');
   // The server picks the layout: a single "Top" list while the feed is quiet, For You /
   // Trending / New once enough people are posting. null = not known yet.
-  const [homeMode, setHomeMode] = useState<'top' | 'new' | null>(null);
   const [problems, setProblems] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -148,14 +147,8 @@ export default function Home() {
 
     try {
       let list: any[];
-      if (feed === 'new') {
-        const data = await api.getHomeFeed();
-        setHomeMode(data.mode === 'top' ? 'top' : 'new');
-        list = Array.isArray(data.problems) ? data.problems : [];
-      } else {
-        const data = await api.getProblems(feed);
-        list = Array.isArray(data) ? data : [];
-      }
+      const data = await api.getProblems(feed);
+      list = Array.isArray(data) ? data : [];
       setProblems(list);
       setHasMore(list.length >= PAGE_SIZE);
       lastLoadedAt.current = Date.now();
@@ -181,14 +174,8 @@ export default function Home() {
     if (isLoadingMore || isLoading || isRefreshing || !hasMore || problems.length === 0) return;
     setIsLoadingMore(true);
     try {
-      let page: any[];
-      if (feed === 'new') {
-        const data = await api.getHomeFeed(PAGE_SIZE, problems.length);
-        page = Array.isArray(data.problems) ? data.problems : [];
-      } else {
-        const data = await api.getProblems(feed, undefined, undefined, problems.length);
-        page = Array.isArray(data) ? data : [];
-      }
+      const data = await api.getProblems(feed, undefined, undefined, problems.length);
+      const page: any[] = Array.isArray(data) ? data : [];
       setProblems((prev) => {
         const seen = new Set(prev.map((p) => p.id));
         return [...prev, ...page.filter((p) => !seen.has(p.id))];
@@ -354,18 +341,16 @@ export default function Home() {
   );
 
   const FEEDS: { value: FeedType; label: string }[] = [
-    { value: 'foryou', label: t('home.forYou') },
-    { value: 'trending', label: t('home.trending') },
-    { value: 'new', label: t('home.new') },
+    // Newest first by default; Top shows what has the most engagement
+    { value: 'new', label: t('home.newest') },
+    { value: 'trending', label: t('home.top') },
   ];
 
   const renderGlobalHeader = () => (
     <View>
       {renderToggle()}
       <MissionBanner />
-      {homeMode === 'top' ? (
-        <Text style={styles.topTitle} accessibilityRole="header">{t('home.top')}</Text>
-      ) : homeMode === 'new' ? (
+      {(
         <View style={styles.feedTabs} accessibilityRole="tablist">
           {FEEDS.map((f) => {
             const on = feed === f.value;
@@ -383,7 +368,7 @@ export default function Home() {
             );
           })}
         </View>
-      ) : null}
+      )}
       {isLoading ? <SkeletonCards /> : null}
     </View>
   );

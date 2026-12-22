@@ -241,7 +241,8 @@
     "joinedName": "Ya eres miembro de {{name}}",
     "nameYouRunIt": "{{name}}, la gestionas tú",
     "joinName": "Unirme a {{name}}",
-    "youRun": "La gestionas tú"
+    "youRun": "La gestionas tú",
+    "newest": "Nuevos"
   },
   "profile": {
     "profile": "Perfil",
