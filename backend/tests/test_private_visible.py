@@ -101,19 +101,23 @@ def test_creator_is_hidden_unless_the_owner_chooses_to_show_it(server):
             owner = await signup(c, "Maria Gym")
             other = await signup(c, "Visitor2")
             hid = (await c.post("/api/communities", headers=owner, json={"name": "Anon Club", "slug": slug(), "visibility": "public"})).json()
-            shown = (await c.post("/api/communities", headers=owner, json={"name": "Named Club", "slug": slug(), "visibility": "public", "show_owner": True})).json()
+            shown = (await c.post("/api/communities", headers=owner, json={"name": "Named Club", "slug": slug(), "visibility": "public", "show_owner": True, "creator_label": "Cafe Pelota"})).json()
             for community, expect in ((hid, False), (shown, True)):
                 d = (await c.get(f"/api/communities/{community['id']}", headers=other)).json()
                 assert d["show_owner"] is expect
-                assert ("owner_name" in d) is expect and ("owner_user_id" in d) is expect
+                assert ("creator_label" in d) is expect
+                assert "owner_user_id" not in d and "owner_name" not in d
                 if expect:
-                    assert d["owner_name"] and d["owner_name"] != "Maria Gym"  # the public handle, not the signup name
+                    assert d["creator_label"] == "Cafe Pelota"  # free text, not the account
                 items = (await c.get("/api/communities/explore", headers=other)).json()
                 it = next(x for x in items if x["id"] == community["id"])
-                assert ("owner_user_id" in it) is expect
+                assert ("creator_label" in it) is expect and "owner_user_id" not in it
             # the owner can switch it
-            r = (await c.patch(f"/api/communities/{hid['id']}", headers=owner, json={"show_owner": True})).json()
-            assert r["show_owner"] is True and r["is_owner"] is True
+            r = (await c.patch(f"/api/communities/{hid['id']}", headers=owner, json={"show_owner": True, "creator_label": "@pelota"})).json()
+            assert r["show_owner"] is True and r["creator_label"] == "@pelota" and r["is_owner"] is True
+            # showing a name needs a name
+            bad = await c.post("/api/communities", headers=owner, json={"name": "No Label", "slug": slug(), "visibility": "public", "show_owner": True})
+            assert bad.status_code == 400
     run(go())
 
 
@@ -178,3 +182,22 @@ def test_admin_sees_any_community_as_its_owner(server):
     assert as_admin["is_owner"] is True and as_admin.get("access_code")
     assert as_other["is_owner"] is False and "access_code" not in as_other
     assert deleted == 200
+
+
+def test_dashboard_can_sort_by_top(server):
+    from datetime import datetime, timedelta
+
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Sorter")
+            made = (await c.post("/api/communities", headers=owner, json={"name": "Sort Club", "slug": slug(), "visibility": "public"})).json()
+            now = datetime.utcnow()
+            await server.db.problems.insert_many([
+                {"id": "a" + uuid.uuid4().hex, "title": "new but quiet", "community_id": made["id"], "is_local": True, "status": "active", "is_hidden": False, "relates_count": 1, "comments_count": 0, "created_at": now},
+                {"id": "b" + uuid.uuid4().hex, "title": "older but loved", "community_id": made["id"], "is_local": True, "status": "active", "is_hidden": False, "relates_count": 9, "comments_count": 0, "created_at": now - timedelta(days=3)},
+            ])
+            new = (await c.get(f"/api/communities/{made['id']}/dashboard", headers=owner)).json()["frikts"]
+            top = (await c.get(f"/api/communities/{made['id']}/dashboard?sort=top", headers=owner)).json()["frikts"]
+            return [f["title"] for f in new], [f["title"] for f in top]
+    new, top = run(go())
+    assert new[0] == "new but quiet" and top[0] == "older but loved"

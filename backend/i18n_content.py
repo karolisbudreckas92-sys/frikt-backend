@@ -91,6 +91,7 @@ ERRORS = {
         "Report not found": "Reporte no encontrado.",
         # Communities
         "Community not found": "Comunidad no encontrada.",
+        "Add the name to show on the community": "Añade el nombre que se mostrará en la comunidad.",
         "Not found": "No encontrado.",
         "This community doesn't need a request": "Esta comunidad no necesita solicitud.",
         "This person was removed from the community": "Esta persona fue expulsada de la comunidad.",

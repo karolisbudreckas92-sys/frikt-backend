@@ -284,7 +284,7 @@ export default function CommunityDetail() {
       <CommunityAvatar name={community?.name} avatarUrl={community?.avatar_url} size={84} />
       <Text style={styles.communityName}>{community?.name || t('community.detail.privateCommunity')}</Text>
       {community?.description ? <Text style={styles.lockedSubtitle}>{community.description}</Text> : null}
-      {community?.owner_name ? <Text style={styles.lockedSubtitle}>{t('community.access.createdBy', { name: community.owner_name })}</Text> : null}
+      {community?.creator_label ? <Text style={styles.lockedSubtitle}>{community.creator_label}</Text> : null}
       <Text style={styles.lockedSubtitle}>{t('community.detail.thisCommunityIsPrivateEnter')}</Text>
       <View style={styles.codeField}>
         <Ionicons name="lock-closed-outline" size={18} color={colors.secondary} />
@@ -338,7 +338,7 @@ export default function CommunityDetail() {
           <View style={styles.metaRow}>
             {isPrivate ? <Ionicons name="lock-closed-outline" size={15} color={colors.secondary} /> : null}
             <Text style={styles.communityStats}>
-              {t(visibilityKey(community?.visibility))} · {memberText}
+              {t(visibilityKey(community?.visibility))}{community?.creator_label ? ` · ${community.creator_label}` : ''} · {memberText}
               {community?.read_mode === 'owner' ? t('community.detail.suggestionBox') : ''}
             </Text>
           </View>

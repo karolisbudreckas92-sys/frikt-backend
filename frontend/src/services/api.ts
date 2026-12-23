@@ -880,9 +880,9 @@ class ApiService {
     return response.data;
   }
 
-  async getCommunityDashboard(communityId: string, days: number = 90, limit: number = 50, skip: number = 0) {
+  async getCommunityDashboard(communityId: string, days: number = 90, limit: number = 50, skip: number = 0, sort: 'new' | 'top' = 'new') {
     const response = await this.client.get(`/communities/${communityId}/dashboard`, {
-      params: { days, limit, skip },
+      params: { days, limit, skip, sort },
     });
     return response.data;
   }

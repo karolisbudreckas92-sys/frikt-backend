@@ -49,12 +49,13 @@ export default function CommunityDashboard() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [data, setData] = useState<any>(null);
   const [days, setDays] = useState(90);
+  const [sort, setSort] = useState<'new' | 'top'>('new');
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await api.getCommunityDashboard(id!, days, 50, 0);
+      const res = await api.getCommunityDashboard(id!, days, 50, 0, sort);
       setData(res);
     } catch (e: any) {
       showToast(t('community.dashboard.couldntLoadDashboardTryAgain'), true);
@@ -63,7 +64,7 @@ export default function CommunityDashboard() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [id, days, router]);
+  }, [id, days, sort, router]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -204,6 +205,16 @@ export default function CommunityDashboard() {
 
           {/* Recent frikts */}
           <Text style={styles.sectionTitle}>{t('community.dashboard.latestFrikts')}</Text>
+          <SegmentedControl
+            options={[
+              { value: 'new', label: t('community.detail.new') },
+              { value: 'top', label: t('community.detail.top') },
+            ]}
+            value={sort}
+            onChange={(v) => v && setSort(v as 'new' | 'top')}
+            style={{ marginBottom: 8 }}
+            testIDPrefix="dashboard-sort"
+          />
           {(data?.frikts || []).length === 0 ? (
             <Text style={styles.emptyText}>{t('community.dashboard.noRecentFrikts')}</Text>
           ) : (

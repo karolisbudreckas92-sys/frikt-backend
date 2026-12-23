@@ -72,6 +72,7 @@ export default function CommunityEdit() {
   const [accessCode, setAccessCode] = useState('');
   const [listed, setListed] = useState(false);
   const [showOwner, setShowOwner] = useState(false);
+  const [creatorLabel, setCreatorLabel] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [showQR, setShowQR] = useState(false);
@@ -92,6 +93,7 @@ export default function CommunityEdit() {
       setAccessCode(data.access_code || '');
       setListed(data.visibility === 'private' && !!data.listed);
       setShowOwner(!!data.show_owner);
+      setCreatorLabel(data.creator_label || '');
       setOwnerEmail(data.owner_email || '');
     } catch (e: any) {
       showToast(t('community.edit.couldntLoadCommunityTryAgain'), true);
@@ -170,7 +172,12 @@ export default function CommunityEdit() {
     }
     if (visibility !== community.visibility) payload.visibility = visibility;
     if (visibility === 'private' && listed !== (community.visibility === 'private' && !!community.listed)) payload.listed = listed;
+    if (showOwner && creatorLabel.trim().length < 2) {
+      showToast(t('community.privacy.creatorNameNeeded'), true);
+      return;
+    }
     if (showOwner !== !!community.show_owner) payload.show_owner = showOwner;
+    if (showOwner && creatorLabel.trim() !== (community.creator_label || '')) payload.creator_label = creatorLabel.trim();
     if (readMode !== (community.read_mode || 'everyone')) payload.read_mode = readMode;
     if (communityLanguage !== (normalizeLanguage(community.language) || 'en')) payload.language = communityLanguage;
     if (prompt.trim() !== (community.prompt || '')) payload.prompt = prompt.trim();
@@ -432,6 +439,22 @@ export default function CommunityEdit() {
                 </View>
                 <Switch value={showOwner} onValueChange={setShowOwner} data-testid="show-owner-switch" />
               </View>
+
+          {showOwner ? (
+                <>
+                  <Text style={styles.label}>{t('community.privacy.creatorName')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={creatorLabel}
+                    onChangeText={setCreatorLabel}
+                    placeholder={t('community.privacy.creatorNamePlaceholder')}
+                    placeholderTextColor={colors.secondary}
+                    maxLength={40}
+                    autoCorrect={false}
+                    data-testid="creator-label-input"
+                  />
+                </>
+              ) : null}
 
           <Text style={styles.label}>{t('community.edit.contactEmail')}</Text>
           <TextInput

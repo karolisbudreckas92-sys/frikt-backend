@@ -60,6 +60,7 @@ export default function CommunityCreate() {
   const [accessCode, setAccessCode] = useState('');
   const [listed, setListed] = useState(true);
   const [showOwner, setShowOwner] = useState(false);
+  const [creatorLabel, setCreatorLabel] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -92,6 +93,7 @@ export default function CommunityCreate() {
   const canSubmit =
     name.trim().length >= 3 &&
     name.trim().length <= 60 &&
+    (!showOwner || creatorLabel.trim().length >= 2) &&
     (!slugTouched || (slug.length >= 3 && slugStatus.available === true)) &&
     !isSubmitting;
 
@@ -107,6 +109,7 @@ export default function CommunityCreate() {
         language: communityLanguage,
         listed: visibility === 'private' ? listed : false,
         show_owner: showOwner,
+        creator_label: showOwner ? creatorLabel.trim() : undefined,
       };
       if (slugTouched) payload.slug = normalizeSlug(slug);
       if (visibility === 'private' && accessCode.trim()) {
@@ -246,6 +249,22 @@ export default function CommunityCreate() {
                 </View>
                 <Switch value={showOwner} onValueChange={setShowOwner} data-testid="show-owner-switch" />
               </View>
+
+              {showOwner ? (
+                <>
+                  <Text style={styles.label}>{t('community.privacy.creatorName')}</Text>
+                  <TextInput
+                    style={styles.input}
+                    value={creatorLabel}
+                    onChangeText={setCreatorLabel}
+                    placeholder={t('community.privacy.creatorNamePlaceholder')}
+                    placeholderTextColor={colors.secondary}
+                    maxLength={40}
+                    autoCorrect={false}
+                    data-testid="creator-label-input"
+                  />
+                </>
+              ) : null}
 
               <Text style={styles.label}>{t('community.languageField.label')}</Text>
               <SegmentedControl

@@ -28,15 +28,24 @@ export default function MyCommunities() {
   const { t } = useTranslation();
   const router = useRouter();
   const [communities, setCommunities] = useState<any[]>([]);
+  const [joined, setJoined] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const data = await api.getCommunitiesOwned();
-      setCommunities(Array.isArray(data) ? data : []);
+      const [data, mine] = await Promise.all([
+        api.getCommunitiesOwned(),
+        api.getCommunitiesMine().catch(() => []),
+      ]);
+      const owned = Array.isArray(data) ? data : [];
+      setCommunities(owned);
+      // The ones you are in but did not create (the Profile count includes both)
+      const ownedIds = new Set(owned.map((c: any) => c.id));
+      setJoined((Array.isArray(mine) ? mine : []).filter((c: any) => !ownedIds.has(c.id) && !c.is_owner));
     } catch (e) {
       setCommunities([]);
+      setJoined([]);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -49,7 +58,7 @@ export default function MyCommunities() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <ScreenHeader title={t('community.mine.communitiesIManage')} />
+      <ScreenHeader title={t('community.mine.myCommunitiesTitle')} />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -66,7 +75,7 @@ export default function MyCommunities() {
 
         {isLoading ? (
           <ActivityIndicator color={CORAL} style={{ marginTop: 24 }} />
-        ) : communities.length === 0 ? (
+        ) : communities.length === 0 && joined.length === 0 ? (
           <EmptyState title={t('community.mine.noCommunitiesYet')} message={t('community.mine.createOneToInviteYour')} />
         ) : (
           <>
@@ -102,6 +111,38 @@ export default function MyCommunities() {
                 </View>
               ))}
             </View>
+            {joined.length > 0 ? (
+              <>
+                <SectionHeader title={t('community.mine.joinedCommunities')} style={{ marginLeft: 4, marginTop: 16 }} />
+                <View style={styles.group}>
+                  {joined.map((c: any, i: number) => (
+                    <View key={c.id}>
+                      {i > 0 ? <View style={styles.separator} /> : null}
+                      <TouchableOpacity
+                        style={styles.row}
+                        onPress={() => router.push(`/community/${c.id}`)}
+                        activeOpacity={0.6}
+                        accessibilityRole="button"
+                        data-testid={`joined-community-${c.id}`}
+                      >
+                        {c.avatar_url ? (
+                          <Image source={{ uri: c.avatar_url }} style={styles.avatar} />
+                        ) : (
+                          <CommunityAvatar name={c.name} size={44} />
+                        )}
+                        <View style={styles.info}>
+                          <Text style={styles.name} numberOfLines={1}>{c.name}</Text>
+                          <Text style={styles.meta} numberOfLines={1}>
+                            {visibilityLabel(c.visibility)}{c.creator_label ? ` · ${c.creator_label}` : ''} · {t('counts.members', { count: c.member_count })}
+                          </Text>
+                        </View>
+                        <Ionicons name="chevron-forward" size={15} color={colors.secondary} />
+                      </TouchableOpacity>
+                    </View>
+                  ))}
+                </View>
+              </>
+            ) : null}
           </>
         )}
       </ScrollView>

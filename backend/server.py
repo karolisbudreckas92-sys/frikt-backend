@@ -826,6 +826,8 @@ class Community(BaseModel):
     listed: bool = False
     # Show "created by <name>" on the community. Off: nobody sees who made it.
     show_owner: bool = False
+    # The name shown when show_owner is on (a restaurant, a @handle...). Free text, not tied to the account.
+    creator_label: Optional[str] = None
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -6416,11 +6418,24 @@ def public_community(community: Optional[dict]) -> Optional[dict]:
     result["language"] = i18n.normalize_language(community.get("language"))
     result["listed"] = community_is_listed(community)
     result["show_owner"] = bool(community.get("show_owner"))
-    if not result["show_owner"]:
-        # Nobody sees who made it: not the name, and not the id either
-        result.pop("owner_user_id", None)
-        result.pop("owner_name", None)
+    # Nobody sees which account made it. The owner can choose to show a free-text name instead.
+    result.pop("owner_user_id", None)
+    result.pop("owner_name", None)
+    label = (community.get("creator_label") or "").strip()
+    if result["show_owner"] and label:
+        result["creator_label"] = label
+    else:
+        result.pop("creator_label", None)
     return result
+
+
+def clean_creator_label(raw: Optional[str]) -> Optional[str]:
+    """The free-text name shown on a community (restaurant, @handle). Checked like any public text."""
+    label = (raw or "").strip()
+    if not label:
+        return None
+    check_profanity(label)
+    return label
 
 
 def community_is_listed(community: dict) -> bool:
@@ -6447,6 +6462,7 @@ def owner_community(community: dict) -> dict:
         result["access_code"] = codes[0] if codes else None
         result["access_codes"] = codes
     result["owner_email"] = community.get("owner_email")
+    result["creator_label"] = community.get("creator_label")
     return result
 
 
@@ -6557,9 +6573,6 @@ async def community_stats(community: dict) -> dict:
     community["frikt_count"] = await db.problems.count_documents(
         {"community_id": community["id"], "is_local": True, "status": "active"}
     )
-    if community.get("show_owner") and community.get("owner_user_id"):
-        owner = await db.users.find_one({"id": community["owner_user_id"]}, {"_id": 0, "displayName": 1, "name": 1})
-        community["owner_name"] = (owner or {}).get("displayName") or (owner or {}).get("name")
     return community
 
 
@@ -6660,7 +6673,8 @@ class CommunityCreate(BaseModel):
     owner_email: Optional[EmailStr] = None  # contact email; defaults to the account email
     language: Optional[Language] = None  # defaults to the owner's language
     listed: Optional[bool] = None  # private only: appear in Explore
-    show_owner: Optional[bool] = None  # show who created it
+    show_owner: Optional[bool] = None  # show a name on the community
+    creator_label: Optional[str] = Field(None, max_length=40)  # that name (not tied to the account)
 
 
 class CommunityUpdate(BaseModel):
@@ -6675,6 +6689,7 @@ class CommunityUpdate(BaseModel):
     language: Optional[Language] = None
     listed: Optional[bool] = None
     show_owner: Optional[bool] = None
+    creator_label: Optional[str] = Field(None, max_length=40)
 
 
 class CommunityAccessRequest(BaseModel):
@@ -6887,7 +6902,10 @@ async def create_community(request: Request, data: CommunityCreate, user: dict =
         language=i18n.normalize_language(data.language or user.get("language")),
         listed=bool(data.listed) and visibility == "private",
         show_owner=bool(data.show_owner),
+        creator_label=clean_creator_label(data.creator_label),
     )
+    if community.show_owner and not community.creator_label:
+        raise HTTPException(status_code=400, detail="Add the name to show on the community")
     doc = community.dict()
     try:
         # insert a copy: the driver adds Mongo's _id to the dict it inserts
@@ -6969,6 +6987,10 @@ async def update_community(community_id: str, data: CommunityUpdate, user: dict 
         updates["listed"] = bool(data.listed)
     if data.show_owner is not None:
         updates["show_owner"] = bool(data.show_owner)
+    if data.creator_label is not None:
+        updates["creator_label"] = clean_creator_label(data.creator_label)
+    if updates.get("show_owner", community.get("show_owner")) and not updates.get("creator_label", community.get("creator_label")):
+        raise HTTPException(status_code=400, detail="Add the name to show on the community")
     if new_visibility != "private":
         updates["listed"] = False  # only private communities use it (public ones always appear)
     if data.owner_email is not None:
@@ -7136,7 +7158,7 @@ def top_words(titles: List[str], limit: int = 10) -> List[dict]:
 
 
 @api_router.get("/communities/{community_id}/dashboard")
-async def community_dashboard(community_id: str, days: int = 90, limit: int = 50, skip: int = 0,
+async def community_dashboard(community_id: str, days: int = 90, limit: int = 50, skip: int = 0, sort: str = "new",
                               user: dict = Depends(require_auth)):
     """Owner dashboard: what keeps repeating (top frikts, repeated words), this week vs last
     week, participants, frikts per day and the latest frikts."""
@@ -7189,6 +7211,9 @@ async def community_dashboard(community_id: str, days: int = 90, limit: int = 50
         for cid, n in sorted(cat_counts.items(), key=lambda x: -x[1])
     ]
     recent = sorted(all_frikts, key=lambda p: p.get("created_at") or datetime.min, reverse=True)
+    if sort == "top":
+        # Most related first (then most commented), newest first among equals
+        recent = sorted(recent, key=lambda p: (-(p.get("relates_count") or 0), -(p.get("comments_count") or 0)))
 
     return {
         "community": owner_community(await community_stats(community)),
