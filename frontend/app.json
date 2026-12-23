@@ -146,7 +146,15 @@
           "iosUrlScheme": "com.googleusercontent.apps.314003661539-e7bi0uub2j0dkn23ort5mftr1l2mae1n"
         }
       ],
-      "@bacons/apple-targets"
+      "@bacons/apple-targets",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "16.4"
+          }
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
