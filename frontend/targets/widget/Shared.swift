@@ -21,6 +21,7 @@ struct Joined: Decodable {
     let slug: String
     let name: String
     let locked: Bool
+    let token: String?   // read-only key for private communities (made by the app)
 }
 
 /// The communities the app saved for the widget (empty until the app has opened once).
@@ -35,10 +36,11 @@ func relateText(_ n: Int) -> String {
     spanish ? (n == 1 ? "1 persona más" : "\(n) personas más") : (n == 1 ? "1 person relates" : "\(n) people relate")
 }
 
-func fetchFrikts(_ path: String, completion: @escaping ([Frikt]?, Int) -> Void) {
+func fetchFrikts(_ path: String, token: String? = nil, completion: @escaping ([Frikt]?, Int) -> Void) {
     guard let url = URL(string: api + path) else { completion(nil, 0); return }
     var request = URLRequest(url: url)
     request.timeoutInterval = 15
+    if let token = token, !token.isEmpty { request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
     URLSession.shared.dataTask(with: request) { data, response, _ in
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         completion(data.flatMap { try? JSONDecoder().decode([Frikt].self, from: $0) }, status)

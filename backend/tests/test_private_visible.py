@@ -201,3 +201,32 @@ def test_dashboard_can_sort_by_top(server):
             return [f["title"] for f in new], [f["title"] for f in top]
     new, top = run(go())
     assert new[0] == "new but quiet" and top[0] == "older but loved"
+
+
+def test_widget_reads_a_private_community_only_with_its_own_key(server):
+    from datetime import datetime
+
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Wowner")
+            member = await signup(c, "Wmember")
+            stranger = await signup(c, "Wstranger")
+            made = (await c.post("/api/communities", headers=owner, json={"name": "Widget Club", "slug": slug(), "visibility": "private"})).json()
+            full = (await c.get(f"/api/communities/{made['id']}", headers=owner)).json()
+            await c.post("/api/communities/join", headers=member, json={"code": full["access_code"]})
+            await server.db.problems.insert_many([
+                {"id": "w" + uuid.uuid4().hex, "title": "loved", "community_id": made["id"], "is_local": True, "status": "active", "is_hidden": False, "relates_count": 7, "created_at": datetime.utcnow()},
+                {"id": "w" + uuid.uuid4().hex, "title": "quiet", "community_id": made["id"], "is_local": True, "status": "active", "is_hidden": False, "relates_count": 1, "created_at": datetime.utcnow()},
+            ])
+            ok = await c.post(f"/api/communities/{made['id']}/widget-token", headers=member)
+            no = await c.post(f"/api/communities/{made['id']}/widget-token", headers=stranger)
+            key = {"Authorization": f"Bearer {ok.json()['token']}"}
+            got = await c.get(f"/api/widget/communities/{made['id']}/frikts?sort=top", headers=key)
+            # the widget key is not a login: it opens nothing else
+            me = await c.get("/api/auth/me", headers=key)
+            none = await c.get(f"/api/widget/communities/{made['id']}/frikts")
+            return ok.status_code, no.status_code, got.status_code, [f["title"] for f in got.json()], me.status_code, none.status_code
+    ok, no, got, titles, me, none = run(go())
+    assert (ok, no, got) == (200, 403, 200)
+    assert titles == ["loved", "quiet"]
+    assert me == 401 and none == 401
