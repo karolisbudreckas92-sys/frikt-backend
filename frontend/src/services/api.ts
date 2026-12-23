@@ -909,6 +909,12 @@ class ApiService {
     return response.data;
   }
 
+  // A read-only key for the iPhone widget (private communities)
+  async getWidgetToken(communityId: string): Promise<string | null> {
+    const response = await this.client.post(`/communities/${communityId}/widget-token`);
+    return response.data?.token || null;
+  }
+
   async getAccessRequests(communityId: string) {
     const response = await this.client.get(`/communities/${communityId}/access-requests`);
     return response.data;

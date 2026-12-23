@@ -7157,6 +7157,56 @@ def top_words(titles: List[str], limit: int = 10) -> List[dict]:
     return [{"word": w, "count": c} for w, c in ranked[:limit]]
 
 
+WIDGET_TOKEN_EXPIRE_DAYS = 60
+
+
+@api_router.post("/communities/{community_id}/widget-token")
+async def community_widget_token(community_id: str, user: dict = Depends(require_auth)):
+    """A read-only key the iPhone widget uses to show the top frikts of a community the person is in.
+    It cannot be used to sign in or to do anything else, only to read this one community's list."""
+    community = await db.communities.find_one({"id": community_id}, {"_id": 0})
+    if not community:
+        raise HTTPException(status_code=404, detail="Community not found")
+    if not await user_has_community_access(user, community):
+        raise HTTPException(status_code=403, detail="Enter this community's access code first")
+    expire = datetime.utcnow() + timedelta(days=WIDGET_TOKEN_EXPIRE_DAYS)
+    # No "sub" claim on purpose: get_current_user would otherwise treat it as a login token
+    token = jwt.encode({"type": "widget", "cid": community_id, "uid": user["id"], "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    return {"token": token}
+
+
+@api_router.get("/widget/communities/{community_id}/frikts")
+@limiter.limit("240/hour")
+async def widget_community_frikts(community_id: str, request: Request, sort: str = "top", limit: int = 3,
+                                  credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """What the widget shows: the top (or newest) frikts of one community, with a widget key."""
+    if not credentials:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    try:
+        payload = jwt.decode(credentials.credentials, SECRET_KEY, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    if payload.get("type") != "widget" or payload.get("cid") != community_id:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    user = await db.users.find_one({"id": payload.get("uid")})
+    community = await db.communities.find_one({"id": community_id}, {"_id": 0})
+    if not user or user.get("status") == "banned" or not community:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+    # Access is checked every time: leaving the community or being removed stops the widget
+    if not await user_has_community_access(user, community):
+        raise HTTPException(status_code=403, detail="Enter this community's access code first")
+    if is_owner_only(community) and not is_community_owner(user, community):
+        return []  # suggestion box: only the owner reads it
+    limit = max(1, min(limit, 5))
+    query = {"community_id": community_id, "is_local": True, "is_hidden": False, "status": "active"}
+    shadowbanned = await get_shadowbanned_user_ids()
+    if shadowbanned:
+        query["user_id"] = {"$nin": shadowbanned}
+    order = [("relates_count", -1), ("created_at", -1)] if sort == "top" else [("created_at", -1)]
+    problems = await db.problems.find(query, {"_id": 0, "id": 1, "title": 1, "relates_count": 1}).sort(order).limit(limit).to_list(limit)
+    return [{"id": p["id"], "title": p["title"], "relates_count": p.get("relates_count", 0)} for p in problems]
+
+
 @api_router.get("/communities/{community_id}/dashboard")
 async def community_dashboard(community_id: str, days: int = 90, limit: int = 50, skip: int = 0, sort: str = "new",
                               user: dict = Depends(require_auth)):

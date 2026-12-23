@@ -50,13 +50,24 @@ struct CommunityProvider: AppIntentTimelineProvider {
         let all = joinedCommunities()
         let chosen = all.first(where: { $0.name == configuration.community }) ?? all.first
         guard let community = chosen else { return Timeline(entries: [entry(nil)], policy: .after(nextRefresh())) }
-        if community.locked {
-            let msg = spanish ? "Comunidad privada: ábrela en FRIKT" : "Private community: open it in FRIKT"
-            return Timeline(entries: [entry(community, message: msg)], policy: .after(nextRefresh()))
-        }
         let slug = community.slug.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? community.slug
+        var path = "/web/communities/\(slug)/frikts?sort=top&limit=3"
+        var token: String? = nil
+        if community.locked {
+            // Private community: use the read-only key the app made for it
+            guard let key = community.token, !key.isEmpty else {
+                let msg = spanish ? "Abre FRIKT para activar este widget" : "Open FRIKT to set up this widget"
+                return Timeline(entries: [entry(community, message: msg)], policy: .after(nextRefresh()))
+            }
+            token = key
+            path = "/widget/communities/\(community.id)/frikts?sort=top&limit=3"
+        }
         let result: ([Frikt]?, Int) = await withCheckedContinuation { cont in
-            fetchFrikts("/web/communities/\(slug)/frikts?sort=top&limit=3") { list, status in cont.resume(returning: (list, status)) }
+            fetchFrikts(path, token: token) { list, status in cont.resume(returning: (list, status)) }
+        }
+        if community.locked && (result.1 == 401 || result.1 == 403) {
+            let msg = spanish ? "Abre FRIKT para renovar el acceso" : "Open FRIKT to refresh access"
+            return Timeline(entries: [entry(community, message: msg)], policy: .after(nextRefresh()))
         }
         let empty = spanish ? "Aún no hay frikts. ¡Sé el primero!" : "No frikts yet. Be the first!"
         return Timeline(entries: [entry(community, frikts: result.0 ?? [], message: empty)], policy: .after(nextRefresh()))
