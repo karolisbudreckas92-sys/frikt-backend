@@ -21,7 +21,8 @@ import { markIntroSeen, setBrowsing } from '@/src/services/browse';
 import { useGoHome } from '@/src/hooks/useGoHome';
 import { Trans, useTranslation } from 'react-i18next';
 
-const { width } = Dimensions.get('window');
+// The app column is at most 640 wide (see _layout), so on an iPad the slides must not use the full window width
+const width = Math.min(Dimensions.get('window').width, 640);
 const CORAL = colors.coral;
 const BG = colors.bg;
 const DARK = colors.label;
