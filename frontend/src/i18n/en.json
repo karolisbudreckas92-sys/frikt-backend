@@ -677,7 +677,9 @@
       "noCommunitiesYet": "No communities yet",
       "createOneToInviteYour": "Create one to invite your people. You can make up to 10.",
       "yourCommunities": "Your Communities",
-      "manageName": "Manage {{name}}"
+      "manageName": "Manage {{name}}",
+      "joinedCommunities": "Communities you joined",
+      "myCommunitiesTitle": "My Communities"
     },
     "request": {
       "couldntSendTheRequestCheck": "Couldn't send the request. Check your connection and try again.",
@@ -711,8 +713,11 @@
     "privacy": {
       "listInExplore": "Show in Explore",
       "listInExploreHint": "Anyone will see the name and description; only people with the code get in.",
-      "showCreator": "Show who created the community",
-      "showCreatorHint": "Off: your name stays hidden. You still get access requests."
+      "showCreator": "Show a name on the community",
+      "showCreatorHint": "Off: nothing is shown about who runs it. On: write a name or @handle. It is not linked to your account.",
+      "creatorName": "Name to show",
+      "creatorNamePlaceholder": "Cafe Pelota or @pelota",
+      "creatorNameNeeded": "Write the name to show, at least 2 characters."
     },
     "access": {
       "requestAccess": "Request access",

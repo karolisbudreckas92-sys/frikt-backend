@@ -677,7 +677,9 @@
       "noCommunitiesYet": "Aún no hay comunidades",
       "createOneToInviteYour": "Crea una para invitar a tu gente. Puedes crear hasta 10.",
       "yourCommunities": "Tus comunidades",
-      "manageName": "Gestionar {{name}}"
+      "manageName": "Gestionar {{name}}",
+      "joinedCommunities": "Comunidades en las que estás",
+      "myCommunitiesTitle": "Mis comunidades"
     },
     "request": {
       "couldntSendTheRequestCheck": "No se pudo enviar la solicitud. Revisa tu conexión e inténtalo de nuevo.",
@@ -711,8 +713,11 @@
     "privacy": {
       "listInExplore": "Mostrar en Explorar",
       "listInExploreHint": "Cualquiera verá el nombre y la descripción; solo entra quien tenga el código.",
-      "showCreator": "Mostrar quién creó la comunidad",
-      "showCreatorHint": "Desactivado: tu nombre queda oculto. Sigues recibiendo las solicitudes de acceso."
+      "showCreator": "Mostrar un nombre en la comunidad",
+      "showCreatorHint": "Desactivado: no se muestra quién la gestiona. Activado: escribe un nombre o @usuario. No está ligado a tu cuenta.",
+      "creatorName": "Nombre a mostrar",
+      "creatorNamePlaceholder": "Café Pelota o @pelota",
+      "creatorNameNeeded": "Escribe el nombre a mostrar, de al menos 2 caracteres."
     },
     "access": {
       "requestAccess": "Pedir acceso",
