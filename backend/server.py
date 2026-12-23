@@ -7261,6 +7261,8 @@ async def get_community(community_id: str, user: dict = Depends(get_current_user
     
     # The owner (and admins) need the access code and contact email to manage it
     if community["is_owner"] or (user and user.get("role") == "admin"):
+        # Admins see the same screen as the owner (insights, members, edit, delete)
+        community["is_owner"] = True
         return owner_community(community)
     return public_community(community)
 

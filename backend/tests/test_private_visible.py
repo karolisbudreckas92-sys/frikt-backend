@@ -160,3 +160,21 @@ def test_public_communities_need_no_request(server):
             com = (await c.post("/api/communities", headers=owner, json={"name": "Open Door", "slug": slug(), "visibility": "public"})).json()
             assert (await c.post(f"/api/communities/{com['id']}/request-join", headers=other, json={})).status_code == 400
     run(go())
+
+
+def test_admin_sees_any_community_as_its_owner(server):
+    async def go():
+        async with client(server) as c:
+            owner = await signup(c, "Some Owner")
+            admin = (await c.post("/api/auth/register", json={"email": "admin-pv@example.com", "password": "Passw0rd!"})).json()
+            admin_h = {"Authorization": f"Bearer {admin['access_token']}"}
+            other = await signup(c, "Visitor3")
+            made = (await c.post("/api/communities", headers=owner, json={"name": "Admin View", "slug": slug(), "visibility": "private"})).json()
+            as_admin = (await c.get(f"/api/communities/{made['id']}", headers=admin_h)).json()
+            as_other = (await c.get(f"/api/communities/{made['id']}", headers=other)).json()
+            deleted = await c.delete(f"/api/communities/{made['id']}", headers=admin_h)
+            return as_admin, as_other, deleted.status_code
+    as_admin, as_other, deleted = run(go())
+    assert as_admin["is_owner"] is True and as_admin.get("access_code")
+    assert as_other["is_owner"] is False and "access_code" not in as_other
+    assert deleted == 200

@@ -1312,9 +1312,12 @@ export default function AdminPanel() {
         return (
           <View key={comm.id} style={[styles.card, { marginBottom: 8 }]}>
             {/* Collapsible header */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            {/* Tap the community: the same screen its owner sees (insights, members, edit, delete) */}
             <TouchableOpacity
-              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-              onPress={() => toggleExpandComm(comm.id)}
+              style={{ flex: 1 }}
+              onPress={() => router.push(`/community/${comm.id}`)}
+              accessibilityRole="button"
               data-testid={`comm-row-${comm.id}`}
             >
               <View style={{ flex: 1 }}>
@@ -1324,8 +1327,18 @@ export default function AdminPanel() {
                   {comm.pending_join_requests > 0 && ` | ${comm.pending_join_requests} pending`}
                 </Text>
               </View>
+            </TouchableOpacity>
+            {/* Admin tools (codes, export, requests, avatar) */}
+            <TouchableOpacity
+              onPress={() => toggleExpandComm(comm.id)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              style={{ paddingLeft: 12 }}
+              accessibilityRole="button"
+              data-testid={`comm-tools-${comm.id}`}
+            >
               <Ionicons name={isExpanded ? 'chevron-up' : 'chevron-down'} size={20} color={colors.textMuted} />
             </TouchableOpacity>
+            </View>
 
             {/* Expanded content */}
             {isExpanded && (
