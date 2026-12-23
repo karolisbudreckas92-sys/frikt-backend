@@ -4,29 +4,11 @@ import AppIntents
 
 // Widget 2: one of YOUR communities. Long-press the widget > Edit Widget to pick which one.
 
-struct CommunityEntity: AppEntity {
-    static var typeDisplayRepresentation = TypeDisplayRepresentation(name: "Community")
-    static var defaultQuery = CommunityQuery()
-
-    let id: String        // community id
-    let slug: String
-    let name: String
-    let locked: Bool
-
-    var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(name)") }
-
-    init(_ j: Joined) { id = j.id; slug = j.slug; name = j.name; locked = j.locked }
-}
-
-struct CommunityQuery: EntityQuery {
-    func entities(for identifiers: [String]) async throws -> [CommunityEntity] {
-        joinedCommunities().filter { identifiers.contains($0.id) }.map(CommunityEntity.init)
-    }
-    func suggestedEntities() async throws -> [CommunityEntity] {
-        joinedCommunities().map(CommunityEntity.init)
-    }
-    func defaultResult() async -> CommunityEntity? {
-        joinedCommunities().first.map(CommunityEntity.init)
+/// The names offered in "Edit Widget" (a plain list of strings: the simplest kind of picker).
+struct CommunityOptions: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        var seen = Set<String>()
+        return joinedCommunities().map { $0.name }.filter { seen.insert($0).inserted }
     }
 }
 
@@ -34,8 +16,8 @@ struct SelectCommunityIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Community"
     static var description = IntentDescription("Choose which of your communities to show.")
 
-    @Parameter(title: "Community")
-    var community: CommunityEntity?
+    @Parameter(title: "Community", optionsProvider: CommunityOptions())
+    var community: String?
 }
 
 struct CommunityEntry: TimelineEntry {
@@ -47,7 +29,7 @@ struct CommunityEntry: TimelineEntry {
 }
 
 struct CommunityProvider: AppIntentTimelineProvider {
-    private func entry(_ community: CommunityEntity?, frikts: [Frikt] = [], message: String? = nil) -> CommunityEntry {
+    private func entry(_ community: Joined?, frikts: [Frikt] = [], message: String? = nil) -> CommunityEntry {
         CommunityEntry(date: Date(), name: community?.name ?? "FRIKT", id: community?.id ?? "", frikts: frikts,
                        message: message ?? (spanish ? "Elige una comunidad: mantén pulsado el widget y toca Editar widget" : "Pick a community: press and hold the widget, then Edit Widget"))
     }
@@ -65,7 +47,8 @@ struct CommunityProvider: AppIntentTimelineProvider {
     }
 
     func timeline(for configuration: SelectCommunityIntent, in context: Context) async -> Timeline<CommunityEntry> {
-        let chosen = configuration.community ?? joinedCommunities().first.map(CommunityEntity.init)
+        let all = joinedCommunities()
+        let chosen = all.first(where: { $0.name == configuration.community }) ?? all.first
         guard let community = chosen else { return Timeline(entries: [entry(nil)], policy: .after(nextRefresh())) }
         if community.locked {
             let msg = spanish ? "Comunidad privada: ábrela en FRIKT" : "Private community: open it in FRIKT"
