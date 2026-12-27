@@ -420,6 +420,42 @@ MESSAGES = {
     "email.weekly.text_top": {"en": "Top frikts this week", "es": "Los Frikts más destacados de la semana"},
     "email.weekly.text": {"en": "{summary}. Open Frikt: {url}", "es": "{summary}. Abrir Frikt: {url}"},
 
+    # ===== frikt.com/start-here: a business creates a suggestion box from a flyer =====
+    "email.flyer.confirm.subject": {"en": "Confirm {name} on Frikt", "es": "Confirma {name} en Frikt"},
+    "email.flyer.confirm.title": {"en": "Your community is ready", "es": "Tu comunidad está lista"},
+    "email.flyer.confirm.heading": {"en": "{name} is ready", "es": "{name} ya está lista"},
+    "email.flyer.confirm.body": {
+        "en": "Your link and QR already work. Confirm your email so we can send you a weekly summary of what your customers say and create your free Frikt account.",
+        "es": "Tu enlace y tu QR ya funcionan. Confirma tu correo para que podamos enviarte cada semana un resumen de lo que dicen tus clientes y crear tu cuenta gratuita de Frikt.",
+    },
+    "email.flyer.confirm.button": {"en": "Confirm my email", "es": "Confirmar mi correo"},
+    "email.flyer.confirm.link": {"en": "Your link:", "es": "Tu enlace:"},
+    "email.flyer.confirm.poster": {"en": "Download or reprint your poster", "es": "Descargar o volver a imprimir tu cartel"},
+    "email.flyer.confirm.footer": {
+        "en": "You get this because {name} was created on frikt.com with this email. If it was not you, you can ignore this message.",
+        "es": "Recibes esto porque se creó {name} en frikt.com con este correo. Si no fuiste tú, puedes ignorar este mensaje.",
+    },
+    "email.flyer.confirm.text": {
+        "en": "{name} is ready. Confirm your email: {link}\nYour community: {url}\nYour poster: {poster}",
+        "es": "{name} ya está lista. Confirma tu correo: {link}\nTu comunidad: {url}\nTu cartel: {poster}",
+    },
+    "email.flyer.weekly.title": {"en": "What your customers said", "es": "Lo que dijeron tus clientes"},
+    "email.flyer.weekly.subject": {"en": "What your customers said this week at {name}", "es": "Lo que dijeron tus clientes esta semana en {name}"},
+    "email.flyer.weekly.heading.one": {"en": "{n} new message this week", "es": "{n} mensaje nuevo esta semana"},
+    "email.flyer.weekly.heading.other": {"en": "{n} new messages this week", "es": "{n} mensajes nuevos esta semana"},
+    "email.flyer.weekly.intro": {"en": "The ones other people related to most come first:", "es": "Primero, los que más gente comparte:"},
+    "email.flyer.weekly.relates.one": {"en": "{n} person relates", "es": "{n} persona dice «me pasa»"},
+    "email.flyer.weekly.relates.other": {"en": "{n} people relate", "es": "{n} personas dicen «me pasa»"},
+    "email.flyer.weekly.more": {
+        "en": "For more features, download the Frikt app and sign in with this email (tap \"Forgot password\" the first time).",
+        "es": "Para más funciones, descarga la app de Frikt e inicia sesión con este correo (la primera vez, toca «He olvidado mi contraseña»).",
+    },
+    "email.flyer.weekly.footer": {
+        "en": "You get this weekly because you created {name} on Frikt.",
+        "es": "Recibes esto cada semana porque creaste {name} en Frikt.",
+    },
+    "email.flyer.weekly.text": {"en": "{n} new this week at {name}. {url}", "es": "{n} nuevos esta semana en {name}. {url}"},
+
     # ===== Badges: how to earn them, and the texts of the badges made per category =====
     "badge.req.streak": {"en": "Maintain a {n}-day visit streak", "es": "Visita Frikt {n} días seguidos"},
     "badge.req.explorer": {"en": "Open {n} Frikts", "es": "Abre {n} Frikts"},
