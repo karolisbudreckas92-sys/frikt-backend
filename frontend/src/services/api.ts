@@ -955,6 +955,11 @@ class ApiService {
     return response.data;
   }
 
+  async getPosterLink(communityId: string): Promise<string> {
+    const response = await this.client.post(`/communities/${communityId}/poster-link`);
+    return response.data.url;
+  }
+
   async adminGetFlyerCommunities() {
     const response = await this.client.get('/admin/flyer-communities');
     return response.data;

@@ -12,6 +12,7 @@ import {
   Alert,
   Share,
   Switch,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams, useFocusEffect } from 'expo-router';
@@ -135,6 +136,15 @@ export default function CommunityEdit() {
     try {
       await Share.share({ message: publicUrl, url: publicUrl });
     } catch {}
+  };
+
+  const openPoster = async () => {
+    try {
+      const url = await api.getPosterLink(community.id);
+      await Linking.openURL(url);
+    } catch (err) {
+      showToast(errorText(err, t('community.edit.couldNotOpenPoster')), true);
+    }
   };
 
   const handleShareQR = async () => {
@@ -328,6 +338,14 @@ export default function CommunityEdit() {
               iconBg={iconColors.green}
               onPress={() => router.push(`/community-members/${community.id}`)}
               testID="members-btn"
+            />
+            <Row
+              title={t('community.edit.poster')}
+              subtitle={t('community.edit.posterHint')}
+              icon="print"
+              iconBg={iconColors.amber}
+              onPress={openPoster}
+              testID="poster-btn"
             />
           </Group>
 

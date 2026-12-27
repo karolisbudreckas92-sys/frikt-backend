@@ -213,3 +213,20 @@ def test_posting_from_a_poster_link_records_where_the_qr_was(server, outbox):
     s1, s2, rows = run(go())
     assert s1 == 200 and s2 == 200
     assert rows == [("Please add oat milk to the menu", None), ("The music is far too loud here", "bathroom")]
+
+
+def test_owner_opens_the_poster_page_from_the_app(server, outbox):
+    async def go():
+        async with client(server) as c:
+            email = f"own-{uuid.uuid4().hex[:6]}@example.com"
+            reg = (await c.post("/api/auth/register", json={"email": email, "password": "Passw0rd!"})).json()
+            h = {"Authorization": f"Bearer {reg['access_token']}"}
+            other = (await c.post("/api/auth/register", json={"email": f"x-{uuid.uuid4().hex[:6]}@example.com", "password": "Passw0rd!"})).json()
+            comm = (await c.post("/api/communities", json={"name": "My Gym", "visibility": "unlisted"}, headers=h)).json()
+            ok = await c.post(f"/api/communities/{comm['id']}/poster-link", headers=h)
+            nope = await c.post(f"/api/communities/{comm['id']}/poster-link", headers={"Authorization": f"Bearer {other['access_token']}"})
+            tok = ok.json()["url"].rsplit("/", 1)[1]
+            setup = await c.get(f"/api/web/start-here/setup/{tok}")
+            return ok.status_code, nope.status_code, setup.status_code, setup.json()
+    ok, nope, st, setup = run(go())
+    assert ok == 200 and nope == 403 and st == 200 and setup["confirmed"] is True and setup["name"] == "My Gym"

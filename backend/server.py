@@ -8677,7 +8677,8 @@ async def send_flyer_confirmation(community: dict) -> bool:
 
 async def flyer_community_from_token(token: str, purpose: str) -> dict:
     community_id = read_purpose_token(token, purpose)
-    community = await db.communities.find_one({"id": community_id, "created_via": "flyer"}, {"_id": 0}) if community_id else None
+    query = {"id": community_id} if purpose == "flyer_setup" else {"id": community_id, "created_via": "flyer"}
+    community = await db.communities.find_one(query, {"_id": 0}) if community_id else None
     if not community:
         raise HTTPException(status_code=400, detail="This link has expired. Ask for a new one.")
     return community
@@ -8740,8 +8741,9 @@ async def start_here_setup(token: str, request: Request):
     return {"id": community["id"], "name": community["name"], "slug": community["slug"],
             "url": f"{WEB_BASE_URL}/{community['slug']}", "prompt": community.get("prompt"),
             "kind": flyer.get("kind"), "business_type": flyer.get("business_type"),
-            "language": community.get("language"), "confirmed": bool(flyer.get("confirmed")),
-            "email": mask_email(community.get("owner_email") or ""), "print": flyer.get("print")}
+            "language": community.get("language"),
+            "confirmed": bool(flyer.get("confirmed")) or community.get("created_via") != "flyer",
+            "email": mask_email(community.get("owner_email") or "") if community.get("created_via") == "flyer" else "", "print": flyer.get("print")}
 
 
 @api_router.post("/web/start-here/setup/{token}/print")
@@ -8760,6 +8762,14 @@ async def start_here_print(token: str, data: FlyerPrintRequest, request: Request
         raise HTTPException(status_code=400, detail="Choose to print it yourself or ask us to print it")
     await db.communities.update_one({"id": community["id"]}, {"$set": {"flyer.print": printing}})
     return {"saved": True, "print": printing}
+
+
+@api_router.post("/communities/{community_id}/poster-link")
+@limiter.limit("60/hour")
+async def community_poster_link(community_id: str, request: Request, user: dict = Depends(require_auth)):
+    """The owner opens the poster page (frikt.com/start-here/ready/...) from the app."""
+    community = await get_owned_community_or_403(community_id, user)
+    return {"url": flyer_urls(community)["poster_url"]}
 
 
 @api_router.post("/web/start-here/setup/{token}/resend")
@@ -8868,7 +8878,7 @@ async def send_weekly_flyer_digests():
 @api_router.get("/admin/flyer-communities")
 async def admin_flyer_communities(admin: dict = Depends(require_admin)):
     """Communities made from the flyer page, newest first, with who to contact and print requests."""
-    items = await db.communities.find({"created_via": "flyer"}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    items = await db.communities.find({"$or": [{"created_via": "flyer"}, {"flyer.print.choice": "print"}]}, {"_id": 0}).sort("created_at", -1).to_list(500)
     result = []
     for c in items:
         flyer = c.get("flyer") or {}
@@ -8876,7 +8886,7 @@ async def admin_flyer_communities(admin: dict = Depends(require_admin)):
             "id": c["id"], "name": c["name"], "slug": c["slug"], "email": c.get("owner_email"),
             "created_at": c.get("created_at"), "campaign": flyer.get("campaign"),
             "business_type": flyer.get("business_type"), "kind": flyer.get("kind"),
-            "confirmed": bool(flyer.get("confirmed")), "weekly_email": flyer.get("weekly_email") is not False,
+            "confirmed": bool(flyer.get("confirmed")) or c.get("created_via") != "flyer", "weekly_email": flyer.get("weekly_email") is not False,
             "print": flyer.get("print"),
             "frikt_count": await db.problems.count_documents({"community_id": c["id"], "is_local": True, "status": "active"}),
             # Where the QR was when someone wrote (from the ?s= in the poster's link)
@@ -8888,7 +8898,7 @@ async def admin_flyer_communities(admin: dict = Depends(require_admin)):
 @api_router.post("/admin/flyer-communities/{community_id}/printed")
 async def admin_flyer_mark_printed(community_id: str, admin: dict = Depends(require_admin)):
     """Mark a print request as sent."""
-    result = await db.communities.update_one({"id": community_id, "created_via": "flyer", "flyer.print.choice": "print"},
+    result = await db.communities.update_one({"id": community_id, "flyer.print.choice": "print"},
                                              {"$set": {"flyer.print.status": "sent", "flyer.print.sent_at": datetime.utcnow()}})
     if result.matched_count == 0:
         raise HTTPException(status_code=404, detail="Print request not found")
