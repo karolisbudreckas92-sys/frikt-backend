@@ -8761,6 +8761,22 @@ async def start_here_print(token: str, data: FlyerPrintRequest, request: Request
     else:
         raise HTTPException(status_code=400, detail="Choose to print it yourself or ask us to print it")
     await db.communities.update_one({"id": community["id"]}, {"$set": {"flyer.print": printing}})
+    if data.choice == "print":
+        # Tell the admin: someone wants the poster and stickers posted to them
+        try:
+            if ADMIN_ALERT_EMAIL:
+                rows = [("Community", community["name"]), ("Link", f"{WEB_BASE_URL}/{community['slug']}"),
+                        ("Owner email", community.get("owner_email") or "(account owner)"),
+                        ("Campaign", (community.get("flyer") or {}).get("campaign") or "-"),
+                        ("Name", printing["name"]), ("Address", ", ".join(x for x in (printing["line1"], printing.get("line2")) if x)),
+                        ("City", printing["city"]), ("Postcode", printing["postcode"]), ("Country", printing["country"]),
+                        ("Phone", printing.get("phone") or "-")]
+                body = "".join(f"<p style='margin:0 0 6px'><strong>{k}:</strong> {html_escape(str(v))}</p>" for k, v in rows)
+                await send_email(ADMIN_ALERT_EMAIL, f"[FRIKT] Print request: {community['name']}",
+                                 f"<h3>New print request</h3>{body}<p>Mark it as sent in the admin panel (Communities) once posted.</p>",
+                                 "New print request\n" + "\n".join(f"{k}: {v}" for k, v in rows))
+        except Exception as e:
+            logger.error(f"Print request email failed: {e}")
     return {"saved": True, "print": printing}
 
 

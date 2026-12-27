@@ -140,7 +140,8 @@ def test_consent_honeypot_and_bad_tokens(server, outbox):
     assert no_consent == 400 and bot == 200 and bot_id == "" and bad == 400
 
 
-def test_print_request_and_setup_page(server, outbox):
+def test_print_request_and_setup_page(server, outbox, monkeypatch):
+    monkeypatch.setattr(server, "ADMIN_ALERT_EMAIL", "alerts@example.com")
     async def go():
         async with client(server) as c:
             made = (await c.post("/api/web/start-here/communities", json=form())).json()
@@ -153,6 +154,7 @@ def test_print_request_and_setup_page(server, outbox):
             return setup, missing.status_code, ok.status_code, after
     setup, missing, ok, after = run(go())
     assert setup["confirmed"] is False and setup["email"].endswith("@example.com") and "*" in setup["email"]
+    assert any("Print request" in m["subject"] for m in outbox) or not server.ADMIN_ALERT_EMAIL
     assert missing == 400 and ok == 200 and after["print"]["status"] == "requested" and after["print"]["city"] == "Melbourne"
 
 
