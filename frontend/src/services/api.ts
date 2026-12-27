@@ -955,6 +955,16 @@ class ApiService {
     return response.data;
   }
 
+  async adminGetFlyerCommunities() {
+    const response = await this.client.get('/admin/flyer-communities');
+    return response.data;
+  }
+
+  async adminMarkFlyerPrinted(communityId: string) {
+    const response = await this.client.post(`/admin/flyer-communities/${communityId}/printed`);
+    return response.data;
+  }
+
   async adminGetCommunityRequests() {
     const response = await this.client.get('/admin/community-requests');
     return response.data;

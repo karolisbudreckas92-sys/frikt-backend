@@ -7616,6 +7616,8 @@ def web_frikt(problem: dict, guest: Optional[dict], related_ids: set) -> dict:
 
 class WebFriktCreate(BaseModel):
     title: str = Field(..., min_length=10, max_length=200)
+    # Where the QR was: flyer posters add ?s=table|counter|bathroom to the link
+    placement: Optional[str] = Field(None, max_length=12)
 
 
 class WebUnlockRequest(BaseModel):
@@ -7761,6 +7763,8 @@ async def web_create_frikt(slug: str, data: WebFriktCreate, request: Request,
     )
     problem_dict = problem.dict()
     problem_dict["signal_score"] = calculate_signal_score(problem_dict)
+    if data.placement in FLYER_PLACEMENTS:
+        problem_dict["placement"] = data.placement
     await db.problems.insert_one(problem_dict)
 
     asyncio.create_task(
@@ -8616,6 +8620,7 @@ async def engagement_loop():
 
 FLYER_BUSINESS_TYPES = ("cafe", "restaurant", "gym", "shop", "other")
 FLYER_KINDS = ("suggestion_box", "open")
+FLYER_PLACEMENTS = ("table", "counter", "bathroom")
 FLYER_SETUP_DAYS = 14
 FLYER_DEFAULT_PROMPT = {"en": "What can we do better?", "es": "¿Qué podemos mejorar?"}
 
@@ -8874,6 +8879,8 @@ async def admin_flyer_communities(admin: dict = Depends(require_admin)):
             "confirmed": bool(flyer.get("confirmed")), "weekly_email": flyer.get("weekly_email") is not False,
             "print": flyer.get("print"),
             "frikt_count": await db.problems.count_documents({"community_id": c["id"], "is_local": True, "status": "active"}),
+            # Where the QR was when someone wrote (from the ?s= in the poster's link)
+            "placements": {p: await db.problems.count_documents({"community_id": c["id"], "placement": p}) for p in FLYER_PLACEMENTS},
         })
     return {"communities": result, "total": len(result)}
 

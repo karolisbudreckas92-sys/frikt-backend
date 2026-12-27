@@ -91,6 +91,7 @@ export default function AdminPanel() {
   const [commRequests, setCommRequests] = useState<any[]>([]);
   const [commList, setCommList] = useState<any[]>([]);
   const [commTotal, setCommTotal] = useState(0);
+  const [flyerComms, setFlyerComms] = useState<any[]>([]);
   const [commSearch, setCommSearch] = useState('');
   const [expandedComm, setExpandedComm] = useState<string | null>(null);
   const [commJoinReqs, setCommJoinReqs] = useState<Record<string, any[]>>({});
@@ -184,10 +185,12 @@ export default function AdminPanel() {
           setAuditLogs(auditData.logs || []);
           break;
         case 'communities':
-          const [commReqs, commListData] = await Promise.all([
+          const [commReqs, commListData, flyerData] = await Promise.all([
             api.adminGetCommunityRequests(),
-            api.adminGetCommunities(commSearch || undefined)
+            api.adminGetCommunities(commSearch || undefined),
+            api.adminGetFlyerCommunities().catch(() => ({ communities: [] })),
           ]);
+          setFlyerComms(flyerData.communities || []);
           setCommRequests(commReqs || []);
           setCommList(commListData.communities || []);
           setCommTotal(commListData.total || 0);
@@ -1239,6 +1242,45 @@ export default function AdminPanel() {
                 <Text style={{ color: colors.textMuted, fontSize: 13 }}>Dismiss</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        ))
+      )}
+
+      {/* Boxes made from the flyer page (frikt.com/start-here) */}
+      <Text style={styles.sectionTitle}>Flyer communities ({flyerComms.length})</Text>
+      {flyerComms.length === 0 ? (
+        <Text style={{ color: colors.textMuted, paddingHorizontal: 16, marginBottom: 16 }}>None yet</Text>
+      ) : (
+        flyerComms.map((f) => (
+          <View key={f.id} style={[styles.card, { marginBottom: 8 }]}>
+            <TouchableOpacity onPress={() => router.push(`/community/${f.id}`)} accessibilityRole="button">
+              <Text style={{ fontSize: 15, color: colors.text }}>{f.name}</Text>
+              <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 2 }}>
+                {f.email} · {f.business_type} · {f.kind === 'suggestion_box' ? 'suggestion box' : 'open'}
+              </Text>
+              <Text style={{ fontSize: 13, color: colors.textMuted, marginTop: 2 }}>
+                {f.confirmed ? 'Email confirmed' : 'Email NOT confirmed'} · {f.frikt_count} frikts
+                {f.campaign ? ` · ${f.campaign}` : ''}
+                {f.placements && (f.placements.table || f.placements.counter || f.placements.bathroom)
+                  ? ` · table ${f.placements.table}, counter ${f.placements.counter}, bathroom ${f.placements.bathroom}` : ''}
+              </Text>
+            </TouchableOpacity>
+            {f.print && f.print.choice === 'print' ? (
+              <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border }}>
+                <Text style={{ fontSize: 13, color: colors.text }}>
+                  Print request ({f.print.status}): {f.print.name}, {f.print.line1}{f.print.line2 ? `, ${f.print.line2}` : ''}, {f.print.city} {f.print.postcode}, {f.print.country}{f.print.phone ? ` · ${f.print.phone}` : ''}
+                </Text>
+                {f.print.status !== 'sent' ? (
+                  <TouchableOpacity
+                    style={{ marginTop: 6 }}
+                    onPress={async () => { try { await api.adminMarkFlyerPrinted(f.id); showToast('Marked as sent'); loadData(true); } catch (e) { showToast("Couldn't update", true); } }}
+                    accessibilityRole="button"
+                  >
+                    <Text style={{ fontSize: 14, color: CORAL, fontWeight: '600' }}>Mark as sent</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
           </View>
         ))
       )}

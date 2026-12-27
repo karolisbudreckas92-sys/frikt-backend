@@ -200,3 +200,16 @@ def test_unsubscribe_and_reserved_names(server, outbox):
             return made["slug"], res.status_code, comm["flyer"]["weekly_email"]
     slug_, status, weekly = run(go())
     assert slug_ != "start-here" and status == 200 and weekly is False
+
+
+def test_posting_from_a_poster_link_records_where_the_qr_was(server, outbox):
+    async def go():
+        async with client(server) as c:
+            made = (await c.post("/api/web/start-here/communities", json=form())).json()
+            r1 = await c.post(f"/api/web/communities/{made['slug']}/frikts", json={"title": "The music is far too loud here", "placement": "bathroom"})
+            r2 = await c.post(f"/api/web/communities/{made['slug']}/frikts", json={"title": "Please add oat milk to the menu", "placement": "nonsense"})
+            doc = await server.db.problems.find({"community_id": made["id"]}).to_list(10)
+            return r1.status_code, r2.status_code, sorted((p["title"], p.get("placement")) for p in doc)
+    s1, s2, rows = run(go())
+    assert s1 == 200 and s2 == 200
+    assert rows == [("Please add oat milk to the menu", None), ("The music is far too loud here", "bathroom")]
