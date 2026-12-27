@@ -91,6 +91,12 @@ ERRORS = {
         "Report not found": "Reporte no encontrado.",
         # Communities
         "Community not found": "Comunidad no encontrada.",
+        "Choose to print it yourself or ask us to print it": "Elige si lo imprimes tú o si quieres que lo imprimamos nosotros.",
+        "Please accept that we create a free account with this email": "Acepta que creemos una cuenta gratuita con este correo.",
+        "Please fill in the delivery address": "Rellena la dirección de entrega.",
+        "Print request not found": "No se encontró la petición de impresión.",
+        "This link has expired. Ask for a new one.": "Este enlace ha caducado. Pide uno nuevo.",
+        "Too many requests. Please try again in a moment.": "Demasiadas peticiones. Inténtalo de nuevo en un momento.",
         "Add the name to show on the community": "Añade el nombre que se mostrará en la comunidad.",
         "Not found": "No encontrado.",
         "This community doesn't need a request": "Esta comunidad no necesita solicitud.",

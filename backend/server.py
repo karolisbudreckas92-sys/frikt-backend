@@ -828,6 +828,10 @@ class Community(BaseModel):
     show_owner: bool = False
     # The name shown when show_owner is on (a restaurant, a @handle...). Free text, not tied to the account.
     creator_label: Optional[str] = None
+    # Made from frikt.com/start-here (a business with a flyer): who, when and the print request.
+    # Never sent to the apps (see COMMUNITY_SECRET_FIELDS).
+    created_via: Optional[str] = None
+    flyer: Optional[dict] = None
 
 class CommunityMember(BaseModel):
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
@@ -6323,12 +6327,12 @@ async def delete_feedback(feedback_id: str, admin: dict = Depends(require_admin)
 COMMUNITY_VISIBILITIES = ("public", "unlisted", "private")
 
 # Never returned to regular users (owners get the access code via owner_community()).
-COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email", "blocked_user_ids", "invite_key")
+COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "owner_email", "blocked_user_ids", "invite_key", "flyer")
 
 # Slugs that would collide with frikt.com pages or are otherwise confusing.
 RESERVED_SLUGS = {
     # current frikt.com (Lovable) pages
-    "letitgo", "privacy", "terms", "vision", "f", "notify", "claim", "email",
+    "letitgo", "privacy", "terms", "vision", "f", "notify", "claim", "email", "start-here", "create-comm",
     # likely future pages / infrastructure
     "api", "app", "www", "admin", "administrator", "login", "logout", "signin", "signup",
     "register", "account", "settings", "profile", "dashboard", "about", "help", "support",
@@ -8591,7 +8595,7 @@ async def engagement_loop():
     reminders and the weekly email for accounts."""
     while True:
         await asyncio.sleep(1800)
-        for job in (send_guest_digests, send_weekly_owner_summaries, send_day_one_reminders, send_weekly_user_digests):
+        for job in (send_guest_digests, send_weekly_owner_summaries, send_day_one_reminders, send_weekly_user_digests, send_weekly_flyer_digests):
             try:
                 await job()
             except Exception as e:
@@ -8600,6 +8604,288 @@ async def engagement_loop():
             await db.email_log.delete_many({"at": {"$lt": datetime.utcnow() - timedelta(days=30)}})
         except Exception:
             pass
+
+
+# ===================== FLYER SUGGESTION BOXES (frikt.com/start-here) =====================
+#
+# A business scans a flyer, fills in a short form and gets a community at once (no account).
+# The community works right away. When the owner confirms the email, a free account is
+# created with that email (random password: they use "forgot password" to sign in) and
+# becomes the owner. The weekly summary only goes to confirmed emails. Until then an admin
+# manages the community.
+
+FLYER_BUSINESS_TYPES = ("cafe", "restaurant", "gym", "shop", "other")
+FLYER_KINDS = ("suggestion_box", "open")
+FLYER_SETUP_DAYS = 14
+FLYER_DEFAULT_PROMPT = {"en": "What can we do better?", "es": "¿Qué podemos mejorar?"}
+
+
+class FlyerCommunityCreate(BaseModel):
+    name: str = Field(..., min_length=3, max_length=60)
+    business_type: str = "other"
+    kind: str = "suggestion_box"
+    prompt: Optional[str] = Field(None, max_length=90)
+    email: EmailStr
+    language: Optional[Language] = None
+    campaign: Optional[str] = Field(None, max_length=40)
+    consent: bool = False
+    website: Optional[str] = Field(None, max_length=200)  # honeypot: people leave it empty
+
+
+class FlyerPrintRequest(BaseModel):
+    choice: str  # "self" or "print"
+    name: Optional[str] = Field(None, max_length=80)
+    line1: Optional[str] = Field(None, max_length=120)
+    line2: Optional[str] = Field(None, max_length=120)
+    city: Optional[str] = Field(None, max_length=80)
+    postcode: Optional[str] = Field(None, max_length=20)
+    country: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=30)
+
+
+def flyer_urls(community: dict) -> dict:
+    setup = create_purpose_token(community["id"], "flyer_setup", days=FLYER_SETUP_DAYS)
+    return {"setup_token": setup, "url": f"{WEB_BASE_URL}/{community['slug']}",
+            "poster_url": f"{WEB_BASE_URL}/start-here/ready/{setup}"}
+
+
+async def send_flyer_confirmation(community: dict) -> bool:
+    flyer = community.get("flyer") or {}
+    email = community.get("owner_email")
+    if not email:
+        return False
+    lang = i18n.normalize_language(community.get("language"))
+    urls = flyer_urls(community)
+    link = f"{WEB_BASE_URL}/start-here/confirm/{create_purpose_token(community['id'], 'flyer_confirm', days=FLYER_SETUP_DAYS)}"
+    name = community["name"]
+    html = email_layout(i18n.t("email.flyer.confirm.title", lang), f"""
+<h1 style="font-size:22px;margin:0 0 10px">{i18n.t("email.flyer.confirm.heading", lang, name=html_escape(name))}</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 20px">{i18n.t("email.flyer.confirm.body", lang)}</p>
+{email_button(link, i18n.t("email.flyer.confirm.button", lang))}
+<p style="line-height:1.6;color:#5F5A55;margin:22px 0 4px">{i18n.t("email.flyer.confirm.link", lang)}
+<a href="{html_escape(urls["url"])}" style="color:#D24E2B">{html_escape(urls["url"])}</a></p>
+<p style="margin:0"><a href="{html_escape(urls["poster_url"])}" style="color:#D24E2B">{i18n.t("email.flyer.confirm.poster", lang)}</a></p>""",
+        i18n.t("email.flyer.confirm.footer", lang, name=html_escape(name)))
+    return await send_email(email, i18n.t("email.flyer.confirm.subject", lang, name=name), html,
+                            i18n.t("email.flyer.confirm.text", lang, name=name, link=link, url=urls["url"], poster=urls["poster_url"]))
+
+
+async def flyer_community_from_token(token: str, purpose: str) -> dict:
+    community_id = read_purpose_token(token, purpose)
+    community = await db.communities.find_one({"id": community_id, "created_via": "flyer"}, {"_id": 0}) if community_id else None
+    if not community:
+        raise HTTPException(status_code=400, detail="This link has expired. Ask for a new one.")
+    return community
+
+
+@api_router.post("/web/start-here/communities")
+@limiter.limit("8/hour;30/day")
+async def start_here_create(data: FlyerCommunityCreate, request: Request):
+    """Create a community from the flyer page. Works at once; the email is confirmed afterwards."""
+    if data.website:
+        return {"id": "", "slug": "", "name": data.name, "url": "", "setup_token": "", "poster_url": "", "email_sent": False}  # a bot
+    if not data.consent:
+        raise HTTPException(status_code=400, detail="Please accept that we create a free account with this email")
+    name = data.name.strip()
+    check_profanity(name)
+    business_type = data.business_type if data.business_type in FLYER_BUSINESS_TYPES else "other"
+    kind = data.kind if data.kind in FLYER_KINDS else "suggestion_box"
+    lang = i18n.normalize_language(data.language or i18n.current_language())
+    prompt = (data.prompt or "").strip() or FLYER_DEFAULT_PROMPT[lang]
+    check_profanity(prompt)
+    email = data.email.lower().strip()
+    # One person should not fill the page with communities
+    recent = await db.communities.count_documents({"created_via": "flyer", "owner_email": email,
+                                                   "created_at": {"$gte": datetime.utcnow() - timedelta(days=1)}})
+    if recent >= 5:
+        raise HTTPException(status_code=429, detail="Too many requests. Please try again in a moment.")
+    slug = await unique_slug_from(name)
+    code = "INT_" + secrets.token_hex(12).upper()
+    campaign = re.sub(r"[^A-Za-z0-9_-]", "", (data.campaign or ""))[:40] or None
+    community = Community(
+        name=name, active_code=code, access_codes=[], moderator_email=email, slug=slug,
+        visibility="unlisted", owner_user_id=None, owner_email=email,
+        read_mode="owner" if kind == "suggestion_box" else "everyone", prompt=prompt, language=lang,
+        listed=False, created_via="flyer",
+        flyer={"campaign": campaign, "business_type": business_type, "kind": kind, "confirmed": False,
+               "weekly_email": True, "last_digest_at": None, "print": None},
+    )
+    doc = community.dict()
+    try:
+        await db.communities.insert_one(dict(doc))
+    except Exception:
+        raise HTTPException(status_code=409, detail="This link is already taken")
+    logger.info(f"Flyer community created: {slug} ({business_type}, {kind}, campaign={campaign})")
+    sent = False
+    try:
+        sent = await send_flyer_confirmation(doc)
+    except Exception as e:
+        logger.error(f"Flyer confirmation email failed: {e}")
+    urls = flyer_urls(doc)
+    return {"id": doc["id"], "slug": slug, "name": name, "url": urls["url"], "setup_token": urls["setup_token"],
+            "poster_url": urls["poster_url"], "email_sent": sent}
+
+
+@api_router.get("/web/start-here/setup/{token}")
+@limiter.limit("120/hour")
+async def start_here_setup(token: str, request: Request):
+    """What the "ready" page needs: the community, whether the email is confirmed, the print choice."""
+    community = await flyer_community_from_token(token, "flyer_setup")
+    flyer = community.get("flyer") or {}
+    return {"id": community["id"], "name": community["name"], "slug": community["slug"],
+            "url": f"{WEB_BASE_URL}/{community['slug']}", "prompt": community.get("prompt"),
+            "kind": flyer.get("kind"), "business_type": flyer.get("business_type"),
+            "language": community.get("language"), "confirmed": bool(flyer.get("confirmed")),
+            "email": mask_email(community.get("owner_email") or ""), "print": flyer.get("print")}
+
+
+@api_router.post("/web/start-here/setup/{token}/print")
+@limiter.limit("30/hour")
+async def start_here_print(token: str, data: FlyerPrintRequest, request: Request):
+    community = await flyer_community_from_token(token, "flyer_setup")
+    if data.choice == "self":
+        printing = {"choice": "self", "at": datetime.utcnow()}
+    elif data.choice == "print":
+        required = {"name": data.name, "line1": data.line1, "city": data.city, "postcode": data.postcode, "country": data.country}
+        if not all((v or "").strip() for v in required.values()):
+            raise HTTPException(status_code=400, detail="Please fill in the delivery address")
+        printing = {"choice": "print", "status": "requested", "at": datetime.utcnow(),
+                    **{k: (v or "").strip() for k, v in data.dict(exclude={"choice"}).items()}}
+    else:
+        raise HTTPException(status_code=400, detail="Choose to print it yourself or ask us to print it")
+    await db.communities.update_one({"id": community["id"]}, {"$set": {"flyer.print": printing}})
+    return {"saved": True, "print": printing}
+
+
+@api_router.post("/web/start-here/setup/{token}/resend")
+@limiter.limit("20/hour")
+async def start_here_resend(token: str, request: Request):
+    community = await flyer_community_from_token(token, "flyer_setup")
+    check_person_limit(community["id"], "flyer_resend", (3, 3600))
+    if (community.get("flyer") or {}).get("confirmed"):
+        return {"sent": False, "already_confirmed": True}
+    return {"sent": await send_flyer_confirmation(community), "already_confirmed": False}
+
+
+@api_router.post("/web/start-here/confirm")
+@limiter.limit("60/hour")
+async def start_here_confirm(data: WebTokenRequest, request: Request):
+    """The owner clicked the link in the email: create their account (random password) and
+    make them the owner. If an account with that email exists, the community joins it."""
+    community = await flyer_community_from_token(data.token, "flyer_confirm")
+    email = (community.get("owner_email") or "").lower().strip()
+    flyer = community.get("flyer") or {}
+    user = await db.users.find_one({"email": email})
+    created = False
+    if not user:
+        lang = i18n.normalize_language(community.get("language"))
+        nickname = await generate_guest_name()
+        role = "admin" if email in ADMIN_EMAILS else "user"
+        new_user = User(email=email, name=nickname, role=role, language=lang)
+        user = new_user.dict()
+        # Nobody knows this password: the person signs in with "Forgot password" (or Apple / Google)
+        user["password_hash"] = hash_password(secrets.token_urlsafe(24))
+        user["displayName"] = nickname
+        user["normalizedDisplayName"] = nickname.lower()
+        user["generated_name"] = nickname
+        user["registered_at"] = user["created_at"]
+        user["created_via"] = "flyer"
+        await db.users.insert_one(dict(user))
+        created = True
+    already = bool(flyer.get("confirmed"))
+    if not already or not community.get("owner_user_id"):
+        await db.communities.update_one({"id": community["id"]}, {"$set": {
+            "owner_user_id": user["id"], "flyer.confirmed": True, "flyer.confirmed_at": datetime.utcnow()}})
+        await add_community_access(user["id"], community["id"])
+    return {"confirmed": True, "already": already, "account_created": created, "name": community["name"],
+            "slug": community["slug"], "email": mask_email(email)}
+
+
+@api_router.post("/web/start-here/unsubscribe")
+@limiter.limit("60/hour")
+async def start_here_unsubscribe(data: WebTokenRequest, request: Request):
+    community_id = read_purpose_token(data.token, "flyer_unsub")
+    if not community_id:
+        raise HTTPException(status_code=400, detail="Invalid link")
+    await db.communities.update_one({"id": community_id, "created_via": "flyer"}, {"$set": {"flyer.weekly_email": False}})
+    return {"unsubscribed": True}
+
+
+async def send_weekly_flyer_digests():
+    """Monday morning (Melbourne): what was posted in each flyer community since the last email,
+    only to confirmed owners and only when there is something new."""
+    if not email_enabled():
+        return
+    from zoneinfo import ZoneInfo
+    local = datetime.now(ZoneInfo("Australia/Melbourne"))
+    if local.weekday() != 0 or not (8 <= local.hour < 18):
+        return
+    now = datetime.utcnow()
+    cutoff = now - timedelta(days=6)
+    communities = await db.communities.find(
+        {"created_via": "flyer", "flyer.confirmed": True, "flyer.weekly_email": {"$ne": False},
+         "$or": [{"flyer.last_digest_at": None}, {"flyer.last_digest_at": {"$lt": cutoff}}]}, {"_id": 0}).to_list(500)
+    for c in communities:
+        try:
+            flyer = c.get("flyer") or {}
+            since = flyer.get("last_digest_at") or flyer.get("confirmed_at") or c.get("created_at") or cutoff
+            query = {"community_id": c["id"], "is_local": True, "is_hidden": False, "status": "active", "created_at": {"$gt": since}}
+            shadowbanned = await get_shadowbanned_user_ids()
+            if shadowbanned:
+                query["user_id"] = {"$nin": shadowbanned}
+            new_count = await db.problems.count_documents(query)
+            if new_count == 0:
+                continue
+            top = await db.problems.find(query, {"_id": 0, "title": 1, "relates_count": 1}).sort(
+                [("relates_count", -1), ("created_at", -1)]).limit(5).to_list(5)
+            lang = i18n.normalize_language(c.get("language"))
+            items = "".join(
+                f'<p style="margin:0 0 12px;line-height:1.5"><strong>{html_escape(p["title"])}</strong>'
+                f'<br><span style="color:#8F8A84;font-size:13px">{i18n.t_n("email.flyer.weekly.relates", p.get("relates_count") or 0, lang)}</span></p>'
+                for p in top)
+            unsub = f"{WEB_BASE_URL}/start-here/unsubscribe/{create_purpose_token(c['id'], 'flyer_unsub')}"
+            html = email_layout(i18n.t("email.flyer.weekly.title", lang), f"""
+<h1 style="font-size:22px;margin:0 0 6px">{i18n.t_n("email.flyer.weekly.heading", new_count, lang)}</h1>
+<p style="line-height:1.6;color:#5F5A55;margin:0 0 18px">{i18n.t("email.flyer.weekly.intro", lang)}</p>
+{items}
+<p style="line-height:1.6;color:#5F5A55;font-size:13px;margin:22px 0 0">{i18n.t("email.flyer.weekly.more", lang)}</p>""",
+                f'{i18n.t("email.flyer.weekly.footer", lang, name=html_escape(c["name"]))} '
+                f'<a href="{html_escape(unsub)}" style="color:#8F8A84">{i18n.t("email.unsubscribe", lang)}</a>')
+            text = (i18n.t("email.flyer.weekly.text", lang, n=new_count, name=c["name"], url=f"{WEB_BASE_URL}/{c['slug']}")
+                    + "\n" + "\n".join(f"- {p['title']}" for p in top) + f"\n{i18n.t('email.unsubscribe_text', lang)}: {unsub}")
+            if await send_email(c["owner_email"], i18n.t("email.flyer.weekly.subject", lang, name=c["name"]), html, text, unsubscribe_url=unsub):
+                await db.communities.update_one({"id": c["id"]}, {"$set": {"flyer.last_digest_at": now}})
+                await asyncio.sleep(0.6)
+        except Exception as e:
+            logger.error(f"Flyer digest failed for {c.get('id')}: {e}")
+
+
+@api_router.get("/admin/flyer-communities")
+async def admin_flyer_communities(admin: dict = Depends(require_admin)):
+    """Communities made from the flyer page, newest first, with who to contact and print requests."""
+    items = await db.communities.find({"created_via": "flyer"}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    result = []
+    for c in items:
+        flyer = c.get("flyer") or {}
+        result.append({
+            "id": c["id"], "name": c["name"], "slug": c["slug"], "email": c.get("owner_email"),
+            "created_at": c.get("created_at"), "campaign": flyer.get("campaign"),
+            "business_type": flyer.get("business_type"), "kind": flyer.get("kind"),
+            "confirmed": bool(flyer.get("confirmed")), "weekly_email": flyer.get("weekly_email") is not False,
+            "print": flyer.get("print"),
+            "frikt_count": await db.problems.count_documents({"community_id": c["id"], "is_local": True, "status": "active"}),
+        })
+    return {"communities": result, "total": len(result)}
+
+
+@api_router.post("/admin/flyer-communities/{community_id}/printed")
+async def admin_flyer_mark_printed(community_id: str, admin: dict = Depends(require_admin)):
+    """Mark a print request as sent."""
+    result = await db.communities.update_one({"id": community_id, "created_via": "flyer", "flyer.print.choice": "print"},
+                                             {"$set": {"flyer.print.status": "sent", "flyer.print.sent_at": datetime.utcnow()}})
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Print request not found")
+    return {"status": "sent"}
 
 
 # ===================== ADMIN COMMUNITY ROUTES =====================
