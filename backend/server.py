@@ -8618,7 +8618,7 @@ async def engagement_loop():
 # becomes the owner. The weekly summary only goes to confirmed emails. Until then an admin
 # manages the community.
 
-FLYER_BUSINESS_TYPES = ("cafe", "restaurant", "gym", "shop", "other")
+FLYER_BUSINESS_TYPES = ("cafe", "bakery", "restaurant", "barber", "gym", "shop", "other")
 FLYER_KINDS = ("suggestion_box", "open")
 FLYER_PLACEMENTS = ("table", "counter", "bathroom")
 FLYER_SETUP_DAYS = 14
