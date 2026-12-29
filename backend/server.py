@@ -8452,7 +8452,9 @@ async def send_weekly_owner_summaries():
             owner = await db.users.find_one({"id": c["owner_user_id"]}, {"_id": 0, "email": 1, "is_guest": 1})
             email = c.get("owner_email") or (owner or {}).get("email")
             # Flyer businesses already get their own weekly email (send_weekly_flyer_digests)
-            if email and c.get("created_via") != "flyer" and not (owner or {}).get("is_guest") and email_enabled():
+            if email and c.get("created_via") != "flyer" and not (owner or {}).get("is_guest") and email_enabled() \
+                    and settings.get("email_updates") is not False:
+                unsub = f"{WEB_BASE_URL}/notify?unsubscribe={create_purpose_token(c['owner_user_id'], 'unsubscribe')}"
                 items = "".join(f'<p style="margin:0 0 10px"><b>{html_escape(p["title"])}</b> '
                                 f'<span style="color:#D24E2B">{i18n.t_n("email.relates", p.get("relates_count", 0) or 0, lang)}</span></p>' for p in top)
                 html = email_layout(i18n.t("email.owner.title", lang, community=c['name']), f"""
@@ -8460,8 +8462,9 @@ async def send_weekly_owner_summaries():
 <p style="color:#5F5A55;margin:0 0 18px">{i18n.t_n("email.owner.counts", n, lang)}</p>
 {items}
 <p style="color:#5F5A55;margin:18px 0 0">{i18n.t("email.owner.insights", lang)}</p>""",
-                    i18n.t("email.owner.footer", lang))
-                await send_email(email, i18n.t("email.owner.subject", lang, community=c['name'], n=n), html, message)
+                    f'{i18n.t("email.owner.footer", lang)} <a href="{html_escape(unsub)}" style="color:#8F8A84">{i18n.t("email.unsubscribe", lang)}</a>')
+                await send_email(email, i18n.t("email.owner.subject", lang, community=c['name'], n=n), html,
+                                 f"{message}\n{i18n.t('email.unsubscribe_text', lang)}: {unsub}", unsubscribe_url=unsub)
         except Exception as e:
             logger.error(f"Weekly summary failed for {c.get('id')}: {e}")
 
