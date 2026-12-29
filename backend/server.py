@@ -8451,7 +8451,8 @@ async def send_weekly_owner_summaries():
                                                 {"type": "weekly_summary", "communityId": c["id"]})
             owner = await db.users.find_one({"id": c["owner_user_id"]}, {"_id": 0, "email": 1, "is_guest": 1})
             email = c.get("owner_email") or (owner or {}).get("email")
-            if email and not (owner or {}).get("is_guest") and email_enabled():
+            # Flyer businesses already get their own weekly email (send_weekly_flyer_digests)
+            if email and c.get("created_via") != "flyer" and not (owner or {}).get("is_guest") and email_enabled():
                 items = "".join(f'<p style="margin:0 0 10px"><b>{html_escape(p["title"])}</b> '
                                 f'<span style="color:#D24E2B">{i18n.t_n("email.relates", p.get("relates_count", 0) or 0, lang)}</span></p>' for p in top)
                 html = email_layout(i18n.t("email.owner.title", lang, community=c['name']), f"""
@@ -8544,6 +8545,8 @@ async def send_weekly_user_digests(batch: int = WEEKLY_EMAIL_BATCH):
             await db.users.update_one({"id": uid}, {"$set": {"weekly_digest_checked_at": now}})
             if (person.get("email") or "").lower().endswith(".invalid"):
                 continue
+            if person.get("created_via") == "flyer":
+                continue  # a business that signed up from a flyer only gets its own weekly summary
             settings = await db.notification_settings.find_one({"user_id": uid}) or {}
             if settings.get("email_updates") is False:
                 continue
