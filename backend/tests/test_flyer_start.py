@@ -250,3 +250,29 @@ def test_flyer_owners_do_not_get_the_generic_weekly_emails(server, outbox):
             await server.send_weekly_owner_summaries()
             return [m["subject"] for m in outbox]
     assert run(go()) == []
+
+
+def test_community_owner_summary_has_unsubscribe_and_respects_it(server, outbox):
+    async def go():
+        from datetime import datetime, timedelta
+        async with client(server) as c:
+            email = f"own2-{uuid.uuid4().hex[:6]}@example.com"
+            reg = (await c.post("/api/auth/register", json={"email": email, "password": "Passw0rd!"})).json()
+            h = {"Authorization": f"Bearer {reg['access_token']}"}
+            comm = (await c.post("/api/communities", json={"name": "Summary Gym", "visibility": "unlisted"}, headers=h)).json()
+
+            async def run_week():
+                await server.db.communities.update_one({"id": comm["id"]}, {"$set": {"created_at": datetime.utcnow() - timedelta(days=10), "last_summary_at": None}})
+                await server.db.problems.insert_one({"id": uuid.uuid4().hex, "title": "The showers are cold", "community_id": comm["id"], "is_local": True,
+                                                     "status": "active", "is_hidden": False, "relates_count": 1, "created_at": datetime.utcnow()})
+                outbox.clear()
+                await server.send_weekly_owner_summaries()
+                return list(outbox)
+            first = await run_week()
+            import re
+            link = re.search(r"unsubscribe=([A-Za-z0-9._-]+)", first[0]["text"]).group(1) if first else None
+            res = await c.post("/api/web/notify/unsubscribe", json={"token": link}) if link else None
+            second = await run_week()
+            return first, res.status_code if res else None, second
+    first, status, second = run(go())
+    assert len(first) == 1 and "unsubscribe=" in first[0]["html"] and status == 200 and second == []
