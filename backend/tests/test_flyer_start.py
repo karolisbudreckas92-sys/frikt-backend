@@ -232,3 +232,21 @@ def test_owner_opens_the_poster_page_from_the_app(server, outbox):
             return ok.status_code, nope.status_code, setup.status_code, setup.json()
     ok, nope, st, setup = run(go())
     assert ok == 200 and nope == 403 and st == 200 and setup["confirmed"] is True and setup["name"] == "My Gym"
+
+
+def test_flyer_owners_do_not_get_the_generic_weekly_emails(server, outbox):
+    async def go():
+        async with client(server) as c:
+            await server.db.communities.delete_many({"created_via": "flyer"})
+            made = (await c.post("/api/web/start-here/communities", json=form(name="Dup Cafe"))).json()
+            tok = token_in(outbox[-1]["text"], "start-here/confirm")
+            await c.post("/api/web/start-here/confirm", json={"token": tok})
+            from datetime import datetime, timedelta
+            old = datetime.utcnow() - timedelta(days=10)
+            await server.db.communities.update_one({"id": made["id"]}, {"$set": {"created_at": old, "last_summary_at": None}})
+            await server.db.problems.insert_one({"id": uuid.uuid4().hex, "title": "The music is far too loud", "community_id": made["id"], "is_local": True,
+                                                 "status": "active", "is_hidden": False, "relates_count": 2, "created_at": datetime.utcnow()})
+            outbox.clear()
+            await server.send_weekly_owner_summaries()
+            return [m["subject"] for m in outbox]
+    assert run(go()) == []
