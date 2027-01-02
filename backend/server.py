@@ -6332,7 +6332,7 @@ COMMUNITY_SECRET_FIELDS = ("active_code", "access_codes", "moderator_email", "ow
 # Slugs that would collide with frikt.com pages or are otherwise confusing.
 RESERVED_SLUGS = {
     # current frikt.com (Lovable) pages
-    "letitgo", "privacy", "terms", "vision", "f", "notify", "claim", "email", "start-here", "create-comm", "delete-account",
+    "letitgo", "privacy", "terms", "vision", "f", "notify", "claim", "email", "start-here", "create-comm", "delete-account", "child-safety",
     # likely future pages / infrastructure
     "api", "app", "www", "admin", "administrator", "login", "logout", "signin", "signup",
     "register", "account", "settings", "profile", "dashboard", "about", "help", "support",
