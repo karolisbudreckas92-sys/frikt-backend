@@ -50,7 +50,6 @@
       "blockedPermissions": [
         "android.permission.RECORD_AUDIO"
       ],
-      "useNextNotificationsApi": true,
       "googleServicesFile": "./google-services.json",
       "intentFilters": [
         {
@@ -147,6 +146,7 @@
         }
       ],
       "@bacons/apple-targets",
+      "./plugins/withAndroidLint",
       ["expo-build-properties", {"android": {"compileSdkVersion": 36, "targetSdkVersion": 36}, "ios": {"deploymentTarget": "16.4"}}]
     ],
     "experiments": {
